@@ -1,0 +1,542 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                String    @id @default(cuid())
+  name              String?
+  nickname          String?
+  email             String    @unique
+  emailNormalized   String?   @unique
+  emailVerified     DateTime?
+  image             String?
+  // ISO-3166-1 alpha-2 country code; drives /watch/providers region slicing
+  // in `getWatchProvidersForMediaItem` reads. Default 'UA' aligns with the
+  // primary audience; user-overridable via the account region picker.
+  region            String    @default("UA")
+  createdAt         DateTime  @default(now())
+
+  accounts      Account[]
+  sessions      UserSession[]
+
+  userMedia            UserMedia[]
+  userMovieCollections UserMovieCollection[]
+}
+
+model Account {
+  id                 Int      @id @default(autoincrement())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  // No token columns on purpose: the app only signs people in and never
+  // calls a provider API on their behalf, so OAuth tokens are not stored
+  // (see linkAccount in lib/auth.ts). providerAccountId is the permanent
+  // id of the Google account (sub).
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+// One row per browser session, i.e. per sign-in - the server-side registry
+// behind session revocation and expiry. See lib/auth/sessions.ts.
+//
+// No row = no access, so ending a session means deleting its row. Nothing
+// here can sign anyone in: the id only has a meaning inside the encrypted
+// session token.
+//
+// About the device only two short words are kept (lib/auth/device-label.ts):
+// no User-Agent string, no IP address, no location.
+//
+// The three timestamps are written by the app from one clock, hence no
+// database defaults. `expiresAt` is `createdAt` + 30 days and is written
+// once; activity moves `lastActiveAt` only.
+//
+// Not named `Session` on purpose: that is the model name the NextAuth
+// Prisma adapter expects for its own database sessions, which this is not.
+model UserSession {
+  id           String   @id @default(cuid())
+  userId       String
+  os           String
+  browser      String
+  createdAt    DateTime
+  expiresAt    DateTime
+  lastActiveAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// One pending passwordless sign-in per mailbox. The emailed 6-digit code and
+// the emailed link are two ways to redeem the SAME row; redeeming deletes it,
+// so using one way kills the other. Asking for a new email replaces the code
+// and the link in place (the previous ones stop working).
+//
+// Not tied to a User row on purpose: the address may not have an account yet
+// — the account is created on the first successful sign-in.
+//
+// Nothing here is usable as stored: `codeHash` is an HMAC under a server-side
+// key (six digits could be brute-forced from a plain hash), `tokenHash` is a
+// SHA-256 of a 256-bit random token.
+//
+// Brute-force limits live in the row so they survive restarts and hold across
+// instances: `attempts` counts tries against the current code, and
+// `windowAttempts` keeps counting across re-sent codes inside one window, so
+// asking for a new code does not buy a fresh set of guesses.
+// See lib/auth/email-signin.ts.
+model EmailSignIn {
+  id              String   @id @default(cuid())
+  emailNormalized String   @unique
+  // Address the email went to: the account's stored address when the mailbox
+  // already has an account, otherwise the address as typed.
+  email           String
+  codeHash        String
+  tokenHash       String   @unique
+  attempts        Int      @default(0)
+  windowAttempts  Int      @default(0)
+  windowStartedAt DateTime @default(now())
+  expiresAt       DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+// Counters of the request limits (lib/rate-limit.ts, lib/rate-limit-postgres.ts):
+// one row per key, shared by every instance of the app and kept across
+// restarts. Used when RATE_LIMIT_STORE=postgres (production).
+//
+// Read and written with raw SQL only - never through this model: every
+// decision is one atomic statement that takes its time from the database.
+// The model exists so that the table is part of the schema and of the
+// migrations.
+//
+//  - `keyHash`: HMAC-SHA-256 (32 bytes) of the limit's name and the caller's
+//    identifier, under RATE_LIMIT_KEY_SECRET. No IP address, email address
+//    or user id is stored as it is, and none can be recovered from it.
+//  - `scope`: the name of the limit - a constant of the code, nothing personal.
+//  - `count`: requests counted in the current window; never above the limit.
+//  - `windowEndsAt`: when the fixed window ends. With a time zone, unlike
+//    the other tables: here the database's clock does the arithmetic, and a
+//    time without a zone would depend on the session's time zone setting.
+//
+// Not tied to a User row: most keys belong to callers without an account.
+// Rows whose window has ended are deleted by the limiter's periodic cleanup.
+model RateLimitCounter {
+  keyHash      Bytes    @id
+  scope        String
+  count        Int
+  windowEndsAt DateTime @db.Timestamptz(3)
+
+  @@index([windowEndsAt])
+}
+
+// ─── Normalized catalog ───────────────────────────────────────────────────────
+
+// Shared media catalog — one row per unique TMDb title, across all users.
+model MediaItem {
+  id               String    @id @default(cuid())
+  tmdbId           Int
+  imdbId           String?
+  mediaType        String
+  title            String
+  originalTitle    String?
+  overview         String?
+  releaseDate      String?
+  posterPath       String?
+  backdropPath     String?
+  tmdbRating       Float?
+  tmdbVoteCount    Int?
+  runtime          String?
+  genre            String?
+  director         String?
+  writer           String?
+  actors           String?
+  country          String?
+  originalLanguage String?
+  year             String?
+  tmdbSyncedAt     DateTime?
+  // Soft-delete marker. Set when TMDb removes a title (404 from
+  // refreshMediaItem); auto-cleared back to NULL on next 200. Soft because
+  // hard-delete would CASCADE to UserMedia and break user libraries.
+  // See docs/plans/STALE_REFRESH_VIA_TMDB_CHANGES.md for surface-by-surface
+  // filtering rules.
+  tmdbDeletedAt    DateTime?
+  trailerSite      String?
+  trailerKey       String?
+  trailerType      String?
+  trailerName      String?
+  trailerOfficial  Boolean?
+  trailerPublishedAt String?
+  // shared enrichment
+  tagline              String?
+  productionCompanies  String?
+  budget               BigInt?
+  revenue              BigInt?
+  // TV-only
+  numberOfSeasons      Int?
+  numberOfEpisodes     Int?
+  episodeRunTime       Int?
+  // Cached `/movie/{id}/images` & `/tv/{id}/images` posters. Slim shape
+  // `{ filePath, iso639_1, width, height, voteAverage, voteCount }[]`. Read
+  // by app/api/media/[type]/[id]/posters; populated lazily on first picker
+  // open and refreshed by refreshMediaItem. Read-path TTL: 150 days
+  // (`POSTERS_TTL_MS` in lib/media-item-service.ts) — keeps us under TMDb
+  // ToU §1.C 6-month cache cap. 404 from TMDb is cached as empty list.
+  postersJson          Json?
+  postersSyncedAt      DateTime?
+  // Cached frames of the title: the language-less backdrops of the same
+  // `/images` payload, in the slim poster shape plus fingerprints (hash,
+  // rgb - lib/poster-fingerprint.ts) for hiding re-uploads. Read by
+  // app/api/media/[type]/[id]/backdrops for leafing through the frames behind
+  // the details pane; populated lazily on the first leaf. Read-path TTL 150
+  // days, like posters (`BACKDROPS_TTL_MS`). 404 from TMDb is cached as an
+  // empty list.
+  backdropsJson        Json?
+  backdropsSyncedAt    DateTime?
+  // Cached `/movie/{id}/recommendations` & `/tv/{id}/recommendations` page 1.
+  // Slim shape `{ tmdbId, mediaType, title, releaseDate, posterPath,
+  // voteAverage, voteCount }[]` (~3.5KB per row at 20 items). Read by
+  // `getRecommendationsForMediaItem` in lib/media-item-service.ts; populated
+  // lazily on first "More like this" open — NOT on MediaItem ingest, because
+  // only a small fraction of the catalog is ever opened. Read-path TTL:
+  // 30 days (`RECOMMENDATIONS_TTL_MS`) — TMDb's engine drifts slowly and this
+  // stays under the ToU §1.C 6-month cache cap. 404 from TMDb is cached as an
+  // empty list so orphan rows don't repeatedly retry. Never stores per-user
+  // state — library status is overlaid per-request by the API route.
+  recommendationsJson     Json?
+  recommendationsSyncedAt DateTime?
+  // Cached `/movie/{id}/watch/providers` & `/tv/{id}/watch/providers` payload.
+  // Stores the full multi-region response from TMDb (~5-30KB per row); the
+  // API route slices it to results[user.region] before returning. Read-path
+  // TTL: 7 days (streaming licenses churn weekly). Read by
+  // `getWatchProvidersForMediaItem` in lib/media-item-service.ts; 404 is
+  // cached as empty `{}` so orphan rows don't repeatedly retry TMDb.
+  watchProvidersJson      Json?
+  watchProvidersSyncedAt  DateTime?
+  // Cached `belongs_to_collection` reference from `/movie/{id}`. Slim shape
+  // `{ id, name, posterPath, backdropPath }` — see docs/plans/COLLECTIONS.md.
+  // Populated by `mediaItemFromMovieDetails` on every MediaItem upsert/refresh
+  // (rides the existing /movie/{id} fetch — zero added TMDb calls). TV rows
+  // stay NULL (TMDb has no TV-side collection field). Drift heals on next
+  // `refreshMediaItem`. The full parts list lives in a separate
+  // `MovieCollection` table, referenced by `id`.
+  collectionJson          Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  userMedia UserMedia[]
+
+  @@unique([tmdbId, mediaType])
+  @@index([title])
+  @@index([mediaType])
+}
+
+// User-specific relation to a media item — one row per user per title.
+model UserMedia {
+  id          String    @id @default(cuid())
+  userId      String
+  mediaItemId String
+  inWatchList Boolean   @default(true)
+  inWishList  Boolean   @default(false)
+  filePath    String?
+  // User-picked TMDB poster file_path (e.g., `/abc123.jpg`). When non-null,
+  // every read path on /nest and /wishlist resolves the displayed poster as
+  // `posterPathOverride ?? mediaItem.posterPath`. Set via PATCH /api/movies/[id]
+  // body `{ posterPathOverride }`; null means "use the catalog default".
+  posterPathOverride String?
+  // User-picked frame (a TMDb backdrop file_path) behind the details pane on
+  // /nest and /wishlist; null means the title's own backdrop
+  // (mediaItem.backdropPath). Set via PATCH /api/movies/[id] body
+  // `{ backdropPathOverride }` - the switcher's pin / "Set as background".
+  backdropPathOverride String?
+  // The user turned the background of the details pane off for this title
+  // (the switcher's "no background"): no frame behind the pane at all. Kept
+  // apart from backdropPathOverride, so turning it back on shows the frame
+  // chosen before. Set via PATCH /api/movies/[id] body `{ backdropHidden }`;
+  // choosing a frame sends `false` with it.
+  backdropHidden       Boolean @default(false)
+  // Timestamp of when this row last entered its current bucket
+  // (Nest or Wishlist). Set on insert (POST /api/movies) and on
+  // every actual `inWishList` flip (single PATCH + bulk move).
+  // The Recent 24h/7d/30d filter on /nest and /wishlist reads
+  // `bucketEnteredAt ?? createdAt`, so legacy rows fall back to
+  // `createdAt` and `createdAt` itself stays immutable
+  // ("first ever entry in this user's library"). Stored as
+  // TIMESTAMP without TZ — project-wide convention, treated as
+  // UTC by Prisma; written via `new Date()` (server),
+  // serialized via `.toISOString()` for the client.
+  bucketEnteredAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaItem MediaItem @relation(fields: [mediaItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaItemId])
+  @@index([userId])
+  @@index([userId, inWishList])
+}
+
+// ─── Shared people catalog ────────────────────────────────────────────────────
+// One row per unique TMDB person, across all users. Populated lazily when
+// imported via /people. Lazy-refresh policy (handled in app code, not schema):
+//   detailsSyncedAt — refresh after 90 days
+//   creditsSyncedAt — refresh after 30 days
+model Person {
+  id               String   @id @default(cuid())
+  tmdbPersonId     Int      @unique
+
+  name             String
+  originalName     String?
+  profilePath      String?
+
+  knownForDept     String?
+  gender           Int?
+
+  birthday         DateTime?
+  deathday         DateTime?
+
+  placeOfBirth     String?
+  biography        String?
+
+  popularity       Float?
+
+  imdbId           String?
+
+  alsoKnownAs      Json?
+
+  detailsSyncedAt  DateTime?
+  creditsSyncedAt  DateTime?
+
+  // Soft-delete marker. Set when TMDb returns 404 for this person from
+  // refreshPersonCache; auto-cleared back to NULL on next successful 200
+  // (symmetric undelete, mirrors MediaItem.tmdbDeletedAt). Soft because
+  // hard-delete would CASCADE through PersonCredit and silently lose
+  // filmography history other users may still be reading.
+  tmdbDeletedAt    DateTime?
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  personCredits    PersonCredit[]
+}
+
+// Cached TMDB combined_credits rows for a Person. Refreshed via the same lazy
+// pipeline as Person details (TTL 30 days). One row per TMDB credit_id; the
+// cast/crew distinction is implicit — `job`/`department` are null on cast rows
+// and set on crew rows.
+model PersonCredit {
+  id             String    @id @default(cuid())
+
+  personId       String
+  person         Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  tmdbCreditId   String    @unique
+
+  mediaId        Int
+  mediaType      String
+
+  title          String?
+  originalTitle  String?
+
+  character      String?
+  job            String?
+
+  department     String?
+
+  releaseDate    DateTime?
+
+  posterPath     String?
+
+  popularity     Float?
+  voteAverage    Float?
+  voteCount      Int?
+  episodeCount   Int?
+
+  createdAt      DateTime  @default(now())
+
+  @@index([personId])
+  @@index([mediaId])
+  @@index([department])
+  @@index([releaseDate])
+}
+
+// ─── Ranking snapshots ────────────────────────────────────────────────────────
+// Materialized top-N rankings. Rebuilt by the offline backfill pipeline
+// (lib/ranking-service.ts); runtime endpoints read this table only.
+// Soft-references MediaItem via (tmdbId, mediaType) — no foreign key, mirroring
+// the PersonCredit.mediaId pattern. Display fields are NOT duplicated here;
+// readers JOIN MediaItem on (tmdbId, mediaType) at query time.
+//
+// Now holds both movies and TV (mediaType='movie' | 'tv'). The historical
+// table name is retained — renaming would force an avoidable migration with
+// no functional benefit. Per-mediaType semantics for the `year` column:
+//   - mediaType='movie': release year (e.g., 2019)
+//   - mediaType='tv':    decade start year (e.g., 1980 ↦ "1980s"). TV is
+//                        navigated by decade, not per-year.
+// Per-mediaType allowed `sort` values:
+//   - mediaType='movie': 'rating' | 'revenue'
+//   - mediaType='tv':    'rating' (only)
+model TopMovieRanking {
+  id        String   @id @default(cuid())
+  year      Int      // movie: release year; tv: decade start (e.g. 1980)
+  sort      String   // 'rating' | 'revenue' (movies); 'rating' (tv)
+  rank      Int
+  tmdbId    Int
+  mediaType String   // 'movie' | 'tv'
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([year, sort, rank, mediaType])
+  @@unique([year, sort, tmdbId, mediaType])
+  @@index([tmdbId, mediaType])
+}
+
+// ─── TMDB search cache ────────────────────────────────────────────────────────
+// Memoizes the resolved outcome of `findTmdbMovieMatch(title, year)` so the
+// bulk-import flow doesn't re-hit TMDB for the same (normalizedTitle, year)
+// pair across preview/import passes or repeated imports. DB-first
+// `MediaItem` lookup still runs FIRST — cache only kicks in when the
+// catalog has no row for the title; it sits BETWEEN DB-first and the live
+// TMDB search.
+//
+// Cached payload mirrors the helper's `FindTmdbMovieMatchResult` discriminated
+// union (matched / ambiguous), with `null` represented as `status='no-match'`.
+// Per-status TTLs (status='no-match' expires fastest because TMDB can index
+// new titles later) — see `ttlForCachedResult` in lib/media-item-service.ts.
+model TmdbSearchCache {
+  id              String   @id @default(cuid())
+  /** "movie:{normalizedTitle}:{year}" — see buildMovieSearchCacheKey. */
+  cacheKey        String   @unique
+  /** Always 'movie' for now; folder import is movie-only. */
+  mediaType       String
+  /** Normalized via the same helper used by DB-first / TMDB matching. */
+  normalizedTitle String
+  year            Int
+  /** Outcome class: 'matched' | 'no-match' | 'ambiguous'. */
+  status          String
+  /** Serialized FindTmdbMovieMatchResult; readers parse it back. */
+  resultJson      Json
+  createdAt       DateTime @default(now())
+  /** Past this point the entry is ignored and treated as a miss. */
+  expiresAt       DateTime
+
+  @@index([mediaType, normalizedTitle, year])
+  @@index([expiresAt])
+}
+
+// ─── Movie collection cache ───────────────────────────────────────────────────
+// Cached TMDb `/collection/{id}` payload. One row per unique TMDb collection
+// id, shared across all users (catalog model — collection parts list is
+// public TMDb data, not user-specific). Soft-references `MediaItem` via
+// `partsJson[].tmdbId` (no FK), same pattern as `PersonCredit.mediaId` and
+// `TopMovieRanking.tmdbId`.
+//
+// Lazy-fill: populated on first open of the Collection modal for that id
+// (see docs/plans/COLLECTIONS.md → Update strategy Layer 2). Read-path TTL
+// ~30 days — collections grow ≤ 1×/year per active franchise so 30d is
+// comfortably fresh. Stale-on-read re-fetches `/collection/{id}` and
+// overwrites `partsJson` + bumps `syncedAt`. New parts (a freshly-shipped
+// sequel in a known franchise) surface here.
+//
+// Soft-delete: `tmdbDeletedAt` mirrors `MediaItem.tmdbDeletedAt` /
+// `Person.tmdbDeletedAt` semantics — set when TMDb returns 404 for the
+// collection (rare: deleted or merged), cleared back to null on next
+// successful 200 (symmetric auto-undelete in the same UPDATE).
+model MovieCollection {
+  id            Int       @id              // TMDb collection id (primary key)
+  name          String
+  overview      String?
+  posterPath    String?
+  backdropPath  String?
+
+  // Slim parts: { tmdbId, title, releaseDate, posterPath, voteAverage }[]
+  // Sorted chronologically (release_date asc) at write time.
+  partsJson     Json
+
+  // Denormalized weighted-by-voteCount rating across parts. Computed at
+  // write time from the raw TMDb parts (which carry vote_count) — see
+  // `computeWeightedRating` in `lib/movie-collection-service.ts`. NULL is
+  // a valid value (collection with no rated parts; pre-Step-3-backfill
+  // rows). The `/franchises` sidebar query sorts NULLS LAST so unrated
+  // rows fall to the tail of the Rating sort. Step 2 of FRANCHISES_PAGE.md.
+  weightedRating Float?
+
+  // Denormalized total vote_count summed over RELEASED parts only
+  // (release_date <= today). Second factor in the franchise-score formula
+  // `log10(totalVoteCount+1)² × weightedRating` used to order /franchises
+  // — combines fame (squared-log voteCount) with quality (weightedRating)
+  // and crushes noise franchises whose only "high rating" comes from
+  // single-digit vote counts. The released-only filter prevents Heat-
+  // style placeholder sequels with pre-release TMDb votes from inflating
+  // the score. Computed at write time alongside weightedRating via
+  // `computeTotalVoteCount` in `lib/movie-collection-service.ts`. NULL
+  // until the Step-3 backfill re-runs.
+  totalVoteCount Int?
+
+  // Cached slim list of TMDb poster alternatives — same `SlimPoster`
+  // shape as `MediaItem.postersJson` (filePath, iso639_1, width, height,
+  // voteAverage, voteCount). Populated by `mapTmdbToMovieCollectionRow`
+  // on every refresh from the `images` sub-resource piggy-backed via
+  // `append_to_response=images` on `/collection/{id}`. No separate
+  // syncedAt — the existing `syncedAt` is the single freshness marker
+  // for both the metadata and the posters list (one TTL, one refresh
+  // path). Powers the per-user poster picker on /franchises (Tier 2
+  // of docs/plans/FRANCHISE_POSTER_PICKER.md). NULL until first refresh
+  // touches the row after the column was added.
+  postersJson    Json?
+
+  tmdbDeletedAt DateTime?
+
+  // Kept off every franchise surface by the owner's decision, not by TMDb:
+  // a compilation TMDb still lists - a director's "trilogy", films linked
+  // only by a theme - rather than a series. NULL = shown; the value says
+  // why ('compilation'). A refresh from TMDb never writes it
+  // (`persistMovieCollection` leaves it out), so the decision survives
+  // every TTL refresh, soft-delete and undelete. Set by hand, there is no
+  // UI: UPDATE "MovieCollection" SET "hiddenReason" = 'compilation'
+  // WHERE id = ... Readers: the /franchises sidebar query,
+  // `attachFranchiseReleasedCounts` (the Franchise chip and filter on
+  // /nest and /wishlist) and GET /api/collections/[id] (404). Adult films
+  // need no flag: `mapTmdbToMovieCollectionRow` drops them from the parts,
+  // so an all-adult collection has no released parts and the >= 2 rule
+  // hides it. (Added 2026-12-01 for three compilations - "Love Trilogy",
+  // "Dreamworks' Pentateuch", "Final Fantasy Triple".)
+  hiddenReason  String?
+
+  syncedAt      DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  userOverrides UserMovieCollection[]
+}
+
+// Per-user poster override for a `MovieCollection`. Row's existence IS
+// the override — `posterPathOverride` is NOT NULL, clearing the override
+// means DELETing the row (PATCH `/api/collections/[id]/poster-override`
+// body `posterPath: null`), not nulling the column. Mirrors the
+// `UserMedia.posterPathOverride` pattern but at the franchise level.
+// Tier 2 of docs/plans/FRANCHISE_POSTER_PICKER.md.
+model UserMovieCollection {
+  id                  String   @id @default(cuid())
+  userId              String
+  collectionId        Int
+  posterPathOverride  String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection MovieCollection  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, collectionId])
+  @@index([userId])
+}

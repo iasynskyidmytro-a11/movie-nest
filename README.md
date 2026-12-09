@@ -1,0 +1,206 @@
+# Movie Nest
+
+![Movie Nest - the landing page](docs/screenshots/hero.webp)
+
+A personal movie and TV-series library. You search the TMDB catalogue, keep
+the titles you own or have watched in your **Nest** and the ones you plan to
+watch in **Planned**, filter and slice the library, and explore people,
+franchises and all-time tops.
+
+Movie Nest is a single-user, ad-free, self-hostable app, built for one
+question: "what is in my library, and what should I watch tonight?"
+
+**Status:** pre-production. The app runs locally; it is not deployed
+publicly yet.
+
+Development started in May 2025 in a private repository; this one begins
+with a snapshot of it, without the earlier history. Some comments and
+documents point to internal documents, or to sections of a document, that
+are kept outside this repository (the security reference, the
+pre-production checklist, plans, the notes about the development setup).
+
+## Screenshots
+
+Taken on a demo account, in the dark theme.
+
+**Nest** - the library, with the details of the selected title:
+
+![The Nest page: the library list and the details of a title](docs/screenshots/nest.webp)
+
+**Top** - the all-time top grossing movies; the green mark shows what is
+already in the library:
+
+![The Top page: the ten top grossing movies](docs/screenshots/top.webp)
+
+**Franchises** - progress through a film series:
+
+![The Franchises page: a trilogy with two of three films in the library](docs/screenshots/franchises.webp)
+
+**People** - a person's profile and best-known work:
+
+![The People page: a director's profile](docs/screenshots/people.webp)
+
+## Features
+
+- **Library** - Nest (owned / watched) and Planned (to watch), with a
+  separate Watchlist mark for titles to re-watch.
+- **Discover** - search TMDB by title and year, add a title to Nest or
+  Planned, see what is trending.
+- **Title details** - tagline, credits, budget and revenue, trailer, where to
+  watch in your region, posters and backdrops to choose from, similar titles.
+- **Filters and Random Pick** - by type, director or writer, star, genre and
+  year; Random Pick chooses one title from the filtered view.
+- **Bulk edit** - multi-select editing of the Watchlist and bulk moves
+  between Nest and Planned, with keyboard navigation.
+- **Top** - all-time, per-year (movies) and per-decade (series) rankings, as
+  a Top 10 poster grid or a Top 100 list.
+- **People** - search and browse actors and directors, with a filmography
+  that shows what is already in your library.
+- **Franchises** - film series with your progress through each.
+- **Transfer** (built, not offered in the interface yet) - bulk import of a
+  library from a folder of films: the
+  titles and years are read from the file and folder names and matched
+  against TMDB. (Export is planned, not built yet.)
+- **Account** - passwordless sign-in (a code or link sent by email, or
+  Google), a list of active sessions that can be ended one by one or all at
+  once, and account deletion confirmed by an emailed link.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router, server components), started through the app's own HTTP server `server.js` |
+| UI | React 19, TypeScript 5, Tailwind CSS 3, Radix UI primitives |
+| Auth | NextAuth 4 (JWT strategy) plus a server-side session registry |
+| Database | PostgreSQL 16 through Prisma 6 |
+| External API | TMDB |
+| Mail | Nodemailer (SMTP, TLS only) |
+| Tests | Vitest and Testing Library |
+
+## What is worth looking at in the code
+
+- **Passwordless sign-in and sessions** - `lib/auth.ts` and `lib/auth/`.
+  Every sign-in has a row in a session registry that is asked on every
+  read, so a session can be ended on the server. A plain-language tour:
+  [`docs/authentication-explained.md`](docs/authentication-explained.md).
+- **Request limits** - `lib/rate-limit.ts` and `lib/rate-limit-postgres.ts`:
+  counters in PostgreSQL, keys stored only as HMACs, and a request is
+  refused when a limit cannot be checked.
+- **Shared catalog, per-user state** - one `MediaItem` row per TMDB title
+  for everyone, per-user rows only in user-owned tables. Identity is always
+  the pair `(tmdbId, mediaType)`: TMDB's movie and series ids overlap.
+  See [`docs/project-context/DATABASE.md`](docs/project-context/DATABASE.md).
+- **A resilient TMDB client** - `lib/tmdb.ts`: a process-wide concurrency
+  limit, retries with exponential backoff and jitter, `Retry-After`
+  support. Explained in
+  [`docs/knowledge-base/tmdb-fetch-mechanics.md`](docs/knowledge-base/tmdb-fetch-mechanics.md).
+- **Database-first search** - `lib/media-search.ts` queries the local
+  catalog through a trigram index before falling back to TMDB.
+- **One details dialog with a navigation stack** - `contexts/deep-dive-context.tsx`
+  and `components/deep-dive/`: drill from a ranking to a title to its
+  franchise and back, with the data cached on each stack entry.
+  See [`docs/architecture/DEEP_DIVE_ONE_PAGER.md`](docs/architecture/DEEP_DIVE_ONE_PAGER.md).
+- **Tests** - 2,481 tests in 94 files, among them guards that walk every
+  API route and fail on a handler that answers without a session or accepts
+  a request from another origin (`__tests__/integration/api-auth-guard.test.ts`).
+
+## Getting started
+
+You need Node.js 20.19 or newer, Docker (for the local PostgreSQL) and a
+TMDB v4 read access token.
+
+1. Install the dependencies (this also generates the Prisma client):
+
+   ```bash
+   npm install
+   ```
+
+2. Copy `.env.example` to `.env` and set at least:
+
+   - `DATABASE_URL`, `DIRECT_URL` and `POSTGRES_PASSWORD` - the local
+     database; the exact form is in `.env.postgresql.example`
+   - `NEXTAUTH_SECRET` - any random string locally
+   - `TMDB_API_TOKEN` - needed to search and add titles
+
+3. Start the database and create the tables:
+
+   ```bash
+   npm run db:start
+   npm run db:migrate
+   ```
+
+4. Start the app and open http://localhost:3000:
+
+   ```bash
+   npm run dev
+   ```
+
+Notes:
+
+- Start the app with `npm run dev` (or `npm run build` and `npm start`), not
+  with a bare `next dev` or `next start`. `server.js` gives the app the
+  network address of each connection, which the request limits need.
+- You can sign in locally without a mail server: in development the sign-in
+  code is also printed to the server console. The SMTP and Google variables
+  are optional locally and required in production.
+- A new database has an empty catalog. Titles are fetched from TMDB as you
+  search and add them; the Top pages read ranking snapshots that are built
+  by scripts (see "Ranking snapshot architecture" in
+  [`docs/project-context/PROJECT_OVERVIEW.md`](docs/project-context/PROJECT_OVERVIEW.md)).
+
+The full setup, including Google OAuth and mail, is in
+[`docs/AUTH_SETUP.md`](docs/AUTH_SETUP.md).
+
+## Checks
+
+```bash
+npm run lint         # ESLint, zero errors and zero warnings
+npx tsc --noEmit     # type check
+npm test             # Vitest
+npm run build        # production build
+```
+
+Two integration suites run against a real PostgreSQL database and are skipped
+unless a dedicated, marked test database is configured
+(`lib/test-database-guard.ts`).
+
+## Project structure
+
+```
+app/          routes: pages and API handlers (App Router)
+components/   React components
+contexts/     React contexts (details dialog stack, library status store)
+lib/          business logic: auth, catalog, TMDB client, request limits
+prisma/       schema and migrations
+scripts/      maintenance scripts (ranking snapshots, catalog refresh)
+__tests__/    unit and integration tests
+docs/         architecture, security and feature documentation
+server.js     the HTTP server the app is started with
+proxy.ts      route protection (Next.js 16's name for middleware)
+```
+
+## Documentation
+
+| Topic | Document |
+|---|---|
+| Architecture overview | [`docs/project-context/PROJECT_OVERVIEW.md`](docs/project-context/PROJECT_OVERVIEW.md) |
+| Sign-in and sessions | [`docs/authentication-explained.md`](docs/authentication-explained.md) |
+| Database | [`docs/project-context/DATABASE.md`](docs/project-context/DATABASE.md) |
+| API | [`docs/project-context/API_FLOW.md`](docs/project-context/API_FLOW.md) |
+| Features | [`docs/project-context/FEATURES.md`](docs/project-context/FEATURES.md) |
+| Architecture decisions | [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) |
+| Known issues | [`docs/project-context/KNOWN_ISSUES.md`](docs/project-context/KNOWN_ISSUES.md) |
+
+## How it is built
+
+The project is developed by one developer working with AI coding agents. The
+rules the agents follow are part of the repository: `CLAUDE.md`, `AGENTS.md`
+and
+[`docs/project-context/AI_DEVELOPMENT_GUIDELINES.md`](docs/project-context/AI_DEVELOPMENT_GUIDELINES.md).
+
+## Data and attribution
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or
+otherwise approved by TMDB.
+
+Where-to-watch data is powered by JustWatch and comes through TMDB.

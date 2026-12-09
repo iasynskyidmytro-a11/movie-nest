@@ -1,0 +1,48 @@
+version: "3.9"
+
+# Local development database.
+#
+# The password is NOT in this file. It comes from POSTGRES_PASSWORD in the
+# git-ignored .env next to it (the file that also holds DATABASE_URL) and is
+# handed to the container as a Docker secret, so it is not in the container's
+# environment either. Without that variable `docker compose up` stops with:
+#   environment variable "POSTGRES_PASSWORD" required by secret ... is not set
+# Put the variable back and run the same command again.
+#
+# PostgreSQL reads this password only once, when the volume is still empty.
+# Changing it here or in .env does NOT change the password of an existing
+# database - that takes ALTER ROLE.
+services:
+  postgres:
+    image: postgres:16
+    container_name: homemovienest-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: homemovienest
+    secrets:
+      - postgres_password
+    ports:
+      # This computer only. Plain "5432:5432" publishes the database on every
+      # network interface.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+secrets:
+  postgres_password:
+    environment: POSTGRES_PASSWORD
+
+volumes:
+  postgres_data:
+    # Pinned to the name the volume has always had. Without this line Compose
+    # names it after the folder the project lives in ("<folder>_postgres_data"),
+    # so renaming or moving the folder would start a new, empty database next
+    # to the real one.
+    name: project_postgres_data

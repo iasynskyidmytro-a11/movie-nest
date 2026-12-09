@@ -1,0 +1,423 @@
+import { prisma } from '@/lib/prisma';
+import { getCollection, TmdbHttpError } from '@/lib/tmdb';
+import { transformPosters, type SlimPoster } from '@/lib/media-item-service';
+import { Prisma, type MovieCollection } from '@prisma/client';
+
+// Slim part shape stored in `MovieCollection.partsJson` (design:
+// docs/plans/COLLECTIONS.md, docs/plans/FRANCHISES_PAGE.md).
+export type MovieCollectionPart = {
+  tmdbId:      number;
+  title:       string;
+  releaseDate: string | null;
+  posterPath:  string | null;
+  voteAverage: number | null;
+};
+
+// Collections grow a few times a year at most (a new sequel ships), so
+// 30 days stays fresh without hammering TMDb.
+export const COLLECTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+// TMDb release_date is always YYYY-MM-DD when present; the regex keeps the
+// `<= today` string comparison safe from an older row with a malformed value.
+const RELEASE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// True iff the part has a well-formed release date of today or earlier
+// (server clock); null, future and malformed dates count as unreleased.
+// Every reader that counts or shows parts (franchise visibility, totalParts,
+// completion %, the films list) must go through this or the array variant.
+export function isReleasedCollectionPart(
+  part: Pick<MovieCollectionPart, 'releaseDate'>,
+  now: Date = new Date(),
+): boolean {
+  const rd = part.releaseDate;
+  if (!rd) return false;
+  if (!RELEASE_DATE_RE.test(rd)) return false;
+  // Both sides are ISO YYYY-MM-DD; lexicographic compare == chronological.
+  // `now.toISOString()` yields UTC, fine for date-only comparison.
+  const todayIso = now.toISOString().slice(0, 10);
+  return rd <= todayIso;
+}
+
+// Array helper — keeps every caller from writing the same .filter loop.
+// Generic on `T` so callers carrying extra fields (e.g. libraryStatus)
+// don't lose them.
+export function getReleasedCollectionParts<T extends Pick<MovieCollectionPart, 'releaseDate'>>(
+  parts: T[],
+  now: Date = new Date(),
+): T[] {
+  return parts.filter((p) => isReleasedCollectionPart(p, now));
+}
+
+// The complement: parts still to come (future, missing or malformed date).
+// /franchises lists them under "Coming" so they can go to Planned early, but
+// they never count as franchise films - the >= 2 rule, progress and rating
+// use released parts only. Order is partsJson's: by date, undated last.
+export function getUpcomingCollectionParts<T extends Pick<MovieCollectionPart, 'releaseDate'>>(
+  parts: T[],
+  now: Date = new Date(),
+): T[] {
+  return parts.filter((p) => !isReleasedCollectionPart(p, now));
+}
+
+// Vote-weighted average: Σ(voteAverage × voteCount) / Σ(voteCount) over
+// parts with usable vote data. Takes RAW TMDb parts because the slim
+// partsJson shape drops voteCount.
+//
+// Returns null (sorted NULLS LAST by readers) when the array is empty or not
+// an array, or no part has usable votes (no divide by zero). Never throws.
+export function computeWeightedRating(rawParts: unknown): number | null {
+  if (!Array.isArray(rawParts) || rawParts.length === 0) return null;
+  let sumWeighted = 0;
+  let sumVotes = 0;
+  for (const p of rawParts) {
+    if (!p || typeof p !== 'object') continue;
+    const va = (p as { vote_average?: unknown }).vote_average;
+    const vc = (p as { vote_count?: unknown }).vote_count;
+    // `Number.isFinite` excludes NaN / ±Infinity (which `typeof === 'number'`
+    // would let through). Defends the divide-by-zero / NaN-propagation path
+    // against any malformed TMDb numeric value.
+    if (!Number.isFinite(va) || !Number.isFinite(vc)) continue;
+    if ((vc as number) <= 0) continue;
+    sumWeighted += (va as number) * (vc as number);
+    sumVotes += (vc as number);
+  }
+  if (sumVotes === 0) return null;
+  const result = sumWeighted / sumVotes;
+  // Final guard against a non-finite result from floating-point edge cases.
+  return Number.isFinite(result) ? result : null;
+}
+
+export type MappedCollectionRow = {
+  name:           string;
+  overview:       string | null;
+  posterPath:     string | null;
+  backdropPath:   string | null;
+  partsJson:      MovieCollectionPart[];
+  weightedRating: number | null;
+  totalVoteCount: number | null;
+  // Slim posters in every language (the poster picker filters by chip),
+  // sorted by `transformPosters` (voteAverage DESC, voteCount DESC), so [0]
+  // is the community-top pick of the whole list.
+  postersJson:    SlimPoster[];
+};
+
+// Sum of `vote_count` over RELEASED parts only, from RAW TMDb parts (the
+// slim partsJson shape drops voteCount). Released-only is deliberate, while
+// `weightedRating` covers all parts (see "Franchise score" in
+// docs/plans/FRANCHISES_PAGE.md).
+//
+// Returns null when no part is released yet. Returns 0 (not null) when
+// released parts have no usable votes: the franchise-score SQL then gives
+// POWER(LOG(0+1),2) * wr = 0, so the row sorts last but before NULL scores.
+export function computeTotalVoteCount(rawParts: unknown, now: Date = new Date()): number | null {
+  if (!Array.isArray(rawParts) || rawParts.length === 0) return null;
+  const todayIso = now.toISOString().slice(0, 10);
+  let sum = 0;
+  let anyReleased = false;
+  for (const p of rawParts) {
+    if (!p || typeof p !== 'object') continue;
+    const releaseDate = (p as { release_date?: unknown }).release_date;
+    if (typeof releaseDate !== 'string') continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) continue;
+    if (releaseDate > todayIso) continue;
+    anyReleased = true;
+    const vc = (p as { vote_count?: unknown }).vote_count;
+    if (Number.isFinite(vc) && (vc as number) > 0) {
+      sum += vc as number;
+    }
+  }
+  return anyReleased ? sum : null;
+}
+
+// The community-top file_path from a TMDb /images list, for the row's
+// default `posterPath`: vote_average, then vote_count (as transformPosters).
+// Only English and language-neutral (`iso_639_1 === null`, the no-title
+// variants) images qualify, so the default suits every audience; other
+// languages stay pickable from `postersJson`. Falls back to `fallback`
+// (TMDb's poster_path) when no such image exists or the list is missing.
+function pickBestImage(images: unknown, fallback: string | null): string | null {
+  if (!Array.isArray(images) || images.length === 0) return fallback;
+  let bestPath: string | null = null;
+  let bestVa = -Infinity;
+  let bestVc = -Infinity;
+  for (const img of images) {
+    if (!img || typeof img !== 'object') continue;
+    const fp = (img as { file_path?: unknown }).file_path;
+    if (typeof fp !== 'string') continue;
+    const lang = (img as { iso_639_1?: unknown }).iso_639_1;
+    if (lang !== null && lang !== 'en') continue;
+    const va = (img as { vote_average?: unknown }).vote_average;
+    const vc = (img as { vote_count?: unknown }).vote_count;
+    const vaN = Number.isFinite(va) ? (va as number) : 0;
+    const vcN = Number.isFinite(vc) ? (vc as number) : 0;
+    if (vaN > bestVa || (vaN === bestVa && vcN > bestVc)) {
+      bestPath = fp;
+      bestVa = vaN;
+      bestVc = vcN;
+    }
+  }
+  return bestPath ?? fallback;
+}
+
+// Maps a raw TMDb /collection/{id} response to the `MovieCollection` row
+// with a chronological parts list. A malformed outer field throws, so
+// upstream drift surfaces loudly; malformed parts are dropped. Used only
+// through `getCollectionWithRefresh` below.
+export function mapTmdbToMovieCollectionRow(tmdb: any): MappedCollectionRow {
+  if (!tmdb || typeof tmdb !== 'object') {
+    throw new Error('TMDb /collection response is not an object');
+  }
+  if (typeof tmdb.name !== 'string') {
+    throw new Error(
+      `TMDb collection.name is "${typeof tmdb.name}", expected string`,
+    );
+  }
+  // Adult parts are dropped before the list, rating and vote count are
+  // built: the app never shows them (its TMDb searches use
+  // include_adult=false), and an all-adult collection ends with no parts,
+  // so the >= 2 released-parts rule keeps it off every franchise surface.
+  // A part without the `adult` field counts as not adult.
+  const rawParts: unknown = (Array.isArray(tmdb.parts) ? tmdb.parts : []).filter(
+    (p: any) => !(p && typeof p === 'object' && p.adult === true),
+  );
+  const parts: MovieCollectionPart[] = (rawParts as any[]).flatMap(
+    (p: any): MovieCollectionPart[] => {
+      if (!p || typeof p !== 'object') return [];
+      if (typeof p.id !== 'number') return [];
+      if (typeof p.title !== 'string') return [];
+      return [
+        {
+          tmdbId:      p.id,
+          title:       p.title,
+          releaseDate:
+            typeof p.release_date === 'string' && p.release_date.length > 0
+              ? p.release_date
+              : null,
+          posterPath:  typeof p.poster_path === 'string' ? p.poster_path : null,
+          voteAverage: typeof p.vote_average === 'number' ? p.vote_average : null,
+        },
+      ];
+    },
+  );
+  // Chronological order — natural watch order for a franchise. Missing
+  // releaseDate sorts to the end so unreleased entries don't sit at the top.
+  parts.sort((a, b) => {
+    if (a.releaseDate && b.releaseDate) {
+      return a.releaseDate.localeCompare(b.releaseDate);
+    }
+    if (!a.releaseDate && !b.releaseDate) return 0;
+    return a.releaseDate ? -1 : 1;
+  });
+  // TMDb's default `poster_path` is often weaker than the best-voted image in
+  // `images.posters` (appended to the /collection call, see lib/tmdb.ts), so
+  // it is only the fallback. The backdrop stays TMDb's default.
+  const defaultPosterPath  = typeof tmdb.poster_path === 'string' ? tmdb.poster_path : null;
+  const bestPosterPath     = pickBestImage(tmdb.images?.posters, defaultPosterPath);
+  // Every language, for the poster picker.
+  const posters: SlimPoster[] = transformPosters(tmdb.images?.posters);
+  return {
+    name:           tmdb.name,
+    overview:       typeof tmdb.overview === 'string' ? tmdb.overview : null,
+    posterPath:     bestPosterPath,
+    backdropPath:   typeof tmdb.backdrop_path === 'string' ? tmdb.backdrop_path : null,
+    partsJson:      parts,
+    // Both from the RAW parts (slim partsJson drops voteCount): weightedRating
+    // over all parts, totalVoteCount over released parts only.
+    weightedRating: computeWeightedRating(rawParts),
+    totalVoteCount: computeTotalVoteCount(rawParts),
+    postersJson:    posters,
+  };
+}
+
+// Element-wise equality on partsJson. Both sides come from
+// `mapTmdbToMovieCollectionRow`, so element order is deterministic;
+// JSON.stringify would trip over key order after a Prisma round-trip.
+function partsEqual(a: unknown, b: MovieCollectionPart[]): boolean {
+  if (!Array.isArray(a) || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) {
+    const ai = a[i] as Partial<MovieCollectionPart> | null | undefined;
+    const bi = b[i];
+    if (!ai || typeof ai !== 'object') return false;
+    if (ai.tmdbId      !== bi.tmdbId)      return false;
+    if (ai.title       !== bi.title)       return false;
+    if (ai.releaseDate !== bi.releaseDate) return false;
+    if (ai.posterPath  !== bi.posterPath)  return false;
+    if (ai.voteAverage !== bi.voteAverage) return false;
+  }
+  return true;
+}
+
+// The same for postersJson: both sides come from `transformPosters`, so the
+// order is deterministic (voteAverage DESC, voteCount DESC).
+function postersEqual(a: unknown, b: SlimPoster[]): boolean {
+  if (!Array.isArray(a) || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) {
+    const ai = a[i] as Partial<SlimPoster> | null | undefined;
+    const bi = b[i];
+    if (!ai || typeof ai !== 'object') return false;
+    if (ai.filePath    !== bi.filePath)    return false;
+    if (ai.iso639_1    !== bi.iso639_1)    return false;
+    if (ai.width       !== bi.width)       return false;
+    if (ai.height      !== bi.height)      return false;
+    if (ai.voteAverage !== bi.voteAverage) return false;
+    if (ai.voteCount   !== bi.voteCount)   return false;
+  }
+  return true;
+}
+
+// The only writer of `MovieCollection` rows. `mappedRow === null` soft-deletes:
+// stamps `tmdbDeletedAt` and bumps `syncedAt`, keeping the last-known body.
+// Otherwise upserts every field, bumps syncedAt and clears `tmdbDeletedAt`,
+// so a 200 from TMDb undeletes the row.
+async function persistMovieCollection(
+  collectionId: number,
+  mappedRow: MappedCollectionRow | null,
+): Promise<MovieCollection> {
+  if (mappedRow === null) {
+    return prisma.movieCollection.update({
+      where: { id: collectionId },
+      data:  { tmdbDeletedAt: new Date(), syncedAt: new Date() },
+    });
+  }
+  return prisma.movieCollection.upsert({
+    where: { id: collectionId },
+    create: {
+      id:             collectionId,
+      name:           mappedRow.name,
+      overview:       mappedRow.overview,
+      posterPath:     mappedRow.posterPath,
+      backdropPath:   mappedRow.backdropPath,
+      partsJson:      mappedRow.partsJson as unknown as Prisma.InputJsonValue,
+      weightedRating: mappedRow.weightedRating,
+      totalVoteCount: mappedRow.totalVoteCount,
+      postersJson:    mappedRow.postersJson as unknown as Prisma.InputJsonValue,
+      tmdbDeletedAt:  null,
+    },
+    update: {
+      name:           mappedRow.name,
+      overview:       mappedRow.overview,
+      posterPath:     mappedRow.posterPath,
+      backdropPath:   mappedRow.backdropPath,
+      partsJson:      mappedRow.partsJson as unknown as Prisma.InputJsonValue,
+      weightedRating: mappedRow.weightedRating,
+      totalVoteCount: mappedRow.totalVoteCount,
+      postersJson:    mappedRow.postersJson as unknown as Prisma.InputJsonValue,
+      syncedAt:       new Date(),
+      tmdbDeletedAt:  null,
+    },
+  });
+}
+
+export type CollectionRefreshResult =
+  | {
+      kind:    'live';
+      row:     MovieCollection;
+      outcome: 'cached_fresh' | 'unchanged' | 'updated' | 'created';
+    }
+  | {
+      kind:    'soft_deleted';
+      row:     MovieCollection;
+      outcome: 'cached_soft_deleted' | 'just_soft_deleted';
+    }
+  | { kind: 'not_found'; outcome: 'no_row_404' };
+
+export interface GetCollectionWithRefreshOptions {
+  // Bypass TTL check — re-fetch TMDb even if the cached row is fresh.
+  // Backfill uses this; route + lazy-fetch don't.
+  forceRefresh?:         boolean;
+  // Return soft-deleted rows as `{ kind: 'soft_deleted' }`. The default
+  // (false) collapses them into `{ kind: 'not_found' }`: the route answers
+  // 404 for both.
+  allowSoftDeleted?:     boolean;
+  // Skip the write when the existing row equals the freshly mapped one:
+  // syncedAt stays and `outcome: 'unchanged'` is returned. The backfill uses
+  // it to detect drift; route and lazy-fetch leave it false, because a TTL
+  // refresh must bump syncedAt or a stale row would re-fetch on every request.
+  skipWriteIfUnchanged?: boolean;
+}
+
+// Returns a MovieCollection - fresh, soft-deleted or 404, whichever applies:
+// cache lookup, TTL check, TMDb fetch, persist.
+//
+// Throws on TMDb non-404 errors (5xx, network) and Prisma errors; the caller
+// decides: the route answers 502, the lazy fetch in
+// lib/media-item-service.ts logs and moves on, the backfill counts a failure.
+//
+// Race-safe: the Postgres upsert (ON CONFLICT) makes two concurrent calls for
+// one id converge on one row instead of a UNIQUE violation.
+export async function getCollectionWithRefresh(
+  collectionId: number,
+  options: GetCollectionWithRefreshOptions = {},
+): Promise<CollectionRefreshResult> {
+  const {
+    forceRefresh         = false,
+    allowSoftDeleted     = false,
+    skipWriteIfUnchanged = false,
+  } = options;
+
+  const existing = await prisma.movieCollection.findUnique({
+    where: { id: collectionId },
+  });
+
+  const isFresh =
+    existing != null &&
+    Date.now() - existing.syncedAt.getTime() < COLLECTION_TTL_MS;
+
+  // Cache-hit short-circuit: fresh + not forced. Soft-deleted rows pass
+  // through here too (no point re-fetching a tombstone while it's fresh —
+  // the next stale read will re-check TMDb and undelete on 200).
+  if (existing && isFresh && !forceRefresh) {
+    if (existing.tmdbDeletedAt) {
+      return allowSoftDeleted
+        ? { kind: 'soft_deleted', row: existing, outcome: 'cached_soft_deleted' }
+        : { kind: 'not_found', outcome: 'no_row_404' };
+    }
+    return { kind: 'live', row: existing, outcome: 'cached_fresh' };
+  }
+
+  // Stale (or forced) → fetch TMDb.
+  let mappedRow: MappedCollectionRow;
+  try {
+    const tmdb = await getCollection(collectionId);
+    mappedRow = mapTmdbToMovieCollectionRow(tmdb);
+  } catch (err) {
+    if (err instanceof TmdbHttpError && err.status === 404) {
+      if (existing) {
+        // Was here, now gone from TMDb: soft-delete.
+        const updated = await persistMovieCollection(collectionId, null);
+        return allowSoftDeleted
+          ? { kind: 'soft_deleted', row: updated, outcome: 'just_soft_deleted' }
+          : { kind: 'not_found', outcome: 'no_row_404' };
+      }
+      // Brand-new id 404'd on first contact (e.g. MediaItem.collectionJson
+      // points to a collection TMDb has since deleted). Don't write a
+      // tombstone — pollutes the table with rows for ids no one ever
+      // legitimately cached.
+      return { kind: 'not_found', outcome: 'no_row_404' };
+    }
+    throw err;
+  }
+
+  if (existing && skipWriteIfUnchanged) {
+    const unchanged =
+      existing.tmdbDeletedAt   === null              &&
+      existing.name            === mappedRow.name    &&
+      existing.overview        === mappedRow.overview &&
+      existing.posterPath      === mappedRow.posterPath &&
+      existing.backdropPath    === mappedRow.backdropPath &&
+      existing.weightedRating  === mappedRow.weightedRating &&
+      existing.totalVoteCount  === mappedRow.totalVoteCount &&
+      partsEqual(existing.partsJson, mappedRow.partsJson) &&
+      postersEqual(existing.postersJson, mappedRow.postersJson);
+    if (unchanged) {
+      return { kind: 'live', row: existing, outcome: 'unchanged' };
+    }
+  }
+
+  const written = await persistMovieCollection(collectionId, mappedRow);
+  return {
+    kind:    'live',
+    row:     written,
+    outcome: existing ? 'updated' : 'created',
+  };
+}

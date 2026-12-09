@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { discoverTVByDecade } from '@/lib/tmdb';
+
+// We intercept the global fetch to inspect the URL discoverTVByDecade builds.
+// `tmdbFetch` is private inside lib/tmdb.ts, so the only safe way to assert
+// query-param shape is through the network-call boundary.
+
+const MOCK_RESPONSE = { results: [], page: 1, total_pages: 1, total_results: 0 };
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  process.env.TMDB_API_TOKEN = 'test-token';
+  fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+    ok:   true,
+    json: async () => MOCK_RESPONSE,
+  } as unknown as Response);
+});
+
+afterEach(() => {
+  fetchSpy.mockRestore();
+  delete process.env.TMDB_API_TOKEN;
+});
+
+function lastCallUrl(): URL {
+  const args = fetchSpy.mock.calls.at(-1);
+  expect(args).toBeDefined();
+  return new URL(args![0] as string);
+}
+
+describe('discoverTVByDecade', () => {
+  it('hits TMDB /discover/tv', async () => {
+    await discoverTVByDecade({ decade: 1980 });
+    const url = lastCallUrl();
+    expect(url.host).toBe('api.themoviedb.org');
+    expect(url.pathname).toBe('/3/discover/tv');
+  });
+
+  it('builds inclusive date range for the decade', async () => {
+    await discoverTVByDecade({ decade: 1980 });
+    const params = lastCallUrl().searchParams;
+    expect(params.get('first_air_date.gte')).toBe('1980-01-01');
+    expect(params.get('first_air_date.lte')).toBe('1989-12-31');
+  });
+
+  it('sorts by rating descending', async () => {
+    await discoverTVByDecade({ decade: 2010 });
+    expect(lastCallUrl().searchParams.get('sort_by')).toBe('vote_average.desc');
+  });
+
+  it('defaults vote_count.gte to 200 (TMDB-recommended TV threshold)', async () => {
+    await discoverTVByDecade({ decade: 1990 });
+    expect(lastCallUrl().searchParams.get('vote_count.gte')).toBe('200');
+  });
+
+  it('honors explicit voteCountGte override', async () => {
+    await discoverTVByDecade({ decade: 1990, voteCountGte: 500 });
+    expect(lastCallUrl().searchParams.get('vote_count.gte')).toBe('500');
+  });
+
+  it('defaults to page 1 and accepts higher page numbers', async () => {
+    await discoverTVByDecade({ decade: 2000 });
+    expect(lastCallUrl().searchParams.get('page')).toBe('1');
+
+    await discoverTVByDecade({ decade: 2000, page: 5 });
+    expect(lastCallUrl().searchParams.get('page')).toBe('5');
+  });
+
+  it('clamps invalid page to 1', async () => {
+    await discoverTVByDecade({ decade: 2000, page: 0 });
+    expect(lastCallUrl().searchParams.get('page')).toBe('1');
+
+    await discoverTVByDecade({ decade: 2000, page: -3 });
+    expect(lastCallUrl().searchParams.get('page')).toBe('1');
+  });
+
+  it('forwards the bearer token in Authorization header', async () => {
+    await discoverTVByDecade({ decade: 2000 });
+    const init = fetchSpy.mock.calls.at(-1)![1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer test-token');
+  });
+});

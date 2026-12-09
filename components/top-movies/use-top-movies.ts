@@ -1,0 +1,146 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { MediaTypeKey } from '@/lib/media-item-service';
+import type {
+  TopMovieItem,
+  SortKey,
+} from './top-movie-card';
+
+// Mode determines what selector accompanies the rankings:
+//   - 'all-time' — no selector (works for both movie + tv)
+//   - 'year'     — movies only; selector is `year` (1920..currentYear+5)
+//   - 'decade'   — tv only;     selector is `decade` (decade-start year, e.g. 1980)
+// Movie + decade and tv + year are invalid; the hook trusts the parent's
+// media-type-aware controls to send only valid pairs.
+export type ModeKey = 'year' | 'all-time' | 'decade';
+export type SizeKey = 10 | 100;
+
+export type TopMoviesResponse = {
+  // Optional envelope fields — present only on per-bucket endpoints
+  year?:   string;     // /api/movies/top-by-year
+  decade?: number;     // /api/series/top-by-decade
+  sort:    SortKey;
+  items:   TopMovieItem[];
+};
+
+export type UseTopMoviesArgs = {
+  mediaType: MediaTypeKey;
+  mode:      ModeKey;
+  year:      string;     // ignored when mode !== 'year'
+  decade:    number;     // ignored when mode !== 'decade'
+  sort:      SortKey;
+  size:      SizeKey;
+};
+
+export type UseTopMoviesResult = {
+  items:     TopMovieItem[];
+  loading:   boolean;
+  error:     string | null;
+  retry:     () => void;
+};
+
+// Fetch + in-memory cache for the four ranking endpoints. The cache key
+// includes mediaType, so switching Movies <-> Series and back is instant;
+// the cache lives as long as the component.
+//
+// Errors:
+//   - 401 -> `error === 'UNAUTHENTICATED'`, so the page can show a log-in CTA.
+//   - 404 from /series/top-by-decade (e.g. the 1940s, legitimately empty)
+//     carries the server's message and is shown like any error.
+//   - Anything else stores a readable message.
+export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
+  const { mediaType, mode, year, decade, sort, size } = args;
+
+  const [items, setItems] = useState<TopMovieItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Bumping reloadKey re-runs the fetch effect — used by retry().
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const cacheRef = useRef<Map<string, TopMoviesResponse>>(new Map());
+
+  useEffect(() => {
+    const selector =
+      mode === 'year'   ? year
+      : mode === 'decade' ? String(decade)
+      : 'all';
+    const cacheKey = `${mediaType}-${mode}-${selector}-${sort}-${size}`;
+    const cached = cacheRef.current.get(cacheKey);
+    if (cached) {
+      setItems(cached.items);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    // Intentionally NOT clearing items here on first run — keep stale data
+    // visible while a new fetch is in flight to avoid layout collapse.
+    // Cleared only on terminal errors (catch below) so retry starts clean.
+
+    const url = buildUrl({ mediaType, mode, year, decade, sort, size });
+
+    fetch(url)
+      .then(async (res) => {
+        if (!res.ok) {
+          if (res.status === 401) throw new Error('UNAUTHENTICATED');
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error ?? `HTTP ${res.status}`);
+        }
+        return res.json() as Promise<TopMoviesResponse>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        cacheRef.current.set(cacheKey, data);
+        setItems(data.items ?? []);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Unknown error');
+        setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaType, mode, year, decade, sort, size, reloadKey]);
+
+  function retry() {
+    setReloadKey((k) => k + 1);
+  }
+
+  // No status mirroring into the cache: per-card status comes from the
+  // app-wide MediaStatusStore (useTopMovieStoreStatus). The cached DTOs'
+  // status fields are only the per-card fallback.
+  return { items, loading, error, retry };
+}
+
+// ─── URL builder ──────────────────────────────────────────────────────────────
+// Branches on (mediaType, mode) to pick the right endpoint. Sort is included
+// only on movie URLs — TV endpoints don't accept the `sort` query param
+// (rating-only is implicit server-side).
+
+function buildUrl(args: UseTopMoviesArgs): string {
+  const { mediaType, mode, year, decade, sort, size } = args;
+
+  if (mediaType === 'movie') {
+    if (mode === 'year') {
+      return `/api/movies/top-by-year?year=${encodeURIComponent(year)}&sort=${sort}&limit=${size}`;
+    }
+    // mode === 'all-time' (decade is invalid for movies; UI prevents this)
+    return `/api/movies/top-all-time?sort=${sort}&limit=${size}`;
+  }
+
+  // mediaType === 'tv'
+  if (mode === 'decade') {
+    return `/api/series/top-by-decade?decade=${encodeURIComponent(String(decade))}&limit=${size}`;
+  }
+  // mode === 'all-time' (year is invalid for tv; UI prevents this)
+  return `/api/series/top-all-time?limit=${size}`;
+}

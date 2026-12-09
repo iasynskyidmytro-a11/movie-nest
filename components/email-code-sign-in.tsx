@@ -1,0 +1,289 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { safeCallbackUrl } from "@/lib/safe-callback-url";
+import {
+    savePendingGoogleLink,
+    readPendingGoogleLink,
+    clearPendingGoogleLink,
+} from "@/lib/pending-google-link";
+import {
+    isSignInEmailLimitCode,
+    readRetryAfterSeconds,
+    signInEmailLimitMessage,
+    SIGN_IN_UNAVAILABLE_MESSAGE,
+    type SignInEmailLimitCode,
+} from "@/lib/retry-after";
+
+const FALLBACK = "Something went wrong. Please try again.";
+
+// A request for a sign-in email that was refused with a waiting time: for
+// which address, why, and until when (this browser's clock). It keeps the
+// two "send" buttons off and the countdown on screen, nothing more - the
+// server refuses on its own whatever this form believes: after a reload,
+// for another address, with the device's clock changed.
+type SendBlock = { address: string; code: SignInEmailLimitCode; until: number };
+
+const sameAddress = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// `error` values returned by signIn("email-code") — see lib/auth.ts.
+const SIGN_IN_ERRORS: Record<string, string> = {
+    EmailCodeInvalid: "That code is not right. Check the latest email and try again.",
+    EmailCodeExpired: "This code has expired. Send a new one.",
+    EmailCodeLocked:  "Too many wrong codes. Send a new one.",
+    RateLimit:        "Too many attempts. Please try again later.",
+    // The code could not be checked at all (a limit's store or the database
+    // did not answer). Nothing about the code itself: it may still be good.
+    SignInUnavailable: SIGN_IN_UNAVAILABLE_MESSAGE,
+};
+// After these the current code can no longer work — point at "Send a new code".
+const NEEDS_NEW_CODE = new Set(["EmailCodeExpired", "EmailCodeLocked"]);
+
+/**
+ * Passwordless sign-in form: ask for the address, then for the 6-digit code
+ * from the email. The same email also carries a link (see
+ * <EmailLinkSignIn>); whichever is used first switches the other off.
+ *
+ * Also the second half of a Google sign-in whose address Google does not
+ * host: the page is then opened with `?email=…&googleLink=…`, the address
+ * is fixed, and confirming it with the code links that Google account.
+ */
+export function EmailCodeSignIn() {
+    const searchParams  = useSearchParams();
+    const callbackUrl   = safeCallbackUrl(searchParams.get("callbackUrl"));
+    const pendingGoogle = searchParams.get("googleLink");
+    const presetEmail   = pendingGoogle ? (searchParams.get("email") ?? "") : "";
+
+    const [step, setStep]         = useState<"email" | "code">("email");
+    const [email, setEmail]       = useState(presetEmail);
+    const [code, setCode]         = useState("");
+    const [error, setError]       = useState("");
+    const [notice, setNotice]     = useState("");
+    const [busy, setBusy]         = useState(false);
+    const [codeDead, setCodeDead] = useState(false);
+    const [sendBlock, setSendBlock] = useState<SendBlock | null>(null);
+    const [clock, setClock]         = useState(() => Date.now());
+
+    // Keep the pending Google sign-in where the emailed link's tab can find
+    // it too (see lib/pending-google-link.ts).
+    useEffect(() => {
+        if (pendingGoogle) savePendingGoogleLink(pendingGoogle);
+    }, [pendingGoogle]);
+
+    // While a refusal is remembered, look at the clock once a second: the
+    // text counts down, and when the time is up the refusal is forgotten -
+    // the message goes and the buttons work again.
+    useEffect(() => {
+        if (!sendBlock) return;
+        const tick = () => {
+            const now = Date.now();
+            if (now >= sendBlock.until) setSendBlock(null);
+            else setClock(now);
+        };
+        tick();
+        const timer = setInterval(tick, 1000);
+        return () => clearInterval(timer);
+    }, [sendBlock]);
+
+    // The refusal was for one address. Another address is not held back
+    // here - if it is closed too, the server says so.
+    const blockSecondsLeft = sendBlock && sameAddress(sendBlock.address, email)
+        ? Math.ceil((sendBlock.until - clock) / 1000)
+        : 0;
+    const sendBlocked   = blockSecondsLeft > 0;
+    const sendBlockText = sendBlock && sendBlocked ? signInEmailLimitMessage(sendBlock.code, blockSecondsLeft) : "";
+
+    async function sendCode(isResend: boolean) {
+        if (sendBlocked) return;
+        const address = email.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+            setError("Please enter a valid email address.");
+            return;
+        }
+        setBusy(true);
+        setError("");
+        setNotice("");
+
+        try {
+            const res = await fetch("/api/email-signin/request", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    JSON.stringify({ email: address, callbackUrl }),
+            });
+            if (!res.ok) {
+                const data = await res.json().catch(() => null);
+                // A refusal that says how long it lasts: remember it and
+                // count down. One without a usable time is shown as it is -
+                // no number is made up here.
+                const seconds = res.status === 429
+                    ? readRetryAfterSeconds(data?.retryAfterSeconds) ?? readRetryAfterSeconds(res.headers.get("Retry-After"))
+                    : null;
+                if (seconds !== null) {
+                    const now = Date.now();
+                    setClock(now);
+                    setSendBlock({
+                        address,
+                        code:  isSignInEmailLimitCode(data?.code) ? data.code : "too_many_emails",
+                        until: now + seconds * 1000,
+                    });
+                    return;
+                }
+                setError(
+                    typeof data?.error === "string"
+                        ? data.error
+                        : res.status === 429 ? "Too many attempts. Please try again later." : FALLBACK,
+                );
+                return;
+            }
+            // Only a confirmed send moves on to the code step. A refusal
+            // remembered for ANOTHER address stays remembered: going back
+            // to that address is held back again.
+            setEmail(address);
+            setCode("");
+            setCodeDead(false);
+            setStep("code");
+            if (isResend) setNotice("A new code is on its way. The previous one no longer works.");
+        } catch {
+            setError(FALLBACK);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function submitCode(e: React.FormEvent) {
+        e.preventDefault();
+        if (code.length !== 6) {
+            setError("Enter the 6-digit code from the email.");
+            return;
+        }
+        setBusy(true);
+        setError("");
+        setNotice("");
+
+        try {
+            // signIn() serializes every option as text, so an absent value
+            // must be left out rather than passed as undefined.
+            const googleLink = pendingGoogle ?? readPendingGoogleLink();
+            const res = await signIn("email-code", {
+                redirect: false,
+                email,
+                code,
+                ...(googleLink ? { googleLink } : {}),
+            });
+            if (!res || res.error) {
+                const key = res?.error ?? "";
+                setError(SIGN_IN_ERRORS[key] ?? FALLBACK);
+                if (NEEDS_NEW_CODE.has(key)) setCodeDead(true);
+                setBusy(false);
+                return;
+            }
+            clearPendingGoogleLink();
+            // Full navigation: the new session cookie must reach the server.
+            window.location.assign(callbackUrl ?? "/auth/redirect");
+        } catch {
+            setError(FALLBACK);
+            setBusy(false);
+        }
+    }
+
+    const inputClass = "bg-zinc-900/90 border-zinc-700 text-white placeholder:text-zinc-500";
+    const primaryClass = "w-full bg-amber-400 text-black hover:bg-amber-500 transition-all duration-300";
+
+    const googleNotice = pendingGoogle && (
+        <p className="rounded-md border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-sm text-zinc-300">
+            One more step. Google signed you in as{" "}
+            <span className="text-amber-400 break-all">{presetEmail}</span>, but this address is not
+            hosted by Google, so we need to confirm it is yours. We&apos;ll email you a code - after
+            that, signing in with Google works right away.
+        </p>
+    );
+
+    if (step === "email") {
+        return (
+            <form
+                onSubmit={(e) => { e.preventDefault(); void sendCode(false); }}
+                className="space-y-3"
+                noValidate
+            >
+                {googleNotice}
+                <Input
+                    type="email"
+                    placeholder="Email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    className={inputClass}
+                    disabled={busy}
+                    readOnly={Boolean(pendingGoogle)}
+                    autoFocus={!pendingGoogle}
+                />
+                {error && <p className="text-sm text-red-400">{error}</p>}
+                {sendBlockText && <p className="text-sm text-red-400">{sendBlockText}</p>}
+                <Button type="submit" disabled={busy || sendBlocked} className={primaryClass}>
+                    {busy ? "Sending..." : "Send code"}
+                </Button>
+                {!pendingGoogle && (
+                    <p className="text-center text-xs text-zinc-500">
+                        We&apos;ll email you a 6-digit code and a sign-in link. No password needed - a new
+                        address gets an account on the first sign-in.
+                    </p>
+                )}
+            </form>
+        );
+    }
+
+    return (
+        <form onSubmit={submitCode} className="space-y-3" noValidate>
+            <p className="text-sm text-zinc-300">
+                We sent a 6-digit code to <span className="text-amber-400 break-all">{email}</span>. It works
+                for 10 minutes.
+            </p>
+            <Input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="6-digit code"
+                maxLength={6}
+                value={code}
+                onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className={`${inputClass} text-center text-lg tracking-[0.4em]`}
+                disabled={busy}
+                autoFocus
+            />
+            {error && <p className="text-sm text-red-400">{error}</p>}
+            {sendBlockText && <p className="text-sm text-red-400">{sendBlockText}</p>}
+            {notice && <p className="text-sm text-zinc-300">{notice}</p>}
+            {/* Not held back by a refused "send": a code that has already arrived can still be used. */}
+            <Button type="submit" disabled={busy || codeDead} className={primaryClass}>
+                {busy ? "Please wait..." : "Sign in"}
+            </Button>
+            <div className="flex justify-between items-center text-sm">
+                <button
+                    type="button"
+                    onClick={() => void sendCode(true)}
+                    disabled={busy || sendBlocked}
+                    className="text-zinc-400 hover:text-amber-400 disabled:opacity-60 transition-colors"
+                >
+                    Send a new code
+                </button>
+                {!pendingGoogle && (
+                    <button
+                        type="button"
+                        onClick={() => { setStep("email"); setCode(""); setError(""); setNotice(""); setCodeDead(false); }}
+                        disabled={busy}
+                        className="text-zinc-400 hover:text-amber-400 disabled:opacity-60 transition-colors"
+                    >
+                        Use another email
+                    </button>
+                )}
+            </div>
+            <p className="text-center text-xs text-zinc-500">
+                The email also has a &quot;Sign in&quot; button - it signs in on the device where you press it.
+            </p>
+        </form>
+    );
+}

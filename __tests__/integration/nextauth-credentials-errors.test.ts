@@ -1,0 +1,346 @@
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { createRequire } from "module";
+import { NextRequest } from "next/server";
+
+/**
+ * What a browser receives when the emailed code or link cannot be checked -
+ * through NextAuth's OWN handler, not a stand-in: the route file, the real
+ * `next-auth` library, the real `authOptions`. Only what is underneath is
+ * replaced (the database client, the limiter, the code check, the session
+ * registry).
+ *
+ * Why it matters: NextAuth copies the message of whatever `authorize`
+ * throws into its answer (`next-auth/core/routes/callback.js`). Originally
+ * a database error thrown while a code was checked went to the browser that
+ * way, with the database's address and the failing statement in it.
+ *
+ * Checked on the bytes of the answer - status, every header, the body:
+ * nothing of the inside may be in there, whatever went wrong.
+ */
+
+// ── What NextAuth's route handler reads the request from ─────────────────────
+//
+// The library asks Next.js for the headers and cookies of "the current
+// request" with a plain `require("next/headers")`, which only works inside a
+// running server. Here that module is replaced - for the library's `require`
+// through Node's own module cache, for the app's `import` through vi.mock -
+// by one that hands out what the test's request carries.
+
+const current = vi.hoisted(() => ({ headers: new Headers(), cookies: [] as Array<{ name: string; value: string }> }));
+const nextHeaders = vi.hoisted(() => ({
+    headers: async () => current.headers,
+    cookies: async () => ({ getAll: () => current.cookies }),
+}));
+vi.mock("next/headers", () => nextHeaders);
+
+const nodeRequire = createRequire(import.meta.url);
+const NEXT_HEADERS_FILE = nodeRequire.resolve("next/headers");
+let nextHeadersBefore: NodeJS.Module | undefined;
+
+// ── What is underneath ───────────────────────────────────────────────────────
+
+vi.mock("@/lib/prisma", () => ({
+    prisma: {
+        user:    { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
+        account: { findUnique: vi.fn(), create: vi.fn() },
+    },
+}));
+vi.mock("@next-auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => ({})) }));
+// The limiter's answer is the test's to give; the caller's network address
+// is worked out by the real `lib/client-ip.ts` (nothing stands in front of
+// the app here: the address of the connection is the caller).
+vi.mock("@/lib/env", () => ({
+    rateLimitConfig: () => ({ store: "memory", keySecret: null }),
+    clientIpConfig:  () => ({ trust: "none" }),
+}));
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+    allow: vi.fn(),
+}));
+vi.mock("@/lib/auth/email-signin", () => ({
+    redeemEmailSignInByCode:  vi.fn(),
+    redeemEmailSignInByToken: vi.fn(),
+}));
+vi.mock("@/lib/auth/google-pending", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/auth/google-pending")>()),
+    linkPendingGoogleAccount: vi.fn(),
+}));
+vi.mock("@/lib/auth/sessions", () => ({
+    createSession:               vi.fn(),
+    checkSession:                vi.fn(),
+    revokeSession:               vi.fn(),
+    cleanupExpiredSessionsIfDue: vi.fn(),
+}));
+// The sign-out gate of the route is not what is tested here.
+vi.mock("@/lib/auth/sign-out-gate", () => ({ gateSignOut: vi.fn(async () => null) }));
+
+import { prisma } from "@/lib/prisma";
+import { allow } from "@/lib/rate-limit";
+import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
+import { createSession } from "@/lib/auth/sessions";
+
+const db = prisma as any;
+
+const ORIGIN = "http://localhost:3000";
+const CLIENT_IP = "203.0.113.7";
+const EMAIL = "person@example.com";
+const CODE = "481516";
+const LINK_TOKEN = "link-token-2342";
+
+// Everything of the inside that a failing database could put into an error.
+const DATABASE_SAYS =
+    "\nInvalid `prisma.emailSignIn.updateMany()` invocation:\n\n" +
+    "Can't reach database server at `db.internal.example:5432`\n\n" +
+    "SELECT \"public\".\"EmailSignIn\".\"id\" FROM \"public\".\"EmailSignIn\" WHERE \"emailNormalized\" = $1\n" +
+    "    at async redeemEmailSignInByCode (D:\\app\\lib\\auth\\email-signin.ts:281:22)";
+const databaseDown = () => Object.assign(new Error(DATABASE_SAYS), { name: "PrismaClientInitializationError", code: "P1001" });
+
+const NEVER_IN_AN_ANSWER = [
+    "db.internal.example", "5432", "prisma", "Prisma", "SELECT", "EmailSignIn", "emailNormalized",
+    "invocation", "email-signin.ts", "D:\\app", "at async", "P1001",
+    // Nor the limiter's key material.
+    "RateLimitCounter", CLIENT_IP,
+];
+
+type Route = typeof import("@/app/api/auth/[...nextauth]/route");
+let route: Route;
+
+function request(method: "GET" | "POST", action: string[], form?: Record<string, string>): NextRequest {
+    const headers = new Headers(current.headers);
+    if (form) headers.set("content-type", "application/x-www-form-urlencoded");
+    if (current.cookies.length > 0) headers.set("cookie", current.cookies.map((c) => `${c.name}=${c.value}`).join("; "));
+    return new NextRequest(`${ORIGIN}/api/auth/${action.join("/")}`, {
+        method,
+        headers,
+        body: form ? new URLSearchParams(form).toString() : undefined,
+    });
+}
+const context = (...nextauth: string[]) => ({ params: Promise.resolve({ nextauth }) });
+
+/** A browser that has fetched NextAuth's CSRF token: the cookie is kept, the token returned. */
+async function csrf(): Promise<string> {
+    current.cookies = [];
+    const res = await route.GET(request("GET", ["csrf"]), context("csrf"));
+    const { csrfToken } = await res.json();
+    for (const cookie of res.headers.getSetCookie()) {
+        const [pair] = cookie.split(";");
+        const at = pair.indexOf("=");
+        current.cookies.push({ name: pair.slice(0, at), value: decodeURIComponent(pair.slice(at + 1)) });
+    }
+    return csrfToken;
+}
+
+type Answer = { status: number; error: string | null; url: string | null; raw: string; cookies: string[] };
+
+/** One attempt to sign in with a code or a link, the way the form's `signIn()` sends it. */
+async function attempt(credentials: Record<string, string>): Promise<Answer> {
+    const csrfToken = await csrf();
+    const res = await route.POST(
+        request("POST", ["callback", "email-code"], { csrfToken, json: "true", callbackUrl: `${ORIGIN}/auth/redirect`, ...credentials }),
+        context("callback", "email-code"),
+    );
+    const body = await res.text();
+    const headerLines = [...res.headers.entries()].map(([name, value]) => `${name}: ${value}`).join("\n");
+    let url: string | null = null;
+    try { url = JSON.parse(body).url ?? null; } catch { /* not JSON */ }
+    return {
+        status:  res.status,
+        url,
+        error:   url ? new URL(url).searchParams.get("error") : null,
+        // Everything the browser gets: status line, headers, body.
+        raw:     `${res.status}\n${headerLines}\n\n${body}`,
+        cookies: res.headers.getSetCookie(),
+    };
+}
+
+const sessionCookieSet = (answer: Answer) =>
+    answer.cookies.some((cookie) => /session-token=[^;]+/.test(cookie) && !/session-token=;/.test(cookie));
+
+function expectNothingInternal(answer: Answer) {
+    for (const inside of NEVER_IN_AN_ANSWER) expect(answer.raw).not.toContain(inside);
+}
+
+let logged: ReturnType<typeof vi.spyOn>;
+const logText = () => logged.mock.calls.map((call: unknown[]) => call.map(String).join(" ")).join("\n");
+
+beforeAll(async () => {
+    process.env.NEXTAUTH_SECRET = "test-secret-32-chars-long-enough!";
+    process.env.NEXTAUTH_URL    = ORIGIN;
+    nextHeadersBefore = nodeRequire.cache[NEXT_HEADERS_FILE];
+    nodeRequire.cache[NEXT_HEADERS_FILE] = { id: NEXT_HEADERS_FILE, filename: NEXT_HEADERS_FILE, loaded: true, exports: nextHeaders } as unknown as NodeJS.Module;
+    route = await import("@/app/api/auth/[...nextauth]/route");
+});
+
+afterAll(() => {
+    delete process.env.NEXTAUTH_SECRET;
+    delete process.env.NEXTAUTH_URL;
+    if (nextHeadersBefore) nodeRequire.cache[NEXT_HEADERS_FILE] = nextHeadersBefore;
+    else delete nodeRequire.cache[NEXT_HEADERS_FILE];
+});
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    // The address of the connection, as `server.js` writes it onto every request.
+    current.headers = new Headers({ host: "localhost:3000", "x-movienest-peer-address": CLIENT_IP, "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0.0.0" });
+    current.cookies = [];
+    vi.mocked(allow).mockResolvedValue(true);
+    vi.mocked(redeemEmailSignInByCode).mockResolvedValue({ ok: true, user: { id: "u1", email: EMAIL } });
+    vi.mocked(redeemEmailSignInByToken).mockResolvedValue({ ok: true, user: { id: "u1", email: EMAIL } });
+    vi.mocked(createSession).mockResolvedValue({ id: "sess_1", expiresAt: new Date("2027-01-01T00:00:00Z") });
+    db.user.findUnique.mockResolvedValue({ nickname: null });
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+    logged.mockRestore();
+});
+
+describe("sign-in with a code, through NextAuth's own handler", () => {
+
+    it("the harness is the real thing: a right code signs in - 200, the way on, a session cookie", async () => {
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(200);
+        expect(answer.error).toBeNull();
+        expect(answer.url).toBe(`${ORIGIN}/auth/redirect`);
+        expect(sessionCookieSet(answer)).toBe(true);
+        expect(redeemEmailSignInByCode).toHaveBeenCalledWith(EMAIL, CODE);
+        expect(allow).toHaveBeenCalledWith({ scope: "email-signin:redeem:ip", id: CLIENT_IP }, 20, 15 * 60 * 1000);
+    });
+
+    it("a wrong code: 401 and its own name - not 'unavailable'", async () => {
+        vi.mocked(redeemEmailSignInByCode).mockResolvedValue({ ok: false, reason: "invalid" });
+
+        const answer = await attempt({ email: EMAIL, code: "000000" });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("EmailCodeInvalid");
+        expect(sessionCookieSet(answer)).toBe(false);
+    });
+
+    it("too many attempts from the address: 401 and 'RateLimit', nothing is checked", async () => {
+        vi.mocked(allow).mockResolvedValue(false);
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("RateLimit");
+        expect(redeemEmailSignInByCode).not.toHaveBeenCalled();
+    });
+});
+
+describe("the sign-in cannot be checked: refused, and nothing of the inside leaves", () => {
+
+    it("the limit's store does not answer: 401 'SignInUnavailable', no session, the code is not even looked at", async () => {
+        vi.mocked(allow).mockRejectedValue(Object.assign(new Error("Rate limit store unavailable: consume"), {
+            name:  "RateLimitUnavailableError",
+            cause: databaseDown(),
+        }));
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("SignInUnavailable");
+        expect(sessionCookieSet(answer)).toBe(false);
+        expect(redeemEmailSignInByCode).not.toHaveBeenCalled();
+        expect(createSession).not.toHaveBeenCalled();
+        expectNothingInternal(answer);
+    });
+
+    it("the database fails while the code is checked: the same neutral answer instead of the database's words", async () => {
+        vi.mocked(redeemEmailSignInByCode).mockRejectedValue(databaseDown());
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("SignInUnavailable");
+        expect(sessionCookieSet(answer)).toBe(false);
+        expect(createSession).not.toHaveBeenCalled();
+        expectNothingInternal(answer);
+        // The code and the address the person typed are not echoed either.
+        expect(answer.raw).not.toContain(CODE);
+        expect(answer.raw).not.toContain(EMAIL);
+    });
+
+    it("the same for the emailed link", async () => {
+        vi.mocked(redeemEmailSignInByToken).mockRejectedValue(databaseDown());
+
+        const answer = await attempt({ token: LINK_TOKEN });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("SignInUnavailable");
+        expect(sessionCookieSet(answer)).toBe(false);
+        expectNothingInternal(answer);
+        expect(answer.raw).not.toContain(LINK_TOKEN);
+    });
+
+    it("the caller's address cannot be worked out: the same neutral refusal - no made-up address, no session", async () => {
+        current.headers.delete("x-movienest-peer-address");
+        // What a client could send in its place is not believed.
+        current.headers.set("x-forwarded-for", "198.51.100.1");
+        current.headers.set("x-real-ip", "198.51.100.2");
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(401);
+        expect(answer.error).toBe("SignInUnavailable");
+        expect(sessionCookieSet(answer)).toBe(false);
+        expect(allow).not.toHaveBeenCalled();
+        expect(redeemEmailSignInByCode).not.toHaveBeenCalled();
+        expect(answer.raw).not.toContain("198.51.100.");
+    });
+
+    it("forged address headers next to the real connection address change nothing: the limit is counted for the connection", async () => {
+        current.headers.set("x-forwarded-for", "198.51.100.1, 198.51.100.9");
+        current.headers.set("x-real-ip", "198.51.100.2");
+        current.headers.set("cf-connecting-ip", "198.51.100.3");
+        current.headers.set("x-movienest-client-ip", "198.51.100.4");
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.status).toBe(200);
+        expect(allow).toHaveBeenCalledWith({ scope: "email-signin:redeem:ip", id: CLIENT_IP }, 20, 15 * 60 * 1000);
+    });
+
+    it("what is logged: the kind of the failure - not the address of the database, the statement, the code or the caller", async () => {
+        vi.mocked(redeemEmailSignInByCode).mockRejectedValue(databaseDown());
+
+        await attempt({ email: EMAIL, code: CODE });
+
+        const said = logText();
+        expect(said).toContain("[auth] email sign-in could not be checked (PrismaClientInitializationError P1001)");
+        for (const inside of ["db.internal.example", "5432", "SELECT", "EmailSignIn", EMAIL, CODE, CLIENT_IP]) {
+            expect(said).not.toContain(inside);
+        }
+    });
+
+    it("an error with a message made to look like a known name does not get through either", async () => {
+        // Whatever the text: only refusals the code itself decided on keep their name.
+        vi.mocked(redeemEmailSignInByCode).mockRejectedValue(new Error("EmailCodeInvalid"));
+
+        const answer = await attempt({ email: EMAIL, code: CODE });
+
+        expect(answer.error).toBe("SignInUnavailable");
+    });
+});
+
+describe("after the code was accepted: the session cannot be stored", () => {
+    // Outside `authorize`. NextAuth builds no answer of its own for this:
+    // its handler throws, and Next.js answers a bare 500 that carries no
+    // text of the error (a production server never sends one). What is
+    // pinned here: NextAuth does not turn the error into an answer - so
+    // there is nothing for its words to travel in - and nobody is signed in.
+
+    it("the registry cannot store the session: the handler throws - no answer is built, no cookie is set", async () => {
+        vi.mocked(createSession).mockRejectedValue(Object.assign(new Error("Session store unavailable: create"), {
+            name:  "SessionStoreUnavailableError",
+            cause: databaseDown(),
+        }));
+
+        const thrown = await attempt({ email: EMAIL, code: CODE }).then(() => null, (error) => error);
+
+        expect(thrown).toBeInstanceOf(Error);
+        // The registry's own error names the operation and nothing else.
+        expect((thrown as Error).message).toBe("Session store unavailable: create");
+    });
+});

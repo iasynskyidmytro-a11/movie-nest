@@ -1,0 +1,50 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+/prisma/dev.db
+
+# misc
+.DS_Store
+*.pem
+
+# IDE
+.idea/
+.vscode/
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env
+.env*.local
+
+# vercel
+.vercel
+
+# db migration export (may contain user data)
+/data-export/
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# claude code per-user settings
+.claude/settings.local.json
+
+# Internal documents: a repository of their own, never published.
+/internal/

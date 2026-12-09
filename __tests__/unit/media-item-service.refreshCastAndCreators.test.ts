@@ -1,0 +1,270 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Mocks must precede SUT import so vi can hoist them.
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    mediaItem:    { update: vi.fn() },
+    person:       { upsert: vi.fn() },
+    personCredit: { upsert: vi.fn() },
+  },
+}));
+
+import { refreshCastAndCreators } from '@/lib/media-item-service';
+import { prisma } from '@/lib/prisma';
+
+// ── Fixtures ─────────────────────────────────────────────────────────────────
+
+// 12 cast entries — exercises the cap. Names crafted so a top-5 vs top-10
+// slice produces visibly different join strings.
+function makeCastBlock(): { id: number; name: string; credit_id: string; character: string; order: number }[] {
+  return [
+    { id: 1,  name: 'Actor One',   credit_id: 'c1',  character: 'Hero',   order: 0 },
+    { id: 2,  name: 'Actor Two',   credit_id: 'c2',  character: 'Villain',order: 1 },
+    { id: 3,  name: 'Actor Three', credit_id: 'c3',  character: 'Friend', order: 2 },
+    { id: 4,  name: 'Actor Four',  credit_id: 'c4',  character: 'Mentor', order: 3 },
+    { id: 5,  name: 'Actor Five',  credit_id: 'c5',  character: 'Sidekick',order: 4 },
+    { id: 6,  name: 'Actor Six',   credit_id: 'c6',  character: 'Rival',  order: 5 },
+    { id: 7,  name: 'Actor Seven', credit_id: 'c7',  character: 'Boss',   order: 6 },
+    { id: 8,  name: 'Actor Eight', credit_id: 'c8',  character: 'Aunt',   order: 7 },
+    { id: 9,  name: 'Actor Nine',  credit_id: 'c9',  character: 'Cousin', order: 8 },
+    { id: 10, name: 'Actor Ten',   credit_id: 'c10', character: 'Cop',    order: 9 },
+    { id: 11, name: 'Actor 11',    credit_id: 'c11', character: 'Extra',  order: 10 },
+    { id: 12, name: 'Actor 12',    credit_id: 'c12', character: 'Extra',  order: 11 },
+  ];
+}
+
+function movieDetailsWithFullCast() {
+  return {
+    id: 999,
+    title: 'Test Movie',
+    overview: '...',
+    release_date: '2024-01-01',
+    runtime: 120,
+    poster_path: '/p.jpg',
+    backdrop_path: '/b.jpg',
+    vote_average: 7.5,
+    vote_count: 1000,
+    revenue: 0,
+    budget: 0,
+    production_countries: [],
+    production_companies: [],
+    genres: [{ name: 'Drama' }],
+    original_language: 'en',
+    original_title: 'Test Movie',
+    external_ids: { imdb_id: 'tt0000999' },
+    credits: {
+      cast: makeCastBlock(),
+      crew: [
+        { id: 50, name: 'The Director', credit_id: 'cd1', job: 'Director', department: 'Directing', profile_path: null },
+      ],
+    },
+  };
+}
+
+function tvDetailsWithMultipleCreators() {
+  return {
+    id: 555,
+    name: 'Test Show',
+    overview: '...',
+    first_air_date: '2024-01-01',
+    poster_path: '/p.jpg',
+    backdrop_path: '/b.jpg',
+    vote_average: 8.0,
+    vote_count: 500,
+    production_countries: [],
+    production_companies: [],
+    genres: [{ name: 'Comedy' }],
+    original_language: 'en',
+    original_name: 'Test Show',
+    number_of_seasons: 3,
+    number_of_episodes: 24,
+    episode_run_time: [30],
+    external_ids: { imdb_id: 'tt0000555' },
+    created_by: [
+      { id: 100, name: 'Creator A', credit_id: 'cb1', profile_path: null },
+      { id: 101, name: 'Creator B', credit_id: 'cb2', profile_path: null },
+    ],
+    aggregate_credits: {
+      cast: makeCastBlock().map((c) => ({
+        ...c,
+        roles: [{ credit_id: c.credit_id, character: c.character, episode_count: 24 }],
+      })),
+    },
+  };
+}
+
+function makeExistingMovieRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id:               'mi_movie',
+    tmdbId:           999,
+    mediaType:        'movie',
+    title:            'Test Movie',
+    overview:         '...',
+    releaseDate:      '2024-01-01',
+    posterPath:       '/p.jpg',
+    runtime:          '120 min',
+    genre:            'Drama',
+    director:         'The Director',
+    writer:           null,
+    // pre-cap-raise state: top-5 only
+    actors:           'Actor One * Actor Two * Actor Three * Actor Four * Actor Five',
+    ...overrides,
+  };
+}
+
+function makeExistingTvRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id:               'mi_tv',
+    tmdbId:           555,
+    mediaType:        'tv',
+    title:            'Test Show',
+    overview:         '...',
+    releaseDate:      '2024-01-01',
+    posterPath:       '/p.jpg',
+    runtime:          '30 min',
+    genre:            'Comedy',
+    // pre-fix state: ONLY first creator
+    director:         'Creator A',
+    writer:           null,
+    // pre-cap-raise state: top-5 only
+    actors:           'Actor One * Actor Two * Actor Three * Actor Four * Actor Five',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // syncPeopleCreditsForMediaItem upsert paths return non-throwing values.
+  (prisma.person.upsert as ReturnType<typeof vi.fn>).mockImplementation(
+    async ({ where }: any) => ({ id: `p_${where.tmdbPersonId}`, ...where }),
+  );
+  (prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({});
+  (prisma.mediaItem.update    as ReturnType<typeof vi.fn>).mockResolvedValue({});
+});
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+describe('refreshCastAndCreators — movies', () => {
+  it('applies new top-10 cast string when prior had top-5', async () => {
+    const row = makeExistingMovieRow();
+
+    const result = await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    expect(result).toBe('updated');
+    expect(prisma.mediaItem.update).toHaveBeenCalledTimes(1);
+    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(updateCall.where).toEqual({ id: 'mi_movie' });
+    // New string should now contain Actor Six..Ten (not yet Eleven/Twelve — cap=10).
+    expect(updateCall.data.actors).toContain('Actor Six');
+    expect(updateCall.data.actors).toContain('Actor Ten');
+    expect(updateCall.data.actors).not.toContain('Actor 11');
+    expect(updateCall.data.actors).not.toContain('Actor 12');
+  });
+
+  it('does NOT include director in the patch (movies director unchanged)', async () => {
+    const row = makeExistingMovieRow();
+
+    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(updateCall.data.director).toBeUndefined();
+  });
+
+  it('regression: only actors is patched — no genre / runtime / posterPath / overview', async () => {
+    const row = makeExistingMovieRow();
+
+    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
+    expect(Object.keys(data).sort()).toEqual(['actors']);
+  });
+
+  it('idempotent: a row already at top-10 returns unchanged with no UPDATE', async () => {
+    const row = makeExistingMovieRow({
+      actors: 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+    });
+
+    const result = await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    expect(result).toBe('unchanged');
+    expect(prisma.mediaItem.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('refreshCastAndCreators — TV', () => {
+  it('expands director from first creator to joined creators', async () => {
+    const row = makeExistingTvRow();   // director: 'Creator A'
+
+    const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+
+    expect(result).toBe('updated');
+    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
+    expect(data.director).toBe('Creator A * Creator B');
+  });
+
+  it('also widens the cast in the same call', async () => {
+    const row = makeExistingTvRow();
+
+    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+
+    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
+    expect(data.actors).toContain('Actor Ten');
+    expect(data.actors).not.toContain('Actor 11');
+  });
+
+  it('regression: only actors and director are patched, nothing else', async () => {
+    const row = makeExistingTvRow();
+
+    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+
+    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
+    expect(Object.keys(data).sort()).toEqual(['actors', 'director']);
+  });
+
+  it('idempotent: a row already at full creators + top-10 cast returns unchanged', async () => {
+    const row = makeExistingTvRow({
+      director: 'Creator A * Creator B',
+      actors:   'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+    });
+
+    const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+
+    expect(result).toBe('unchanged');
+    expect(prisma.mediaItem.update).not.toHaveBeenCalled();
+  });
+
+  it('director-only change (cast already correct): patches director, NOT actors', async () => {
+    const row = makeExistingTvRow({
+      director: 'Creator A',   // single — needs widening
+      actors:   'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+    });
+
+    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+
+    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
+    expect(data.director).toBe('Creator A * Creator B');
+    expect(data.actors).toBeUndefined();
+  });
+});
+
+describe('refreshCastAndCreators — PersonCredit sync side-effect', () => {
+  it('always runs syncPeopleCreditsForMediaItem (additive PersonCredit upserts)', async () => {
+    const row = makeExistingMovieRow();
+
+    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    // Top-10 cast + 1 director ⇒ at least 11 person upserts.
+    expect((prisma.person.upsert as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(11);
+    // Same number of personCredit upserts (one per credit).
+    expect((prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(11);
+  });
+
+  it('PersonCredit upserts use update: {} (idempotent — no overwrite)', async () => {
+    const row = makeExistingMovieRow();
+
+    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+
+    const upsertCall = (prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(upsertCall.update).toEqual({});
+  });
+});
