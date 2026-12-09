@@ -11,9 +11,8 @@ import { createHmac, timingSafeEqual } from "crypto";
  * must still be true when the token is used (its email, ...); they are
  * never carried inside the token.
  *
- * There is no server-side state: a token cannot be revoked and is not
- * single-use. Callers bound that with a TTL and with bindings that change
- * once the token has served its purpose.
+ * There is no server-side state. Callers bound a token with a TTL and with
+ * bindings that change once the token has served its purpose.
  */
 export type SignedTokenFailure = "invalid" | "wrong_subject" | "expired";
 

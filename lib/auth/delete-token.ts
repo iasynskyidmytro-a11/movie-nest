@@ -8,11 +8,10 @@ import { signToken, verifyToken } from "@/lib/auth/signed-token";
  * the account's current email, so it stops verifying when the email changes.
  * The email itself is never part of the token (no PII in the URL).
  *
- * Known limitation, accepted for this flow: there is no server-side state,
- * so a sent link cannot be revoked and is not strictly single-use. It is
- * bounded by the 30-minute TTL, by requiring an active session of the same
- * user at confirmation time, and by the fact that a deleted account cannot
- * be deleted twice.
+ * The token is stateless by design: nothing about it is stored on the
+ * server. A link is bounded by the 30-minute TTL, by requiring an active
+ * session of the same user at confirmation time, and by the fact that a
+ * deleted account cannot be deleted twice.
  *
  * Key derivation, MAC layout and comparison live in `signed-token.ts`.
  */

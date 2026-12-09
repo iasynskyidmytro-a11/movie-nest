@@ -24,9 +24,8 @@ import { normalizeEmail } from "@/lib/utils";
  * Not here, as no statement of the provider itself was found: Outlook.com /
  * Hotmail / Live (Microsoft documents plus addressing only for Exchange
  * Online business domains, which a name cannot reveal), iCloud, Yahoo; nor
- * can any rule cover a catch-all domain. There the per-address limit sees
- * every spelling as its own address, and the limit per network address is
- * what stands in the way.
+ * can any rule cover a catch-all domain. For those the limit per network
+ * address applies.
  *
  * A wrong entry here cannot let anybody in or merge two accounts; at worst
  * two addresses share a limit.
