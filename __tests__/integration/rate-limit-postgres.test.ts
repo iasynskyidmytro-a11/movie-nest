@@ -35,7 +35,7 @@ import {
  *   - creates one empty schema and drops it again (a database without the
  *     table);
  *   - puts one CHECK on that table for the length of a single test and
- *     takes it off again ("s318_bounds": the database itself then refuses
+ *     takes it off again ("test_counter_bounds": the database itself then refuses
  *     a counter above its limit or below zero);
  *   - writes and deletes rows of "EmailSignIn" for invented addresses, and
  *     one test user (an address of the test domain), deleted again.
@@ -238,7 +238,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
     afterAll(async () => {
         if (raw) {
-            await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "s318_bounds"`).catch(() => {});
+            await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`).catch(() => {});
             await raw.$executeRaw`DELETE FROM "RateLimitCounter"`.catch(() => {});
             await raw.$executeRaw`DELETE FROM "EmailSignIn"`.catch(() => {});
             await raw.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "s303_without_table"`).catch(() => {});
@@ -710,12 +710,12 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         async function withBounds<T>(scope: string, max: number, body: () => Promise<T>): Promise<T> {
             if (!/^[a-z0-9:-]+$/.test(scope) || !Number.isInteger(max)) throw new Error("not a limit's name and a whole number");
             await raw.$executeRawUnsafe(
-                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "s318_bounds" CHECK ("scope" <> '${scope}' OR "count" BETWEEN 0 AND ${max})`,
+                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "test_counter_bounds" CHECK ("scope" <> '${scope}' OR "count" BETWEEN 0 AND ${max})`,
             );
             try {
                 return await body();
             } finally {
-                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "s318_bounds"`);
+                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`);
             }
         }
 
@@ -1702,7 +1702,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             const stub = await startSmtp({ greet: false });
             mailAt(stub.port);
             await raw.$executeRawUnsafe(
-                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "s318_bounds" CHECK ("scope" <> '${BOX_SCOPE}' OR "count" BETWEEN 0 AND 5)`,
+                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "test_counter_bounds" CHECK ("scope" <> '${BOX_SCOPE}' OR "count" BETWEEN 0 AND 5)`,
             );
             try {
                 const answers = await Promise.all(Array.from({ length: 30 }, (_unused, i) =>
@@ -1711,7 +1711,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 expect(answers.map((answer) => answer.status).sort()).toEqual(Array(30).fill(502));
                 for (let i = 0; i < 6; i++) expect(await boxCount(`person${i}@example.com`)).toBe(0);
             } finally {
-                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "s318_bounds"`);
+                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`);
             }
         });
 
