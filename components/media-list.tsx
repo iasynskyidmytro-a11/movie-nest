@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight, Check, X, Heart, PackagePlus, ArrowRight, Loader2, Search, Star, ListChecks, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MovieFromSearch } from "@/types/movie";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
-import { matchesSearch } from "@/lib/search-normalization";
 import { LIST_PANE, LIST_SEARCH_FIELD, LIST_SEARCH_INPUT, LIST_SEARCH_COUNT, LIST_ICON_BUTTON, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER, LIST_PAGES, LIST_PAGE_INPUT } from "@/lib/list-styles";
 import {
     AlertDialog,
@@ -63,16 +62,23 @@ function waitForNextPaint(): Promise<void> {
 
 interface MediaListProps {
     mode: 'nest' | 'wishlist';
+    // The whole list as it is shown: filters and search applied, in order.
+    // This component only cuts the page out of it.
     media: MovieFromSearch[];
-    // Full unfiltered library size (Nest or Wishlist depending on mode).
-    // The `media` prop already arrives post type+attribute filters from
-    // Dashboard; `totalCount` is the denominator for the "Showing X / Y"
-    // indicator so the user can see how much the filters trimmed.
+    // How many titles pass the filters, before the search.
+    filterCount: number;
+    // Full unfiltered library size (Nest or Wishlist depending on mode): the
+    // denominator for the "Showing X / Y" indicator so the user can see how
+    // much the filters trimmed.
     totalCount: number;
     selectedId: string | null;
+    // Opens a title; the list goes to its page.
     onSelect: (id: string) => void;
-    currentPage: number;
+    page: number;
+    totalPages: number;
     onPageChange: (page: number) => void;
+    pageSize: number;
+    onPageSizeChange: (pageSize: number) => void;
     searchTerm: string;
     onSearchChange: (term: string) => void;
     sortAsc: boolean;
@@ -103,11 +109,15 @@ interface MediaListProps {
 export function MediaList({
                               mode,
                               media,
+                              filterCount,
                               totalCount,
                               selectedId,
                               onSelect,
-                              currentPage,
+                              page,
+                              totalPages,
                               onPageChange,
+                              pageSize,
+                              onPageSizeChange,
                               searchTerm,
                               onSearchChange,
                               sortAsc,
@@ -125,20 +135,18 @@ export function MediaList({
                               onBulkMove,
                           }: MediaListProps) {
     const [isSorting, setIsSorting] = useState(false);
-    const [internalPage, setInternalPage] = useState(currentPage);
     const [manualPage, setManualPage] = useState("");
     // Page size follows the viewport height so the list fills the pane on
     // screens up to 1080px tall (the zoom breakpoint in app/globals.css).
     // SSR renders 24, the taller-screen value; the client corrects to 19 on
     // mount when the viewport is short.
-    const [itemsPerPage, setItemsPerPage] = useState(24);
     useEffect(() => {
         const mq = window.matchMedia('(max-height: 1080px)');
-        const update = () => setItemsPerPage(mq.matches ? 19 : 24);
+        const update = () => onPageSizeChange(mq.matches ? 19 : 24);
         update();
         mq.addEventListener('change', update);
         return () => mq.removeEventListener('change', update);
-    }, []);
+    }, [onPageSizeChange]);
 
     // Keyboard focus cursor for edit mode. Distinct from selectedId (right-pane
     // focus) and selectedIds (ticked rows). Set to null outside edit mode.
@@ -154,67 +162,24 @@ export function MediaList({
     const [moveDialogOpen, setMoveDialogOpen] = useState(false);
     const [moving, setMoving] = useState(false);
 
-    useEffect(() => {
-        setInternalPage(currentPage);
-    }, [currentPage]);
-
-    // Diacritics + case-insensitive search via matchesSearch, like the
-    // upstream filter in dashboard.tsx. TEMP: no debounce (checking whether
-    // the debounce itself caused input lag); runs on every keystroke.
-    const filteredMedia = useMemo(
-        () =>
-            media.filter((item) =>
-                matchesSearch(item.title, searchTerm) ||
-                matchesSearch(item.genre, searchTerm)
-            ),
-        [media, searchTerm]
-    );
-
-    const sortedMedia = useMemo(
-        () =>
-            [...filteredMedia].sort((a, b) =>
-                sortAsc
-                    ? Number(a.imdbRating) - Number(b.imdbRating)
-                    : Number(b.imdbRating) - Number(a.imdbRating)
-            ),
-        [filteredMedia, sortAsc]
-    );
-
-    const totalPages = Math.ceil(sortedMedia.length / itemsPerPage);
-    const startIndex = (internalPage - 1) * itemsPerPage;
-    const paginatedMedia = sortedMedia.slice(startIndex, startIndex + itemsPerPage);
+    const startIndex = (page - 1) * pageSize;
+    const paginatedMedia = media.slice(startIndex, startIndex + pageSize);
 
     // Rows glide into place only after a small change on the same page
     // (delete, move, Undo); a sort, a filter, a search or another page
     // replaces them as before.
     const pageIds = paginatedMedia.map((m) => m.id);
     const pageKey = pageIds.join("|");
-    const [shownPage, setShownPage] = useState({ key: pageKey, ids: pageIds, page: internalPage, sortAsc, animate: false });
-    if (shownPage.key !== pageKey || shownPage.page !== internalPage || shownPage.sortAsc !== sortAsc) {
-        const animate = shownPage.page === internalPage && shownPage.sortAsc === sortAsc && isSmallChange(shownPage.ids, pageIds);
-        setShownPage({ key: pageKey, ids: pageIds, page: internalPage, sortAsc, animate });
+    const [shownPage, setShownPage] = useState({ key: pageKey, ids: pageIds, page, sortAsc, animate: false });
+    if (shownPage.key !== pageKey || shownPage.page !== page || shownPage.sortAsc !== sortAsc) {
+        const animate = shownPage.page === page && shownPage.sortAsc === sortAsc && isSmallChange(shownPage.ids, pageIds);
+        setShownPage({ key: pageKey, ids: pageIds, page, sortAsc, animate });
     }
     const animateRows = shownPage.animate;
 
-    useEffect(() => {
-        const shouldReset =
-            (totalPages === 0 && internalPage !== 1) ||
-            (totalPages > 0 && internalPage > totalPages);
-
-        if (shouldReset) {
-            setInternalPage(1);
-            onPageChange(1);
-            onSelect("");
-        }
-    }, [internalPage, totalPages, onPageChange, onSelect]);
-
+    // Turning pages leaves the open title open.
     const goToPage = (pageNumber: number) => {
-        const page = Math.max(1, Math.min(pageNumber, totalPages));
-        setInternalPage(page);
-        onPageChange(page);
-        // Keep the selection while paginating: clearing it would trigger the
-        // upstream auto-select (top-rated, usually page 1), and the
-        // `selectedId → page` sync below would snap the list back there.
+        onPageChange(Math.max(1, Math.min(pageNumber, totalPages)));
         setManualPage("");
     };
 
@@ -233,35 +198,32 @@ export function MediaList({
     };
 
     const nextPage = () => {
-        if (internalPage < totalPages) {
-            goToPage(internalPage + 1);
+        if (page < totalPages) {
+            goToPage(page + 1);
         }
     };
 
     const prevPage = () => {
-        if (internalPage > 1) {
-            goToPage(internalPage - 1);
+        if (page > 1) {
+            goToPage(page - 1);
         }
     };
 
     const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
         onSearchChange(e.target.value.trimStart());
-        setInternalPage(1);
-        onPageChange(1);
-        onSelect("");
     };
 
     // Seed / clear the keyboard cursor when edit mode flips: on the right-pane
     // selection if still listed, else the first row. Reacts ONLY to editMode -
-    // re-running on sortedMedia would jump the cursor on every filter or sort.
+    // re-running on `media` would jump the cursor on every filter or sort.
     useEffect(() => {
         if (editMode === null) {
             setKbFocusId(null);
             return;
         }
-        const initial = selectedId && sortedMedia.some(m => m.id === selectedId)
+        const initial = selectedId && media.some(m => m.id === selectedId)
             ? selectedId
-            : (sortedMedia[0]?.id ?? null);
+            : (media[0]?.id ?? null);
         setKbFocusId(initial);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editMode]);
@@ -273,7 +235,7 @@ export function MediaList({
             if (editMode !== null) {
                 // ── Edit mode: cursor + Enter to toggle ─────────────────
                 if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return;
-                if (sortedMedia.length === 0) return;
+                if (media.length === 0) return;
 
                 if (e.key === 'Enter') {
                     if (kbFocusId) {
@@ -284,20 +246,16 @@ export function MediaList({
                 }
 
                 e.preventDefault();
-                const currentIndex = kbFocusId ? sortedMedia.findIndex(m => m.id === kbFocusId) : -1;
+                const currentIndex = kbFocusId ? media.findIndex(m => m.id === kbFocusId) : -1;
                 let nextIndex: number;
                 if (e.key === 'ArrowDown') {
-                    nextIndex = currentIndex < 0 || currentIndex >= sortedMedia.length - 1 ? 0 : currentIndex + 1;
+                    nextIndex = currentIndex < 0 || currentIndex >= media.length - 1 ? 0 : currentIndex + 1;
                 } else {
-                    nextIndex = currentIndex <= 0 ? sortedMedia.length - 1 : currentIndex - 1;
+                    nextIndex = currentIndex <= 0 ? media.length - 1 : currentIndex - 1;
                 }
-                const nextItem = sortedMedia[nextIndex];
-                const page = Math.floor(nextIndex / itemsPerPage) + 1;
-                if (page !== internalPage) {
-                    setInternalPage(page);
-                    onPageChange(page);
-                }
-                setKbFocusId(nextItem.id);
+                const nextPage = Math.floor(nextIndex / pageSize) + 1;
+                if (nextPage !== page) onPageChange(nextPage);
+                setKbFocusId(media[nextIndex].id);
                 return;
             }
 
@@ -305,70 +263,35 @@ export function MediaList({
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             e.preventDefault();
 
-            const currentIndex = sortedMedia.findIndex(m => m.id === selectedId);
-            if (sortedMedia.length === 0) return;
+            const currentIndex = media.findIndex(m => m.id === selectedId);
+            if (media.length === 0) return;
 
             let nextIndex: number;
             if (e.key === 'ArrowDown') {
-                nextIndex = currentIndex < sortedMedia.length - 1 ? currentIndex + 1 : 0;
+                nextIndex = currentIndex < media.length - 1 ? currentIndex + 1 : 0;
             } else {
-                nextIndex = currentIndex > 0 ? currentIndex - 1 : sortedMedia.length - 1;
+                nextIndex = currentIndex > 0 ? currentIndex - 1 : media.length - 1;
             }
 
-            const nextItem = sortedMedia[nextIndex];
-            const page = Math.floor(nextIndex / itemsPerPage) + 1;
-            if (page !== internalPage) {
-                setInternalPage(page);
-                onPageChange(page);
-            }
-            onSelect(nextItem.id);
+            onSelect(media[nextIndex].id);
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [editMode, kbFocusId, selectedId, sortedMedia, internalPage, itemsPerPage, onSelect, onPageChange, onToggleId]);
+    }, [editMode, kbFocusId, selectedId, media, page, pageSize, onSelect, onPageChange, onToggleId]);
 
-    const clearSearch = () => {
-        onSearchChange("");
-        setInternalPage(1);
-        onPageChange(1);
-        onSelect("");
-    };
+    const clearSearch = () => onSearchChange("");
 
     const handleSort = () => {
         setIsSorting(true);
         onSortChange(!sortAsc);
-        setInternalPage(1);
-        onPageChange(1);
-        onSelect("");
         setTimeout(() => setIsSorting(false), 300);
     };
-
-    // Show the page that holds the selected item, but only when `selectedId`
-    // itself changes (a click on another page, an upstream auto-select). The
-    // ref guard keeps internalPage / sortedMedia changes from firing it, which
-    // would snap manual pagination back to the selected item's page.
-    const prevSelectedIdForPageJump = useRef<string | null>(null);
-    useEffect(() => {
-        if (selectedId === prevSelectedIdForPageJump.current) return;
-        prevSelectedIdForPageJump.current = selectedId;
-        if (!selectedId) return;
-        // In edit mode the right-pane selection is frozen and the user is
-        // paginating to tick rows — don't yank them back to the selected
-        // item's page on every list re-render.
-        if (editMode) return;
-        const selectedIndex = sortedMedia.findIndex(item => item.id === selectedId);
-        if (selectedIndex === -1) return;
-        const selectedPage = Math.floor(selectedIndex / itemsPerPage) + 1;
-        if (selectedPage !== internalPage) {
-            setInternalPage(selectedPage);
-        }
-    }, [editMode, selectedId, sortedMedia, internalPage, itemsPerPage]);
 
     // Edit-mode header acts on the *visible filtered list* (post search +
     // upstream filters), not just the current page. The user's mental model
     // is "what I see is what I act on" — pagination is just chunking.
-    const visibleIds = filteredMedia.map(m => m.id);
+    const visibleIds = media.map(m => m.id);
 
     // Bulk-move controls take the destination's colour: sky for Planned
     // (shown on /nest), green for Nest (shown on /wishlist).
@@ -399,8 +322,8 @@ export function MediaList({
                         className={LIST_SEARCH_INPUT}
                     />
                     <span className={LIST_SEARCH_COUNT}>
-                        <span className="font-bold text-indigo-700 dark:text-amber-300">{filteredMedia.length}</span>
-                        {filteredMedia.length !== totalCount && (
+                        <span className="font-bold text-indigo-700 dark:text-amber-300">{media.length}</span>
+                        {media.length !== totalCount && (
                             <span className="text-gray-400 dark:text-zinc-500"> / {totalCount}</span>
                         )}
                         {' '}in {mode === 'nest' ? 'Nest' : 'Planned'}
@@ -433,7 +356,7 @@ export function MediaList({
                         <Button
                             variant="outline"
                             onClick={() => onEditModeChange('watchlist')}
-                            disabled={media.length === 0}
+                            disabled={filterCount === 0}
                             aria-label="Edit Watchlist"
                             title="Edit Watchlist - tick titles in or out of the Watchlist"
                             className={`${LIST_ICON_BUTTON} text-indigo-700 dark:text-amber-400`}
@@ -444,7 +367,7 @@ export function MediaList({
                         <Button
                             variant="outline"
                             onClick={() => onEditModeChange('move')}
-                            disabled={media.length === 0}
+                            disabled={filterCount === 0}
                             aria-label="Move multiple"
                             title={`Move multiple - select several titles and move them to ${mode === 'nest' ? 'Planned' : 'Nest'}`}
                             className={`${LIST_ICON_BUTTON} ${bulkMoveMarkTone}`}
@@ -628,7 +551,7 @@ export function MediaList({
                         {editMode === 'watchlist' ? 'In Watchlist:' : 'Selected:'}
                         {' '}
                         <span className="font-bold text-indigo-700 dark:text-amber-300">{selectedIds.size}</span>
-                        <span className="text-gray-400 dark:text-gray-500"> / {media.length}</span>
+                        <span className="text-gray-400 dark:text-gray-500"> / {filterCount}</span>
                     </span>
                 </div>
             )}
@@ -728,7 +651,7 @@ export function MediaList({
                     <Button
                         variant="ghost"
                         onClick={prevPage}
-                        disabled={internalPage === 1}
+                        disabled={page === 1}
                         className="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700/70"
                     >
                         <ChevronLeft className="mr-1 h-4 w-4" /> Prev
@@ -739,7 +662,7 @@ export function MediaList({
                             value={manualPage}
                             onChange={handleManualPageChange}
                             onKeyDown={handleManualPageSubmit}
-                            placeholder={String(internalPage)}
+                            placeholder={String(page)}
                             className={LIST_PAGE_INPUT}
                         />
                         <span>/ {totalPages}</span>
@@ -747,7 +670,7 @@ export function MediaList({
                     <Button
                         variant="ghost"
                         onClick={nextPage}
-                        disabled={internalPage === totalPages}
+                        disabled={page === totalPages}
                         className="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700/70"
                     >
                         Next <ChevronRight className="ml-1 h-4 w-4" />

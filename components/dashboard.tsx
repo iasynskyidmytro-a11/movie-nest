@@ -9,6 +9,7 @@ import { FilterType, MovieFromSearch, RecentWindow } from "@/types/movie";
 import { toast } from "@/hooks/use-toast";
 import { UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
 import { matchesSearch } from "@/lib/search-normalization";
+import { LIST_START, orderByRating, positionOnPage, resolvePosition, type ListPosition } from "@/lib/list-position";
 import { splitPeopleNames } from "@/lib/people-names";
 import { stripCollectionSuffix } from "@/lib/franchises-service";
 import { useMediaStatusStore } from "@/contexts/media-status-context";
@@ -306,10 +307,29 @@ export function Dashboard({ media, mode }: DashboardProps) {
         return mediaStatusStore.subscribeAll(handleDeepDiveStatusChange);
     }, [mediaStatusStore, handleDeepDiveStatusChange]);
 
-    const [selectedId, setSelectedId] = useState<string | null>(() => {
-        if (media.length === 0) return null;
-        return [...media].sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating))[0].id;
-    });
+    const [selectedId, setSelectedId] = useState<string | null>(
+        () => orderByRating(media, false)[0]?.id ?? null,
+    );
+
+    // Where the list stands. The page follows from it at render (see
+    // `resolvePosition` below) and is stored nowhere.
+    const [position, setPosition] = useState<ListPosition>(LIST_START);
+    const [pageSize, setPageSize] = useState(24);
+
+    // Opens a title and brings the list to its page. A title that is not in
+    // the list leaves the list where it is.
+    const openTitle = useCallback((id: string | null) => {
+        setSelectedId(id);
+        setPosition(prev => ({ index: prev.index, id }));
+    }, []);
+
+    // Another list to look at (filter, sort, search): back to its first row.
+    // `null` opens nothing; `''` lets the effect that keeps the selection
+    // inside the visible list open the first title.
+    function startOver(opened: null | '') {
+        setSelectedId(opened);
+        setPosition(LIST_START);
+    }
 
     // Lazy-fetch full details when selection changes and cache miss. Cancel
     // in-flight on rapid re-selection so only the latest target lands in the
@@ -348,13 +368,11 @@ export function Dashboard({ media, mode }: DashboardProps) {
         });
     }
 
-    function getNextId(id: string, list: MovieFromSearch[]): string | null {
-        const sorted = [...list].sort((a, b) =>
-            sortAsc ? Number(a.imdbRating) - Number(b.imdbRating) : Number(b.imdbRating) - Number(a.imdbRating)
-        );
-        const idx = sorted.findIndex(m => m.id === id);
-        const remaining = sorted.filter(m => m.id !== id);
-        return (remaining[idx] ?? remaining[idx - 1] ?? null)?.id ?? null;
+    // The neighbour of a listed title: the next one, else the previous.
+    function getNextId(id: string): string | null {
+        const idx = listedMedia.findIndex(m => m.id === id);
+        if (idx === -1) return null;
+        return (listedMedia[idx + 1] ?? listedMedia[idx - 1])?.id ?? null;
     }
 
     async function handleMove(id: string, toWishlist: boolean) {
@@ -363,7 +381,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
 
         const cachedDetails = detailsCache.get(id);
         const originalIndex = localMedia.findIndex(m => m.id === id);
-        const nextSelected = getNextId(id, searchFilteredMedia);
+        const nextSelected = getNextId(id);
         // Derived from `toWishlist`, the same signal the PATCH body uses, so
         // the published status and the server mutation cannot disagree.
         // (Today it equals STATUS_OTHER_BUCKET: MediaDetails gates Move by
@@ -382,7 +400,10 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 next.delete(id);
                 return next;
             });
+            // After a failed "Undo" the user may have opened another title or
+            // turned the page: then neither is touched.
             setSelectedId(current => (current === id ? nextSelected : current));
+            setPosition(prev => (prev.id === id ? { index: prev.index, id: nextSelected } : prev));
             publishStatus(id, movedStatus);
         };
         // Puts the row back where it was and restores the pre-move bucket
@@ -402,11 +423,14 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     return next;
                 });
             }
-            setSelectedId(id);
+            openTitle(id);
             publishStatus(id, STATUS_THIS_BUCKET);
         };
 
         takeOut();
+        // The button is under the open title, so its neighbour opens and the
+        // list goes to it, also from another page.
+        openTitle(nextSelected);
 
         const dest   = toWishlist ? 'Planned' : 'Nest';
         const origin = toWishlist ? 'Nest' : 'Planned';
@@ -578,7 +602,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
         if (!removed) return;
 
         const cachedDetails = detailsCache.get(id);
-        const nextSelected = getNextId(id, searchFilteredMedia);
+        const nextSelected = getNextId(id);
         setLocalMedia(prev => prev.filter(m => m.id !== id));
         setDetailsCache(prev => {
             if (!prev.has(id)) return prev;
@@ -586,7 +610,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             next.delete(id);
             return next;
         });
-        setSelectedId(nextSelected);
+        openTitle(nextSelected);
         // Removed from the library entirely.
         publishStatus(id, STATUS_NONE);
         toast({ title: 'Deleted', description: `"${removed.title}" removed from your ${mode === 'nest' ? 'Nest' : 'Planned list'}.` });
@@ -614,7 +638,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     return next;
                 });
             }
-            setSelectedId(id);
+            openTitle(id);
             // Rollback — restore the pre-delete bucket status app-wide.
             publishStatus(id, STATUS_THIS_BUCKET);
             toast({ variant: 'destructive', title: 'Failed to delete', description: 'Please try again.' });
@@ -659,6 +683,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             }
             return next;
         });
+        // The list stays on its page: only the right pane changes.
         setSelectedId(nextSelected);
         // Edit mode is NOT cleared here, so the confirmation dialog stays
         // open with its spinner while the request is in flight (see above).
@@ -718,8 +743,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
             setPendingBulkOps(c => c - 1);
         }
     }
-
-    const [currentPage, setCurrentPage] = useState(1);
 
     // Multi-select edit mode. Both flavours share the UI (checkboxes in
     // MediaList, frozen right pane, Esc handler, ArrowKeys / auto-reselect
@@ -840,7 +863,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             if (raw) {
                 const saved = JSON.parse(raw) as {
                     selectedId?: string | null;
-                    currentPage?: number;
+                    position?: ListPosition;
                     selectedFilter?: FilterType;
                     recentWindow?: RecentWindow;
                     directorFilter?: string | null;
@@ -859,10 +882,10 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     setSelectedId(saved.selectedId);
                 }
                 if (
-                    typeof saved.currentPage === 'number' &&
-                    saved.currentPage >= 1
+                    Number.isInteger(saved.position?.index) &&
+                    (saved.position?.id === null || typeof saved.position?.id === 'string')
                 ) {
-                    setCurrentPage(saved.currentPage);
+                    setPosition(saved.position);
                 }
                 const validFilters: FilterType[] = ['all', 'movies', 'series', 'watchlist', 'watched', 'recent'];
                 if (saved.selectedFilter && validFilters.includes(saved.selectedFilter)) {
@@ -888,29 +911,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
         // when the user adds/removes items via localMedia.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-
-    useEffect(() => {
-        if (!hasHydrated) return;
-        try {
-            sessionStorage.setItem(
-                STORAGE_KEY,
-                JSON.stringify({
-                    selectedId,
-                    currentPage,
-                    selectedFilter,
-                    recentWindow,
-                    directorFilter,
-                    starsFilter,
-                    genreFilter,
-                    yearFilter,
-                    franchiseFilter,
-                    searchTerm,
-                }),
-            );
-        } catch {
-            // ignore quota errors
-        }
-    }, [hasHydrated, selectedId, currentPage, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
 
     const recentWindowMs: Record<RecentWindow, number> = {
         '24h': 86_400_000,
@@ -1013,6 +1013,45 @@ export function Dashboard({ media, mode }: DashboardProps) {
         );
     }, [filteredMedia, searchTerm]);
 
+    // The list as it is shown: every filter and the search applied, by rating.
+    // The one order for the page, the neighbour of a title and the first row.
+    const listedMedia = useMemo(
+        () => orderByRating(searchFilteredMedia, sortAsc),
+        [searchFilteredMedia, sortAsc],
+    );
+
+    const { index: listIndex, page, totalPages } = resolvePosition(listedMedia, position, pageSize);
+
+    // Remember the row of the followed title, so the list stays there when the
+    // title drops out of it. Set while rendering (React re-renders at once,
+    // before anything is painted), not in an effect.
+    if (position.id !== null && listIndex !== position.index && listedMedia[listIndex]?.id === position.id) {
+        setPosition({ index: listIndex, id: position.id });
+    }
+
+    useEffect(() => {
+        if (!hasHydrated) return;
+        try {
+            sessionStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify({
+                    selectedId,
+                    position: { index: listIndex, id: position.id },
+                    selectedFilter,
+                    recentWindow,
+                    directorFilter,
+                    starsFilter,
+                    genreFilter,
+                    yearFilter,
+                    franchiseFilter,
+                    searchTerm,
+                }),
+            );
+        } catch {
+            // ignore quota errors
+        }
+    }, [hasHydrated, selectedId, listIndex, position.id, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
+
     // Auto-clear filter if its value is no longer in available options
     useEffect(() => {
         if (directorFilter && !availablePersons.includes(directorFilter)) setDirectorFilter(null);
@@ -1039,13 +1078,12 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // Keep selectedId inside the visible (search + filter) list: the lazy init
     // picks the top-rated of all media, so after a sessionStorage restore it
     // can fall outside the restored filter. Skipped while the list is briefly
-    // empty (the auto-clear above hasn't reverted a stale filter yet). The
-    // pick honours `sortAsc`, so it is the first row the user sees.
+    // empty (the auto-clear above hasn't reverted a stale filter yet).
     useEffect(() => {
         if (!hasHydrated) return;
         if (selectedId === null) return;
-        if (searchFilteredMedia.length === 0) return;
-        if (searchFilteredMedia.some(m => m.id === selectedId)) return;
+        if (listedMedia.length === 0) return;
+        if (listedMedia.some(m => m.id === selectedId)) return;
         // Not while the user types in the search box: each keystroke that
         // filters out the selection would pick a new one and fire the
         // lazy-details fetch. The right pane keeps the previous selection
@@ -1054,13 +1092,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
         // Nor in bulk-edit mode: the right pane is frozen on the pre-edit
         // selection, and ticking rows must not fire the lazy fetch.
         if (editMode !== null) return;
-        const top = [...searchFilteredMedia].sort(
-            (a, b) => sortAsc
-                ? Number(a.imdbRating) - Number(b.imdbRating)
-                : Number(b.imdbRating) - Number(a.imdbRating)
-        )[0];
-        setSelectedId(top.id);
-    }, [hasHydrated, selectedId, searchFilteredMedia, sortAsc, searchTerm, editMode]);
+        openTitle(listedMedia[0].id);
+    }, [hasHydrated, selectedId, listedMedia, searchTerm, editMode, openTitle]);
 
     // The cached full entry wins over the slim list entry; while details load,
     // the slim one (title, year, rating) keeps the right pane from going empty.
@@ -1082,8 +1115,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     setGenreFilter(null);
                     setYearFilter(null);
                     setFranchiseFilter(null);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 recentWindow={recentWindow}
                 onRecentWindowChange={(w) => {
@@ -1099,46 +1131,39 @@ export function Dashboard({ media, mode }: DashboardProps) {
                         setYearFilter(null);
                         setFranchiseFilter(null);
                     }
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
-                onSelectMovie={setSelectedId}
-                onPageChange={setCurrentPage}
+                onSelectMovie={openTitle}
 
                 availablePersons={availablePersons}
                 directorFilter={directorFilter}
                 onDirectorFilterChange={(person) => {
                     setDirectorFilter(person);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 availableStars={availableStars}
                 starsFilter={starsFilter}
                 onStarsFilterChange={(star) => {
                     setStarsFilter(star);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 availableGenres={availableGenres}
                 genreFilter={genreFilter}
                 onGenreFilterChange={(genre) => {
                     setGenreFilter(genre);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 availableYears={availableYears}
                 yearFilter={yearFilter}
                 onYearFilterChange={(year) => {
                     setYearFilter(year);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 availableFranchises={availableFranchises}
                 franchiseFilter={franchiseFilter}
                 onFranchiseFilterChange={(id) => {
                     setFranchiseFilter(id);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                 }}
                 onResetAllFilters={() => {
                     setSelectedFilter("all");
@@ -1148,8 +1173,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     setGenreFilter(null);
                     setYearFilter(null);
                     setFranchiseFilter(null);
-                    setSelectedId(null);
-                    setCurrentPage(1);
+                    startOver(null);
                     setSearchTerm("");
                 }}
             />
@@ -1159,16 +1183,26 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 <div>
                     <MediaList
                         mode={mode}
-                        media={filteredMedia}
+                        media={listedMedia}
+                        filterCount={filteredMedia.length}
                         totalCount={localMedia.length}
                         selectedId={selectedId}
-                        onSelect={setSelectedId}
-                        currentPage={currentPage}
-                        onPageChange={setCurrentPage}
+                        onSelect={openTitle}
+                        page={page}
+                        totalPages={totalPages}
+                        onPageChange={(target) => setPosition(positionOnPage(listedMedia, target, pageSize, selectedId))}
+                        pageSize={pageSize}
+                        onPageSizeChange={setPageSize}
                         searchTerm={searchTerm}
-                        onSearchChange={setSearchTerm}
+                        onSearchChange={(term) => {
+                            setSearchTerm(term);
+                            startOver('');
+                        }}
                         sortAsc={sortAsc}
-                        onSortChange={setSortAsc}
+                        onSortChange={(asc) => {
+                            setSortAsc(asc);
+                            startOver('');
+                        }}
                         editMode={editMode}
                         selectedIds={selectedIds}
                         onToggleId={toggleSelectedId}

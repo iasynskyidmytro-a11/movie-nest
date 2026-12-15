@@ -1,0 +1,83 @@
+import { describe, it, expect } from 'vitest';
+import {
+  LIST_START,
+  orderByRating,
+  positionOnPage,
+  resolvePosition,
+} from '@/lib/list-position';
+
+const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}` }));
+
+describe('orderByRating', () => {
+  const items = [
+    { id: 'a', imdbRating: '7.1' },
+    { id: 'b', imdbRating: '9.0' },
+    { id: 'c', imdbRating: '7.1' },
+    { id: 'd', imdbRating: '10.0' },
+  ];
+
+  it('compares ratings as numbers, high first', () => {
+    expect(orderByRating(items, false).map((i) => i.id)).toEqual(['d', 'b', 'a', 'c']);
+  });
+
+  it('keeps the given order of equal ratings in both directions', () => {
+    expect(orderByRating(items, true).map((i) => i.id)).toEqual(['a', 'c', 'b', 'd']);
+  });
+
+  it('does not change the list it is given', () => {
+    orderByRating(items, false);
+    expect(items.map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('resolvePosition', () => {
+  it('computes the page from the row', () => {
+    expect(resolvePosition(list(200), { index: 23, id: null }, 24)).toEqual({ index: 23, page: 1, totalPages: 9 });
+    expect(resolvePosition(list(200), { index: 24, id: null }, 24)).toEqual({ index: 24, page: 2, totalPages: 9 });
+  });
+
+  it('follows the title, whatever the remembered row says', () => {
+    expect(resolvePosition(list(200), { index: 0, id: 't100' }, 24)).toEqual({ index: 100, page: 5, totalPages: 9 });
+  });
+
+  it('stays at the remembered row when the title is not in the list', () => {
+    expect(resolvePosition(list(200), { index: 50, id: 'gone' }, 24).page).toBe(3);
+  });
+
+  it('turns a row past the end into the last one', () => {
+    expect(resolvePosition(list(48), { index: 192, id: null }, 24)).toEqual({ index: 47, page: 2, totalPages: 2 });
+  });
+
+  it('turns a negative row into the first one', () => {
+    expect(resolvePosition(list(48), { index: -24, id: null }, 24).index).toBe(0);
+  });
+
+  it('is page 1 of 0 for an empty list', () => {
+    expect(resolvePosition([], { index: 50, id: 't50' }, 24)).toEqual({ index: 0, page: 1, totalPages: 0 });
+  });
+
+  it('keeps the title on the page when the page size changes', () => {
+    const position = { index: 118, id: 't118' };
+    expect([24, 33, 19, 24].map((size) => resolvePosition(list(200), position, size).page)).toEqual([5, 4, 7, 5]);
+  });
+
+  it('starts at the first row', () => {
+    expect(resolvePosition(list(200), LIST_START, 24).page).toBe(1);
+  });
+});
+
+describe('positionOnPage', () => {
+  it('is the first row of the page', () => {
+    expect(positionOnPage(list(200), 3, 24, 't0')).toEqual({ index: 48, id: null });
+  });
+
+  it('follows the open title when the page holds it', () => {
+    expect(positionOnPage(list(200), 3, 24, 't71')).toEqual({ index: 48, id: 't71' });
+    expect(positionOnPage(list(200), 3, 24, 't72')).toEqual({ index: 48, id: null });
+  });
+
+  it('follows nothing when no title is open', () => {
+    expect(positionOnPage(list(200), 1, 24, null)).toEqual(LIST_START);
+    expect(positionOnPage(list(200), 1, 24, '')).toEqual(LIST_START);
+  });
+});

@@ -1,0 +1,66 @@
+// Where the /nest and /wishlist list stands (components/dashboard.tsx).
+// The page is never stored: it is computed from one row that has to stay on
+// screen, so there is no second copy of it to keep in step.
+
+/**
+ * `id`: the title the list follows - the page is the one that holds it,
+ * wherever it moves. Null while the user only turns pages. It is the anchor
+ * of the list, not the open title: paging away leaves that one open.
+ * `index`: the row the list stands at when it follows nothing, or when the
+ * title it follows is not in the list (filtered out, deleted).
+ */
+export interface ListPosition {
+  index: number;
+  id:    string | null;
+}
+
+export const LIST_START: ListPosition = { index: 0, id: null };
+
+/** The order of the list: by rating. Equal ratings keep the order given. */
+export function orderByRating<T extends { imdbRating?: string | null }>(
+  items:     readonly T[],
+  ascending: boolean,
+): T[] {
+  return [...items].sort((a, b) =>
+    ascending
+      ? Number(a.imdbRating) - Number(b.imdbRating)
+      : Number(b.imdbRating) - Number(a.imdbRating),
+  );
+}
+
+/**
+ * The row and the page a position means in this list. A row past the end
+ * becomes the last one. An empty list is page 1 of 0.
+ */
+export function resolvePosition(
+  items:    readonly { id: string }[],
+  position: ListPosition,
+  pageSize: number,
+): { index: number; page: number; totalPages: number } {
+  const followed = position.id === null
+    ? -1
+    : items.findIndex((item) => item.id === position.id);
+  const index = followed !== -1
+    ? followed
+    : Math.max(0, Math.min(position.index, items.length - 1));
+  return {
+    index,
+    page:       Math.floor(index / pageSize) + 1,
+    totalPages: Math.ceil(items.length / pageSize),
+  };
+}
+
+/**
+ * The position after turning to `page`: its first row - or the open title,
+ * when that page holds it.
+ */
+export function positionOnPage(
+  items:    readonly { id: string }[],
+  page:     number,
+  pageSize: number,
+  openId:   string | null,
+): ListPosition {
+  const index  = (page - 1) * pageSize;
+  const isOpen = (item: { id: string }) => item.id === openId;
+  return { index, id: items.slice(index, index + pageSize).some(isOpen) ? openId : null };
+}
