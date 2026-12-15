@@ -34,6 +34,14 @@ function isSmallChange(prev: string[], next: string[]): boolean {
 
 // A row that leaves: fades out (and stops taking clicks) when the change is
 // animated, goes at once otherwise.
+//
+// Every value set here needs its way back in the row's `animate`. A row can
+// return before its exit has finished (a filter change renders the new list
+// on the old page first), and it is then the same element. For a value that
+// `animate` does not name, framer-motion restores what it once read from the
+// computed style - and that is `pointer-events: none` while a Radix Select
+// or menu is closing, because it keeps that on `body`. The row then stayed
+// visible but dead to clicks until the page was reloaded.
 const ROW_VARIANTS = {
     exit: (animate: boolean) => animate
         ? { opacity: 0, x: -16, pointerEvents: "none" as const, transition: { duration: 0.2, ease: "easeIn" as const } }
@@ -644,7 +652,9 @@ export function MediaList({
                                     variants={ROW_VARIANTS}
                                     exit="exit"
                                     initial={{ opacity: 0, x: -20 }}
-                                    animate={{ opacity: 1, x: 0 }}
+                                    // `inherit`, not `auto`: a row at rest must still be
+                                    // blocked by an open Select, menu or dialog.
+                                    animate={{ opacity: 1, x: 0, pointerEvents: "inherit" }}
                                     whileHover={{ scale: 1.01 }}
                                     transition={{
                                         duration: 0.3,
