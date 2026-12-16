@@ -21,6 +21,8 @@ const seen = vi.hoisted(() => ({
   undo:   null as null | (() => void),
   // Every title the right pane was given, also for one render.
   panes:  [] as string[],
+  // How often the Random Pick button was asked to shake.
+  shakes: 0,
 }));
 
 vi.mock('next/navigation', () => {
@@ -50,7 +52,7 @@ vi.mock('framer-motion', () => {
       return <>{children}</>;
     },
     MotionConfig: ({ children }: { children: ReactNode }) => <>{children}</>,
-    useAnimation: () => ({ start: async () => {} }),
+    useAnimation: () => ({ start: async () => { seen.shakes++; } }),
   };
 });
 vi.mock('@/components/ui/select', () => ({
@@ -74,6 +76,7 @@ vi.mock('@/components/media-details', () => ({
     return (
       <div>
         <div data-testid="open">{item ? item.title : ''}</div>
+        <div data-testid="mark">{item ? String(item.inWatchList) : ''}</div>
         {item && <button onClick={() => onDelete(item.id)}>Delete</button>}
         {item && <button onClick={() => onMove(item.id, mode === 'nest')}>Move</button>}
         {item && <button onClick={() => onUpdate(item.id, { inWatchList: !item.inWatchList })}>Toggle watchlist</button>}
@@ -109,6 +112,8 @@ const without = (...ranks: number[]) => library(200).filter((m) => !ranks.some((
 // The server: which details it was asked for, and what it answers to a write.
 const server = {
   details: [] as string[],
+  // The details it has; none - 404.
+  body:    null as null | object,
   fails:   false,
   holds:   false,
   held:    [] as (() => void)[],
@@ -173,7 +178,8 @@ beforeEach(() => {
   seen.rows = [];
   seen.undo = null;
   seen.panes = [];
-  Object.assign(server, { details: [], fails: false, holds: false, held: [] });
+  seen.shakes = 0;
+  Object.assign(server, { details: [], body: null, fails: false, holds: false, held: [] });
   screenHeight.low = false;
   screenHeight.listeners.clear();
   vi.stubGlobal('matchMedia', () => ({
@@ -185,7 +191,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (!init?.method) {
       server.details.push(url);
-      return new Response('{}', { status: 404 });
+      const body = server.body;
+      if (body && server.holds) await new Promise<void>((go) => server.held.push(go));
+      return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
     }
     if (server.holds) await new Promise<void>((go) => server.held.push(go));
     return new Response('{"moved":1}', { status: server.fails ? 500 : 200 });
@@ -467,30 +475,186 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     });
   });
 
-  describe('a random pick that ends in another list than it began in', () => {
+  describe('a step taken while a random pick runs wins over it', () => {
+    // The second pick is 73 by rating, page 4 of all.
     async function pickSecond(meanwhile: () => void) {
       open(mode);
       click('Filtered List');
       await randomPick();
       clickRow(5);
-      await randomPick(meanwhile); // 73 by rating, page 4 of all
+      await randomPick(meanwhile);
     }
 
-    it('goes to the page the title has in the new list', async () => {
+    it('another title', async () => {
+      await pickSecond(() => clickRow(9));
+      expect(view()).toEqual([1, title(9)]);
+    });
+
+    it('an arrow key', async () => {
+      await pickSecond(() => press('ArrowDown'));
+      expect(view()).toEqual([1, title(6)]);
+    });
+
+    it('a filter', async () => {
       await pickSecond(() => filterBy('movies'));
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('a search', async () => {
+      await pickSecond(() => search('Title 0'));
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('another order', async () => {
+      await pickSecond(() => click(/^Sorted by rating/));
+      expect(view()).toEqual([1, title(199)]);
+    });
+
+    it('a delete', async () => {
+      await pickSecond(() => click('Delete'));
+      expect(view()).toEqual([1, title(6)]);
+    });
+
+    it('the edit mode, which freezes the view', async () => {
+      await pickSecond(() => click('Edit Watchlist'));
+      expect(view()).toEqual([1, title(5)]);
+    });
+
+    it('another page: the title opens, the list stays', async () => {
+      await pickSecond(() => next(2));
       expect(view()).toEqual([3, title(73)]);
+    });
+
+    it('and the next pick works as ever, one at a time', async () => {
+      await pickSecond(() => { clickRow(9); click(/Random Pick/); });
+      expect(openTitle()).toBe(title(9));
+      await randomPick();
+      expect(view()).toEqual([7, title(146)]);
+    });
+
+    it('when the server answers late: the mark is off, the view is the user\'s', async () => {
+      server.holds = true;
+      open(mode);
+      click(/Random Pick/); // 73 by rating, out of the Watchlist
+      clickRow(5);
+      await server.answer();
+      await waitFor(() => expect((screen.getByRole('button', { name: /Random Pick/ }) as HTMLButtonElement).disabled).toBe(false));
+      expect(view()).toEqual([1, title(5)]);
+      filterBy('watched');
+      next(0);
       expect(rows()).toContain(title(73));
     });
 
-    it('opens the title and leaves the list alone when the new one does not hold it', async () => {
-      await pickSecond(() => { filterBy('series'); next(1); });
-      expect(view()).toEqual([2, title(73)]);
+    it('when the server refuses late: the mark is back, the view is the user\'s', async () => {
+      server.holds = true;
+      server.fails = true;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      open(mode);
+      click(/Random Pick/);
+      next(1);
+      clickRow(30);
+      await server.answer();
+      expect(view()).toEqual([2, title(30)]);
+      filterBy('watched');
+      expect(rows()).not.toContain(title(73));
     });
+
+    it('when the user leaves the page: nothing is animated, and the view comes back as it was left', async () => {
+      server.holds = true;
+      const { unmount } = open(mode);
+      next(1);
+      clickRow(30);
+      click(/Random Pick/);
+      unmount();
+      await server.answer();
+      await act(async () => { await new Promise((done) => setTimeout(done, 150)); });
+      expect(seen.shakes).toBe(0);
+      open(mode);
+      expect(view()).toEqual([2, title(30)]);
+    });
+  });
+
+  describe('a random pick that ends with its title gone', () => {
+    async function pickSecond(meanwhile: () => void) {
+      open(mode);
+      click('Filtered List');
+      await randomPick();
+      clickRow(5);
+      await randomPick(meanwhile);
+    }
 
     it('opens nothing new when the title has left the library', async () => {
       await pickSecond(() => deepDive(73, GONE));
       expect(view()).toEqual([1, title(5)]);
     });
+  });
+
+  describe('an Undo pressed before the move is confirmed', () => {
+    beforeEach(() => { server.holds = true; });
+
+    it('opens the title again', async () => {
+      open(mode);
+      clickRow(5);
+      click('Move');
+      await act(async () => { seen.undo!(); });
+      await server.answer();
+      await server.answer();
+      expect(view()).toEqual([1, title(5)]);
+    });
+
+    it('brings the row back and leaves a title opened since alone', async () => {
+      open(mode);
+      clickRow(5);
+      click('Move');
+      await act(async () => { seen.undo!(); });
+      next(1);
+      clickRow(30);
+      await server.answer();
+      await server.answer();
+      expect(view()).toEqual([2, title(30)]);
+      click(/Prev/);
+      expect(rows()).toContain(title(5));
+    });
+
+    it('opens the title when the move itself is refused', async () => {
+      server.fails = true;
+      open(mode);
+      clickRow(5);
+      click('Move');
+      await act(async () => { seen.undo!(); });
+      await server.answer();
+      expect(view()).toEqual([1, title(5)]);
+    });
+
+    it('outlives a refresh that was asked for before it', async () => {
+      const { give } = open(mode);
+      next(2);
+      clickRow(53);
+      click('Move');
+      await server.answer();
+      await act(async () => { seen.undo!(); });
+      const back = rows();
+      give(without(53));
+      expect(view()).toEqual([3, title(53)]);
+      expect(rows()).toEqual(back);
+      await server.answer();
+      give(library(200));
+      expect(view()).toEqual([3, title(53)]);
+      // From now on a refresh decides again.
+      give(without(53));
+      expect(view()).toEqual([3, title(54)]);
+    });
+  });
+
+  it('keeps a Watchlist mark changed while the details were on their way', async () => {
+    open(mode);
+    server.holds = true;
+    server.body = library(200).find((m) => m.title === title(5))!;
+    clickRow(5);
+    expect(screen.getByTestId('mark').textContent).toBe('true');
+    click('Toggle watchlist');
+    await server.answer();
+    expect(screen.getByTestId('mark').textContent).toBe('false');
   });
 
   it('gives the arrow keys the page on screen when nothing is open, and nothing in an empty list', () => {
@@ -556,15 +720,6 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([4, title(6)]);
     });
 
-    it('leaves nothing open when the library becomes empty, and the next visit is a first one', () => {
-      const { give, unmount } = open(mode, library(1));
-      click('Delete');
-      expect(openTitle()).toBe('');
-      give([]);
-      unmount();
-      open(mode);
-      expect(view()).toEqual([1, title(0)]);
-    });
   });
 
   it('stays as it is when other titles come and go', async () => {
@@ -691,6 +846,78 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, title(5)]);
       await server.answer();
       expect(view()).toEqual([4, title(80)]);
+    });
+  });
+
+  describe('an empty library', () => {
+    const key   = `dashboard:${mode}`;
+    const saved = () => JSON.parse(sessionStorage.getItem(key) ?? 'null');
+
+    it('is not a closed title: the first titles to come are met as on a first visit', () => {
+      const { give, unmount } = open(mode, []);
+      expect(openTitle()).toBe('');
+      expect(saved()).toBeNull();
+      give(library(200));
+      expect(view()).toEqual([1, title(0)]);
+      unmount();
+      open(mode);
+      expect(view()).toEqual([1, title(0)]);
+    });
+
+    it('opens nothing by itself after a filter the user has set meanwhile', () => {
+      const { give } = open(mode, []);
+      filterBy('movies');
+      give(library(200));
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('keeps the order and the filter of a library that becomes empty, and forgets the title and the row', () => {
+      const { give, unmount } = open(mode);
+      click(/^Sorted by rating/);
+      filterBy('movies');
+      next(3);
+      clickRow(Number(rows()[4]!.slice(-3)));
+      give([]);
+      expect(openTitle()).toBe('');
+      expect(saved()).toMatchObject({ sortAsc: true, selectedFilter: 'movies' });
+      expect(saved()).not.toHaveProperty('selectedId');
+      expect(saved()).not.toHaveProperty('position');
+      unmount();
+      open(mode);
+      expect([page(), openTitle(), rows()[0]]).toEqual([1, title(198), title(198)]);
+    });
+
+    it('opens nothing when titles come back to a page that has lost its last one', () => {
+      const { give } = open(mode, library(1));
+      click('Delete');
+      give([]);
+      give(library(200));
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('in an old copy of the page does not touch the saved view', () => {
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+      const before = { ...saved(), genreFilter: 'Drama' };
+      sessionStorage.setItem(key, JSON.stringify(before));
+      const { give } = open(mode, []);
+      expect(openTitle()).toBe('');
+      expect(saved()).toEqual(before);
+      give(library(200));
+      expect(view()).toEqual([3, title(53)]);
+      expect(saved()).toEqual(before);
+    });
+
+    it('is told from a filter with no results, which stays with nothing open', () => {
+      const first = open(mode);
+      search('no such title');
+      first.unmount();
+      open(mode);
+      expect([rows().length, openTitle(), saved().selectedId]).toEqual([0, '', null]);
+      click('Clear the search');
+      expect(view()).toEqual([1, title(0)]);
     });
   });
 

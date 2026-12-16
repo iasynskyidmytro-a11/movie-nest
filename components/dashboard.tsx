@@ -136,8 +136,20 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // The server-rendered `media` prop is the source of truth on mount; it is
     // synced into the local optimistic state whenever it changes, so external
     // mutations (e.g. in another tab) show up.
+    const returningRef = useRef<Set<string>>(new Set());
     useEffect(() => {
-        setLocalMedia(media);
+        // A refresh asked for before an "Undo" comes without the title that is
+        // on its way back: keep its row until a refresh brings it.
+        media.forEach(m => returningRef.current.delete(m.id));
+        const returning = new Set(returningRef.current);
+        setLocalMedia(prev => {
+            if (returning.size === 0) return media;
+            const next = [...media];
+            prev.forEach((m, i) => {
+                if (returning.has(m.id)) next.splice(Math.min(i, next.length), 0, m);
+            });
+            return next;
+        });
         // Drop ticked ids whose rows are gone (e.g. removed in another tab),
         // so the edit-mode counter / Apply payload never hold a phantom id.
         setSelectedIds(prev => {
@@ -309,10 +321,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
 
     // The open title; null - none. A title stays open when it drops out of
     // the list (a filter, its Watchlist mark) and is replaced only when it
-    // leaves the library. A first visit opens the best-rated one.
-    const [selectedId, setSelectedId] = useState<string | null>(
-        () => orderByRating(media, false)[0]?.id ?? null,
-    );
+    // leaves the library.
+    const [selectedId, setSelectedId] = useState<string | null>(null);
 
     // Where the list stands. The page follows from it at render (see
     // `resolvePosition` below) and is stored nowhere.
@@ -320,10 +330,14 @@ export function Dashboard({ media, mode }: DashboardProps) {
     const [pageSize, setPageSize] = useState(24);
     // False until the saved view is restored (see STORAGE_KEY below).
     const [hasHydrated, setHasHydrated] = useState(false);
+    // What the first titles this page gets are met with: 'first' opens the
+    // first one shown (no selection was saved), 'saved' keeps the saved one.
+    // Null once they have come. An empty library keeps it waiting: having no
+    // titles is not the same as having closed one.
+    const awaitingTitlesRef = useRef<'first' | 'saved' | null>('first');
 
-    // For operations that change the view before the server has answered. The
-    // counts are the user's steps: a failure that comes late puts back only
-    // what the user has not changed since.
+    // The view as it is now, and the user's steps on it, counted - see
+    // `beginOperation`.
     const viewRef      = useRef({ selectedId, position });
     const userStepsRef = useRef({ selection: 0, position: 0 });
     useLayoutEffect(() => {
@@ -337,18 +351,12 @@ export function Dashboard({ media, mode }: DashboardProps) {
         setPosition(prev => ({ index: prev.index, id }));
     }, []);
 
-    // The same, done by the user: a row, an arrow key, Random Pick.
+    // The same, done by the user: a row, an arrow key.
     const chooseTitle = useCallback((id: string) => {
         userStepsRef.current.selection++;
         userStepsRef.current.position++;
         openTitle(id);
     }, [openTitle]);
-
-    // Random Pick opens its title about a second after the click; by then the
-    // title may have left the library.
-    const openPicked = useCallback((id: string) => {
-        if (localMediaRef.current.some(m => m.id === id)) chooseTitle(id);
-    }, [chooseTitle]);
 
     // Another list to look at (filter, sort, search): its first row, with the
     // given title open.
@@ -371,16 +379,33 @@ export function Dashboard({ media, mode }: DashboardProps) {
         setPosition(prev => (prev.id === id ? { index: prev.index, id: next } : prev));
     }, []);
 
-    // Call it as an operation starts; what it returns puts the open title and
-    // the position back when the operation fails.
-    function rememberView(): () => void {
+    // The user's last step wins over an operation begun before it. Call this
+    // as one begins - that is a step too. Whenever the operation ends, `open`
+    // and `putBack` change the open title and the position each only if the
+    // user has not changed it since.
+    function beginOperation() {
         const before = viewRef.current;
         const steps  = userStepsRef.current;
         const selectionStep = ++steps.selection;
         const positionStep  = ++steps.position;
-        return () => {
-            if (steps.selection === selectionStep) setSelectedId(before.selectedId);
-            if (steps.position === positionStep) setPosition(before.position);
+        return {
+            open(id: string) {
+                if (steps.selection === selectionStep) setSelectedId(id);
+                if (steps.position === positionStep) setPosition(prev => ({ index: prev.index, id }));
+            },
+            putBack() {
+                if (steps.selection === selectionStep) setSelectedId(before.selectedId);
+                if (steps.position === positionStep) setPosition(before.position);
+            },
+        };
+    }
+
+    // Random Pick opens its title about a second after the click; by then the
+    // title may have left the library.
+    function beginPick() {
+        const pick = beginOperation();
+        return (id: string) => {
+            if (localMediaRef.current.some(m => m.id === id)) pick.open(id);
         };
     }
 
@@ -404,7 +429,10 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 setDetailsCache(prev => {
                     if (prev.has(selectedId)) return prev;
                     const next = new Map(prev);
-                    next.set(selectedId, data);
+                    // The mark may have been changed while the details were
+                    // on their way.
+                    const listed = localMediaRef.current.find(m => m.id === selectedId);
+                    next.set(selectedId, listed ? { ...data, inWatchList: listed.inWatchList } : data);
                     return next;
                 });
             } catch {
@@ -477,7 +505,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             publishStatus(id, STATUS_THIS_BUCKET);
         };
 
-        const restoreView = rememberView();
+        const view = beginOperation();
         takeOut();
         // The button is under the open title, so its neighbour opens and the
         // list goes to it, also from another page.
@@ -504,7 +532,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 return true;
             } catch {
                 putBack();
-                restoreView();
+                view.putBack();
                 toast({ variant: 'destructive', title: `Failed to move to ${dest}`, description: 'Please try again.' });
                 return false;
             }
@@ -519,13 +547,17 @@ export function Dashboard({ media, mode }: DashboardProps) {
         const undo = async () => {
             if (undoStarted) return;
             undoStarted = true;
+            const undoView = beginOperation();
             // The move may still be on its way: an undo sent first could be
             // overtaken by it. And a move that failed has already been
-            // rolled back above - there is nothing left to undo.
-            if (!(await moved)) return;
-            const restoreViewBeforeUndo = rememberView();
+            // rolled back above - the row is there, only to be opened.
+            if (!(await moved)) {
+                undoView.open(id);
+                return;
+            }
+            returningRef.current.add(id);
             putBack();
-            openTitle(id);
+            undoView.open(id);
             try {
                 const res = await fetch(`/api/movies/${id}`, {
                     method: 'PATCH',
@@ -542,8 +574,9 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 // Not confirmed. Show the row as moved again and let the
                 // refresh bring the server's state - the undo may have been
                 // carried out even though no answer came back.
+                returningRef.current.delete(id);
                 takeOut();
-                restoreViewBeforeUndo();
+                undoView.putBack();
                 router.refresh();
                 toast({ variant: 'destructive', title: "Couldn't undo the move", description: `"${item.title}" may still be in ${dest}.` });
             }
@@ -658,7 +691,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
 
         const cachedDetails = detailsCache.get(id);
         const nextSelected = neighbourWithout(id, new Set([id]));
-        const restoreView = rememberView();
+        const view = beginOperation();
         setLocalMedia(prev => prev.filter(m => m.id !== id));
         setDetailsCache(prev => {
             if (!prev.has(id)) return prev;
@@ -694,7 +727,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     return next;
                 });
             }
-            restoreView();
+            view.putBack();
             // Rollback — restore the pre-delete bucket status app-wide.
             publishStatus(id, STATUS_THIS_BUCKET);
             toast({ variant: 'destructive', title: 'Failed to delete', description: 'Please try again.' });
@@ -723,7 +756,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             if (d) cachedDetails.set(m.id, d);
         }
 
-        const restoreView = rememberView();
+        const view = beginOperation();
 
         setLocalMedia(prev => prev.filter(m => !selectedIds.has(m.id)));
         setDetailsCache(prev => {
@@ -791,7 +824,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 });
                 return next;
             });
-            restoreView();
+            view.putBack();
             // Rollback — restore the pre-move bucket status for each id.
             for (const id of ids) publishStatus(id, STATUS_THIS_BUCKET);
             toast({
@@ -828,6 +861,12 @@ export function Dashboard({ media, mode }: DashboardProps) {
     const [pendingBulkOps, setPendingBulkOps] = useState(0);
 
     function setEditMode(next: EditModeKind) {
+        if (next !== null) {
+            // The view is frozen from here on, also for a Random Pick that
+            // has not ended yet.
+            userStepsRef.current.selection++;
+            userStepsRef.current.position++;
+        }
         if (next === 'watchlist') {
             // Seed draft from current Watchlist membership.
             const initial = new Set<string>();
@@ -942,6 +981,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 // left the library since is replaced by its neighbour, as if
                 // it had left just now.
                 if (saved.selectedId === null || typeof saved.selectedId === 'string') {
+                    awaitingTitlesRef.current = 'saved';
                     setSelectedId(saved.selectedId);
                 }
                 if (
@@ -1091,33 +1131,43 @@ export function Dashboard({ media, mode }: DashboardProps) {
         setPosition({ index: listIndex, id: position.id });
     }
 
-    // A title can leave the library from outside too: in a DeepDive window, in
-    // another tab (a server refresh), between two visits. The list as it was
-    // before says which one is the neighbour.
+    const isLibraryEmpty = localMedia.length === 0;
+
+    // The open title against the library. The first titles are met as
+    // `awaitingTitlesRef` says. Later a title can leave from outside too: in a
+    // DeepDive window, in another tab (a server refresh). The list as it was
+    // before says which one is its neighbour.
     const listedBeforeRef = useRef(listedMedia);
     useLayoutEffect(() => {
         const before = listedBeforeRef.current;
         listedBeforeRef.current = listedMedia;
-        if (!hasHydrated || selectedId === null) return;
-        if (localMedia.some(m => m.id === selectedId)) return;
-        replaceOpen(selectedId, neighbourOf(selectedId, before, listedMedia, listIndex));
-    }, [hasHydrated, selectedId, localMedia, listedMedia, listIndex, replaceOpen]);
-
-    // With an empty library there is no view to come back to: the first titles
-    // added to it are met by a first visit.
-    const isLibraryEmpty = localMedia.length === 0;
-    useEffect(() => {
         if (!hasHydrated) return;
-        try {
-            if (isLibraryEmpty) {
-                sessionStorage.removeItem(STORAGE_KEY);
+        if (awaitingTitlesRef.current !== null) {
+            if (isLibraryEmpty) return;
+            const opensFirst = awaitingTitlesRef.current === 'first' && userStepsRef.current.selection === 0;
+            awaitingTitlesRef.current = null;
+            if (opensFirst) {
+                openTitle(listedMedia[0]?.id ?? null);
                 return;
             }
+        }
+        if (selectedId === null || localMedia.some(m => m.id === selectedId)) return;
+        replaceOpen(selectedId, neighbourOf(selectedId, before, listedMedia, listIndex));
+    }, [hasHydrated, isLibraryEmpty, selectedId, localMedia, listedMedia, listIndex, openTitle, replaceOpen]);
+
+    useEffect(() => {
+        // Until the first titles have come the saved view is not this one's to
+        // overwrite.
+        if (!hasHydrated || awaitingTitlesRef.current !== null) return;
+        try {
             sessionStorage.setItem(
                 STORAGE_KEY,
                 JSON.stringify({
-                    selectedId,
-                    position: { index: listIndex, id: position.id },
+                    // Of a library that has become empty only the sort and the
+                    // filters stay (stringify drops undefined): new titles
+                    // are met as on a first visit.
+                    selectedId: isLibraryEmpty ? undefined : selectedId,
+                    position:   isLibraryEmpty ? undefined : { index: listIndex, id: position.id },
                     sortAsc,
                     selectedFilter,
                     recentWindow,
@@ -1134,28 +1184,34 @@ export function Dashboard({ media, mode }: DashboardProps) {
         }
     }, [hasHydrated, isLibraryEmpty, selectedId, listIndex, position.id, sortAsc, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
 
-    // Auto-clear filter if its value is no longer in available options
+    // Auto-clear filter if its value is no longer in available options. An
+    // empty library offers none, which says nothing about the filters.
     useEffect(() => {
+        if (isLibraryEmpty) return;
         if (directorFilter && !availablePersons.includes(directorFilter)) setDirectorFilter(null);
-    }, [availablePersons, directorFilter]);
+    }, [isLibraryEmpty, availablePersons, directorFilter]);
 
     useEffect(() => {
+        if (isLibraryEmpty) return;
         if (starsFilter && !availableStars.includes(starsFilter)) setStarsFilter(null);
-    }, [availableStars, starsFilter]);
+    }, [isLibraryEmpty, availableStars, starsFilter]);
 
     useEffect(() => {
+        if (isLibraryEmpty) return;
         if (genreFilter && !availableGenres.includes(genreFilter)) setGenreFilter(null);
-    }, [availableGenres, genreFilter]);
+    }, [isLibraryEmpty, availableGenres, genreFilter]);
 
     useEffect(() => {
+        if (isLibraryEmpty) return;
         if (yearFilter && !availableYears.includes(yearFilter)) setYearFilter(null);
-    }, [availableYears, yearFilter]);
+    }, [isLibraryEmpty, availableYears, yearFilter]);
 
     useEffect(() => {
+        if (isLibraryEmpty) return;
         if (franchiseFilter != null && !availableFranchises.some((f) => f.id === franchiseFilter)) {
             setFranchiseFilter(null);
         }
-    }, [availableFranchises, franchiseFilter]);
+    }, [isLibraryEmpty, availableFranchises, franchiseFilter]);
 
     // Nothing is open while the user types in the search box; clearing it opens
     // the first title of the list.
@@ -1210,7 +1266,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     }
                     startOver(null);
                 }}
-                onSelectMovie={openPicked}
+                onPick={beginPick}
 
                 availablePersons={availablePersons}
                 directorFilter={directorFilter}

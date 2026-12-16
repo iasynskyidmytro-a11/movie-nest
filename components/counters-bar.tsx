@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Container } from "@/components/ui/container";
 import { MovieFromSearch, FilterType, RecentWindow } from "@/types/movie";
@@ -53,7 +53,9 @@ import {
 interface CountersBarProps {
     media: MovieFromSearch[];
     filteredMedia: MovieFromSearch[];
-    onSelectMovie: (id: string) => void;
+    // Called as a pick begins; what it returns opens the picked title, unless
+    // the user has done something else by then.
+    onPick: () => (id: string) => void;
     selectedFilter: FilterType;
     onFilterChange: (filter: FilterType) => void;
     recentWindow: RecentWindow;
@@ -77,7 +79,7 @@ interface CountersBarProps {
     onUpdate?: (id: string, changes: Partial<MovieFromSearch>) => void;
 }
 
-export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilter, onFilterChange, recentWindow, onRecentWindowChange, availablePersons, directorFilter, onDirectorFilterChange, availableStars, starsFilter, onStarsFilterChange, availableGenres, genreFilter, onGenreFilterChange, availableYears, yearFilter, onYearFilterChange, availableFranchises, franchiseFilter, onFranchiseFilterChange, onResetAllFilters, onUpdate }: CountersBarProps) {
+export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFilterChange, recentWindow, onRecentWindowChange, availablePersons, directorFilter, onDirectorFilterChange, availableStars, starsFilter, onStarsFilterChange, availableGenres, genreFilter, onGenreFilterChange, availableYears, yearFilter, onYearFilterChange, availableFranchises, franchiseFilter, onFranchiseFilterChange, onResetAllFilters, onUpdate }: CountersBarProps) {
     const router = useRouter();
     const buttonControls = useAnimation();
     const [isSelecting, setIsSelecting] = useState(false);
@@ -100,6 +102,11 @@ export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilte
     const [pickerMode, setPickerMode] = useState<'watchlist' | 'filtered'>('watchlist');
     const shuffleBag = useRef<string[]>([]);
     const prevPoolKey = useRef<string>('');
+    const isMountedRef = useRef(false);
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => { isMountedRef.current = false; };
+    }, []);
 
     // Director and Stars lists can hold thousands of names, too slow to render
     // in a popover. A list cross-filters narrowed to ≤ LIST_CAP names renders
@@ -226,6 +233,7 @@ export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilte
         }
         const pickedId = shuffleBag.current.shift()!;
         const picked = pickerPool.find(m => m.id === pickedId)!;
+        const openPicked = onPick();
 
         if (pickerMode === 'watchlist') {
             onUpdate?.(picked.id, { inWatchList: false });
@@ -252,7 +260,7 @@ export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilte
                     title: 'Could not update watchlist',
                     description: 'The picked title is still in your watchlist. Please try again.',
                 });
-                // Skip the success path (animation, onSelectMovie): with the
+                // Skip the success path (animation, openPicked): with the
                 // error toast it would read as success and failure at once.
                 // The trailing setIsSelecting never runs after this return,
                 // so reset it here.
@@ -261,6 +269,10 @@ export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilte
             }
         }
 
+        // The user has left the page: the mark is saved, there is nothing to
+        // animate or to open.
+        if (!isMountedRef.current) return;
+
         await buttonControls.start({
             scale: [1, 0.9, 1.1, 1],
             rotate: [0, -10, 10, -10, 0],
@@ -268,7 +280,7 @@ export function CountersBar({ media, filteredMedia, onSelectMovie, selectedFilte
         });
 
         await new Promise(r => setTimeout(r, 100));
-        onSelectMovie(picked.id);
+        openPicked(picked.id);
         setIsSelecting(false);
     };
 
