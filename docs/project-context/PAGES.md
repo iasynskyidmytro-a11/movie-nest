@@ -163,11 +163,13 @@ Static legal pages. No data, no actions.
     search field, which carries the count ("214 in Nest", or
     "150 / 214 in Nest" when filters or the search trim it), then the
     rating sort and the two bulk-edit entries as icon buttons. The open
-    title is marked by an accent bar at the left of its row; 24 rows a
-    page (19 on screens up to 1080px tall). The /franchises list shares
+    title is marked by an accent bar at the left of its row; a page has
+    as many rows as the window has room for. The /franchises list shares
     the look - pane, search field with the count, icon buttons, open
-    row, pagination (`lib/list-styles.ts`).
-  - Random Pick (in `CountersBar` top row, beside filters)
+    row, pagination (`lib/list-styles.ts`) - but still has 24 rows a page
+    (19 on screens up to 1080px tall).
+  - Random Pick (in `CountersBar` top row, beside filters): opens the
+    title at the click
   - Single-row: Move to Planned / Delete / Toggle watchlist /
     Trailer chip (when cached trailer exists) / IMDb chip (when
     `imdbId` is a valid `tt…` id; opens
@@ -189,6 +191,10 @@ Static legal pages. No data, no actions.
   `selectedIds: Set<string>`, `kbFocusId`) lives in `Dashboard` and
   `MediaList`; **NOT persisted** to sessionStorage — exited on save,
   cancel, Esc, or route change.
+- **The rest of the view is persisted** per page in sessionStorage: the
+  open title (or none), the position of the list, the sort direction,
+  the filters and the search. Which title opens when, how the page is
+  found and how many rows it has: FEATURES.md § 5a.
 - **Layout** (after the actions move): `CountersBar` is single-row
   (filters left + Random Pick right with a divider). The watchlist /
   move action cluster lives in `MediaList` header above the search

@@ -68,6 +68,14 @@
 - **Optimistic add = "apply returns rollback" closure** — `applyOptimistic`
   publishes the new status and returns a `rollback` capturing the prior
   value; on API failure the hook calls it. → `lib/use-library-add-actions.ts`, `components/deep-dive/deep-dive-movie-content.tsx`
+- **The page of the Nest / Planned list is computed, never stored** —
+  the state is the row the list stands at, in `Dashboard` only. Do not
+  add a page number, a second sort or filter, or an effect that keeps
+  two of them in step. → `FEATURES.md § 5a`, `lib/list-position.ts`
+- **The user's last step wins** — on `/nest` and `/wishlist` anything
+  that changes the open title or the position after an `await` goes
+  through `beginOperation` in `Dashboard`; a bare `setSelectedId` there
+  takes the view away from the user. → `FEATURES.md § 5a`
 
 ## Sessions
 

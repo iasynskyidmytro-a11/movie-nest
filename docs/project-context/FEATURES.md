@@ -161,6 +161,8 @@ explicit action.
 - Toggle: `PATCH /api/movies/[id]?mediaType=...` with
   `{ inWatchList: true|false }`.
 - Optimistic local update in `Dashboard` + rollback on failure.
+- The open title stays open when its mark is taken off, also when the
+  active filter no longer lists it (§ 5a).
 - Server-side: just updates the boolean on `UserMedia`.
 
 ---
@@ -186,7 +188,7 @@ explicit action.
 
 ### Keyboard navigation
 
-- ArrowUp / ArrowDown move a focus ring through `sortedMedia`,
+- ArrowUp / ArrowDown move a focus ring through the whole shown list,
   auto-paginating when the cursor crosses page boundaries.
 - Enter toggles the focused row.
 - Mouse click on a row syncs the keyboard cursor to that row, so
@@ -235,7 +237,9 @@ explicit action.
 4. On Apply, ticked rows disappear from the current view and (after
    server commit) appear on the other page. The `inWatchList` marker
    of a moved row is not changed (same as single-row move).
-5. Cancel / Esc exits without applying.
+5. Cancel / Esc exits without applying. In the dialog Esc closes only
+   the dialog, the ticks stay; while the move is on its way it does
+   nothing.
 
 ### Technical flow
 
@@ -247,15 +251,19 @@ explicit action.
   flips `inWishList` (and stamps `bucketEnteredAt`); `inWatchList` is
   not written.
 - Optimistic update in `Dashboard.handleBulkMove`: filter moved rows
-  out of `localMedia`, drop their `detailsCache` entries, point
-  `selectedId` at the next visible row. Same `pendingBulkOps` lock as
+  out of `localMedia`, drop their `detailsCache` entries. If the open
+  title is among them, its neighbour opens (§ 5a); if not, or if none is
+  open, nothing changes on the right. Same `pendingBulkOps` lock as
   Edit Watchlist guards the right-pane buttons while the request flies.
 - Heart-icon affordance: in Move mode on `/nest`, the per-row
   `→ ❤️` glyph fills (`fill-current`) when its checkbox is ticked,
   and the toolbar **Move N to Wishlist** button's heart fills when
   `moveCount > 0`. PackagePlus (the /wishlist counterpart) has no
   filled state.
-- Rollback on failure: full row snapshot reinjected into `localMedia`.
+- Rollback on failure: every row returns to its own place in
+  `localMedia` (titles of equal rating are listed in that order, so
+  another place could be another page), and so do the open title and the
+  position, unless the user has changed them since.
 
 ### Mutual exclusion with Edit Watchlist
 
@@ -276,22 +284,40 @@ watchlist) or Move-Apply/Cancel (for move).
 2. Choose source mode via toggle: **Watchlist** (only filtered items
    that are also in Watchlist) or **Filtered** (everything currently
    visible).
-3. Press **Random Pick**.
-4. The app highlights one random title.
+3. Press **Random Pick**. The button sinks a little, like a real one.
+4. One random title opens at once, and the list goes to its page.
 5. In Watchlist mode, the picked item is automatically removed from
    Watchlist so it won't come up again until re-added. In Filtered
    mode, nothing is mutated.
-6. Disabled when the source pool is empty.
+6. Under the Watchlist filter the picked title leaves the list with its
+   mark. It stays open on the right, and the list stays on its page.
+7. Disabled when the source pool is empty.
 
 ### Technical flow
 
-- UI lives in `components/counters-bar.tsx` (or a sibling component
-  used by `Dashboard`). Source pool = `searchFilteredMedia` from
-  `Dashboard` state.
-- Watchlist mode: filter to `inWatchList === true`, pick random index,
-  call `PATCH /api/movies/[id]` with `inWatchList: false` after the
-  pick lands.
-- Filtered mode: just `setSelectedId` to a random item — no mutation.
+- UI lives in `components/counters-bar.tsx`. Source pool =
+  `searchFilteredMedia` from `Dashboard`. `CountersBar` only chooses the
+  title; `Dashboard.pickTitle` opens it and the page follows (§ 5a).
+- A shuffled bag of ids avoids a repeat until every title of the pool
+  has come up; another pool starts a new bag.
+- The title opens in the click itself. Nothing waits for the server or
+  for the button.
+- Watchlist mode: `inWatchList: false` is set at once and sent with
+  `PATCH /api/movies/[id]`. Until the answer the button takes no second
+  pick: it is `aria-disabled`, not `disabled`, which would take the
+  keyboard focus off it. A refusal brings back the mark, the title that
+  was open and the page, unless the user has changed them since, and a
+  toast says so.
+- Filtered mode: nothing is written.
+- The press is plain CSS on that one button: `scale(0.96)` and two
+  pixels down in 120 ms, nothing with `prefers-reduced-motion`. A mouse,
+  a touch and the space bar show it; Enter picks without it, because the
+  browser does not make the button `:active` for that key.
+
+> Originally the title opened after the button had shaken for 0.8 s and
+> the server had answered, so a pick could take the view away from
+> whatever the user had done meanwhile. The page was counted from the
+> order of adding and 23 rows, not from the list on screen.
 
 ---
 
@@ -331,10 +357,106 @@ watchlist) or Move-Apply/Cancel (for move).
 - Auto-clear: each filter is cleared if its current value disappears
   from `availableX` (e.g. director "Christopher Nolan" goes away when
   user filters to TV series).
+  Not while the library is empty: then no list offers anything, which
+  says nothing about the filter.
 - Sort: ascending/descending by `imdbRating` (string-cast to number).
-- Persistence: `selectedId` and `currentPage` are saved in
-  `sessionStorage` per mode (`dashboard:nest`, `dashboard:wishlist`).
-  Filters are not persisted by design.
+  Titles of equal rating keep the order of adding, newest first.
+- Persistence: everything the user has set survives leaving the page
+  within the tab - see § 5a.
+
+---
+
+## 5a. The list: position, open title, number of rows
+
+How the left list of `/nest` and `/wishlist` and the title open on the
+right belong together. `components/dashboard.tsx` owns all of it;
+`components/media-list.tsx` draws one page and reports what the user
+does and how much room it has; the calculations are pure functions in
+`lib/list-position.ts`. (`/franchises` has a list of its own with the
+older mechanism: a stored page number, 19 or 24 rows.)
+
+### Which title is open
+
+| What happens | Open title | List |
+|---|---|---|
+| Filter changed | none | page 1 |
+| Order changed | the first one (none during a search) | page 1 |
+| Typing in the search | none | page 1 |
+| Search cleared | the first one | page 1 |
+| Row, arrow key, Random Pick | that one | its page |
+| Page turned | stays | that page |
+| The title drops out of the filter (its mark taken off) | stays | stays |
+| The title leaves the library (delete, move, bulk move, DeepDive, another tab) | the next one in the order shown, else the previous, else none | goes along if it was following the title |
+| Titles come or go with none open | none | stays |
+| Undo of a move | the title that comes back | its page |
+
+- `selectedId === null` is the only "nothing open". Nothing opens as a
+  side effect of paging or of a list that got shorter.
+- Arrow keys with no open title in the list enter the page on screen:
+  Down takes its first row, Up its last.
+
+### Where the list stands
+
+- The state is a row, not a page: `{ index, id }`. `id` is the title the
+  list follows - set by opening one, or by turning to the page that
+  holds it - and null while the user only turns pages. `index` is the
+  row to stand at when there is nothing to follow, or when the title is
+  not in the list.
+- The page, the number of pages and the rows are computed from it at
+  render (`resolvePosition`), never stored. A row past the end becomes
+  the last one there and then.
+- There is one order, `listedMedia`: filters, search, rating. The page,
+  the neighbour and the first row all come from it.
+
+### How many rows
+
+- As many rows of one line as the box of the list has room for, at least
+  one, with no upper limit: `(height + gap) / (row + gap)`, rounded
+  down. About 11 on a 1366x768 screen, 21 on Full HD, 33 on 4K at
+  125 %, 45 on 4K at 100 %.
+- `MediaList` measures before the first paint and then with a
+  `ResizeObserver`. It reads the height of the box and the styles of a
+  row, which the number of rows does not change, so a measurement never
+  causes another.
+- When the height changes, the row the list stands at stays on screen,
+  and the page comes back when the height does. Rows come and go at
+  once, without the animations of a delete or a page turn.
+- A title of two lines is not cut; its page scrolls a little.
+- The bulk edit modes do not move the rows: their bar is left out of the
+  calculation, the rows there are a little lower instead.
+- The loading state (`components/dashboard-skeleton.tsx`) shows the same
+  rows in the same places. Keep it in step with the list.
+
+### What is kept, and how it comes back
+
+- `sessionStorage`, one entry per page (`dashboard:nest`,
+  `dashboard:wishlist`): the open title or null, the position, the sort
+  direction, the filters and the search. Not the edit mode.
+- It is restored before the first paint. Until then the right pane is an
+  empty frame, and no details are asked for: the server cannot know the
+  saved view.
+- No saved selection - a first visit - opens the first title shown. A
+  saved null stays null. A saved title that has left the library is
+  replaced by its neighbour - but only when the refresh asked for on
+  mount confirms it: the copy of the page a browser Back shows first may
+  be an old one, without a title added since.
+- An empty library saves the sort and the filters, but no selection:
+  having no titles is not the same as having closed one. The first
+  titles to come are met as on a first visit.
+
+### An operation that ends later
+
+The user's last step wins. An operation that changes the view
+(`beginOperation` in `Dashboard`) notes the user's steps as it begins.
+When it ends - or is refused - it changes the open title and the
+position each only if the user has not changed it since. The data change
+all the same: a mark taken off stays off, a refused delete brings its
+row back.
+
+> Originally the page number lived in both `Dashboard` and `MediaList`,
+> and effects copied it from one to the other after a render. Out of
+> that came rows that blinked, a filter that did not return to page 1, a
+> title that opened by itself, and rows that took no clicks.
 
 ---
 

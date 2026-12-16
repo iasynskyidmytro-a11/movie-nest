@@ -349,8 +349,9 @@ Plan/history: `docs/plans/FAILURE_PATH_FIXES_REGION_AND_PERSON.md`.
 ### List virtualization — *investigated, not required*
 
 - **Decision**: not needed at present.
-- **Reason**: `MediaList` already paginates and renders only ~23 rows
-  at a time (`paginatedMedia.map`, `ITEMS_PER_PAGE`). Profiling showed
+- **Reason**: `MediaList` already paginates and renders only the rows
+  that fit the window (about 11 to 45; originally 23, then 19 or 24 by
+  a breakpoint). Profiling showed
   the /nest bottleneck was DB materialization of full `MediaItem` rows
   (fixed by query slimming above), **not** DOM render cost.
 - **Revisit only if**: the mounted item count becomes large, pagination
