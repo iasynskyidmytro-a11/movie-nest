@@ -13,7 +13,7 @@ export default async function FranchisesPage() {
   const { items } = await listFranchisesForSidebar(userId);
 
   return (
-    <Container className="flex-1 flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8">
+    <Container className="h-full flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8 pb-6">
       <FranchisesDashboard rows={items} />
     </Container>
   );

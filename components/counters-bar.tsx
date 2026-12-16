@@ -290,10 +290,11 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
             <div className="w-full">
                 <Container className="pt-3 pb-3">
                     {/* Filters (left, fluid) + Random Pick (right, fixed),
-                        split by a divider; on narrow screens flex-wrap drops
-                        Random Pick to its own line. */}
+                        split by a divider; where fewer than three filters
+                        (34rem) fit beside it, flex-wrap drops Random Pick to
+                        its own line. */}
                     <div className="flex items-center gap-3 flex-wrap">
-                        <div className="flex items-center gap-2 flex-1 flex-wrap min-w-0">
+                        <div className="flex items-center gap-2 flex-1 basis-[34rem] flex-wrap min-w-0">
                         <Select value={currentValue} onValueChange={handleFilterValueChange}>
                             <SelectTrigger className="w-44 bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 text-indigo-700 dark:text-amber-400 hover:border-indigo-400/50 dark:hover:border-amber-400/50 focus:ring-indigo-400/30 dark:focus:ring-amber-400/30 focus:ring-offset-0 overflow-hidden">
                                 <SelectValue>
@@ -868,7 +869,7 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
                         )}
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-indigo-200 dark:border-zinc-700">
+                        <div className="flex items-center gap-2 shrink-0 ml-auto pl-3 border-l border-indigo-200 dark:border-zinc-700">
                             <TooltipProvider>
                                 <Tooltip>
                                     <TooltipTrigger>

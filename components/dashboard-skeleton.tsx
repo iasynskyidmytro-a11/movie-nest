@@ -85,16 +85,16 @@ export function ListRowsSkeleton() {
 
 export function DashboardSkeleton() {
   return (
-    <div className="flex flex-col animate-pulse">
+    <div className="flex-1 min-h-0 flex flex-col animate-pulse">
       {/* CountersBar: six filter controls, then the Random Pick cluster */}
       <div className="pt-3 pb-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2 flex-1 flex-wrap min-w-0">
+          <div className="flex items-center gap-2 flex-1 basis-[34rem] flex-wrap min-w-0">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className={`h-10 w-44 rounded-md ${BLOCK}`} />
             ))}
           </div>
-          <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-indigo-200 dark:border-zinc-700">
+          <div className="flex items-center gap-2 shrink-0 ml-auto pl-3 border-l border-indigo-200 dark:border-zinc-700">
             <div className={`w-5 h-5 rounded-full ${BLOCK}`} />
             <div className={`h-8 w-36 rounded-md ${BLOCK}`} />
             <div className={`h-10 w-36 rounded-md ${BLOCK}`} />
@@ -122,14 +122,14 @@ export function DashboardSkeleton() {
             column), three cards, and the poster column with its buttons in
             one row. The scrollbar's room is kept as in the pane
             (.scrollbar-gutter-stable): the poster's width depends on it */}
-        <div className="h-[var(--pane-h)] overflow-hidden [scrollbar-width:thin] [scrollbar-gutter:stable_both-edges] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
+        <div className="h-full overflow-hidden [scrollbar-width:thin] [scrollbar-gutter:stable_both-edges] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
           <div className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
             <HeroSkeleton />
           </div>
           <div className="mb-6 flex flex-col gap-2 [@media(min-height:1081px)]:hidden">
             <HeroSkeleton part="title" />
           </div>
-          <div className="flex flex-col lg:flex-row gap-8">
+          <div className="flex flex-col sm:flex-row gap-8">
             <div className="flex-1 min-w-0 flex flex-col gap-4">
               <div className="flex flex-col gap-2 [@media(min-height:1081px)]:hidden">
                 <HeroSkeleton part="facts" />
@@ -138,7 +138,7 @@ export function DashboardSkeleton() {
               <CardSkeleton rows={3} labelled />
               <CardSkeleton rows={4} labelled />
             </div>
-            <div className={`flex flex-col gap-4 ${POSTER_COLUMN} shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`}>
+            <div className={`flex flex-col gap-4 ${POSTER_COLUMN} shrink-0 [@media(min-width:640px)_and_(max-height:1080px)]:-mt-4`}>
               <div className={`w-full aspect-[2/3] rounded-2xl ${BLOCK}`} />
               <div className="flex flex-row gap-2">
                 <div className={`h-10 rounded-md flex-1 ${BLOCK}`} />

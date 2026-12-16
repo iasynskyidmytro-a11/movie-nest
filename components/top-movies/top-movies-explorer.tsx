@@ -293,8 +293,10 @@ function TopMoviesExplorerContent() {
 
   return (
     <div className="h-full flex flex-col overflow-y-auto [scrollbar-gutter:stable]">
-      {/* Full page width: the Top 10 mosaic fills it (TopMoviesMosaic). */}
-      <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3">
+      {/* Full page width: the Top 10 mosaic fills it (TopMoviesMosaic). The
+          Top 10 may be higher than the window, and the page scrolls; the Top
+          100 is as high as the room there is (min-h-0), its panes scroll. */}
+      <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 100 ? 'min-h-0' : ''}`}>
         {/* Toolbar: one bar that wraps on narrow screens; the year / decade
             picker shows only in its mode. */}
         <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0 [@media(max-height:1080px)]:mb-2">

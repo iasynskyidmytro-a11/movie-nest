@@ -8,8 +8,9 @@ import { buildPosterUrl } from '@/lib/tmdb';
 // The DeepDive window: one width.
 export const POSTER_COLUMN_FIXED = 'w-[420px]';
 
-// /nest, /wishlist and the Top 100: 420px, and more where the pane has room to
-// spare. The smallest of three limits counts:
+// /nest, /wishlist and the Top 100: 420px, but at most 42% of the row it shares
+// with the text, so a narrow pane takes from both; and more than 420px where
+// the pane has room to spare. Then the smallest of three limits counts:
 //   497px                  1.4 times the first area - the owner's choice by
 //                          eye;
 //   100% - 42rem           so that the text keeps 40rem, beside a 2rem gap;
@@ -22,10 +23,11 @@ export const POSTER_COLUMN_FIXED = 'w-[420px]';
 // never grows. The 47rem is measured on a library of 421 titles: with less,
 // long descriptions begin to scroll. Measure again after changing what stands
 // above or under the poster, or in the cards.
+// Below 640px of window the poster stands under the text (media-details.tsx).
 // Percentages and a variable, not container units: WebKit counts `cqh` in other
 // pixels inside the zoomed body (app/globals.css).
 export const POSTER_COLUMN =
-  'w-[420px] lg:w-[max(420px,min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';
+  'w-[min(420px,100%)] sm:w-[max(min(420px,42%),min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';
 
 // The same widths for the browser's choice of a file. `sizes` knows neither the
 // row nor the variable, so they are counted from the window: 1294px is what

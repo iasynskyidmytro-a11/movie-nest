@@ -11,8 +11,8 @@ interface DashboardWrapperProps {
 
 export function DashboardWrapper({ media, mode }: DashboardWrapperProps) {
     return (
-        <div className="flex-1 h-full">
-            <Container className="flex-1 flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8">
+        <div className="h-full">
+            <Container className="h-full flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8 pb-6">
                 <Dashboard media={media} mode={mode} />
             </Container>
         </div>

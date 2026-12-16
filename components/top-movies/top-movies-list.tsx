@@ -15,9 +15,9 @@ import type { SortKey, TopMovieItem } from './top-movie-card';
 // ArrowUp / ArrowDown move through the list. Each row binds to the
 // MediaStatusStore, so an add in the pane repaints just that row.
 
-// Height of both Top 100 panes (this list and TopMovieDetailsPane): the value
-// of `--pane-h` (app/globals.css), set on the element around them. /nest's
-// panes are 100vh - 14rem under a 4rem filter bar; here the bar and page
+// Height of both Top 100 panes in a large window, for the width of the poster:
+// the value of `--pane-h` (app/globals.css), set on the element around them.
+// /nest's panes are 100vh - 14rem under a 4rem filter bar; here the bar and page
 // padding take 6.5rem + 2px (2rem padding, a 2.5rem + 2px toggle row, a 1rem
 // gap, 1rem bottom padding), and on screens up to 1080px tall 4.75rem + 2px
 // (0.75rem, the row, 0.5rem, 1rem). Those screens zoom the body to 0.75, so

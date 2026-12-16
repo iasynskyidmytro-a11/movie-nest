@@ -2,13 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
-/* The height of the panes of /nest, /wishlist and /franchises: the window less
-   the header, the filter bar, the footer and the gaps. The one place it is
-   worked out: the list, the details, their loading states and the width of
-   the poster (lib/details-poster.ts) read it as `var(--pane-h)`. A page with
-   another bar above its panes sets its own value on an element around them
-   (TOP_PANE_HEIGHT in components/top-movies/top-movies-list.tsx). */
+/* The height of the details pane in a large window, for the width of the poster
+   (lib/details-poster.ts): a width cannot ask how high its pane is. The panes
+   themselves do not use it - they fill what the header, the filter bar and the
+   footer leave (`.list-and-details` below). The Top 100 has another bar above
+   its panes and sets its own value around them (TOP_PANE_HEIGHT in
+   components/top-movies/top-movies-list.tsx). */
 :root { --pane-h: calc(100vh - 14rem); }
+
+/* The list and the pane beside it on /nest, /wishlist, /franchises and in the
+   Top 100, and in their loading states (LIST_COLUMNS in lib/list-styles.ts).
+   It takes the height that is left in its flex column, however many rows the
+   filter bar needs. Where two columns do not fit, the pane goes under the
+   list: both stay in sight and scroll inside. A window too low even for that
+   scrolls the two together. The sizes of the rows are lengths and shares,
+   never the content: the list counts its rows from the height it gets. */
+@layer components {
+  .list-and-details {
+    display: grid;
+    flex: 1 1 0%;
+    min-height: 0;
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(18rem, 2fr) minmax(24rem, 3fr);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .list-and-details > * {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+  /* Two columns. The list stops growing at 519px, the rest goes to the pane. */
+  @media (min-width: 1180px), (min-width: 1024px) and (max-height: 1080px) {
+    .list-and-details {
+      grid-template-columns: clamp(20rem, 33.4% - 46px, 519px) minmax(0, 1fr);
+      grid-template-rows: minmax(18rem, 1fr);
+    }
+  }
+  /* The same on screens up to 1080px tall, which are drawn at 0.75 (below). */
+  @media (min-width: 1024px) and (max-height: 1080px) {
+    .list-and-details {
+      grid-template-columns: max(20rem, 33.4% - 74px) minmax(0, 1fr);
+    }
+  }
+}
 
 /* Global 25% scale-down for viewports ≤1080 tall (FullHD + 2560x1080
  * ultrawide). 2K (≥1440 tall) and 4K (≥2160 tall) unchanged. */
@@ -77,11 +115,8 @@
     width:     200px !important;
     max-width: 200px !important;
   }
-  /* The panes (`--pane-h` above): same vh-inside-zoom issue. 100vh resolves
-     against actual viewport (1080px) and renders at 75% post-zoom, leaving
-     the AppShell cinema background visible between panes and Footer.
-     Compensate only the `100vh` portion; the `14rem` subtract scales
-     naturally with zoom. */
+  /* `--pane-h` above: same vh-inside-zoom issue. Compensate only the `100vh`
+     portion; the `14rem` subtract scales naturally with zoom. */
   :root { --pane-h: calc(100vh / 0.75 - 14rem); }
 }
 

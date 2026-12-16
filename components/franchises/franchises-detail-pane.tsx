@@ -88,7 +88,7 @@ const BULK_CONCURRENCY = 3;
 // The pane's surface: the same translucent card as the list beside it
 // (lib/list-styles.ts → LIST_PANE).
 const PANE_SURFACE =
-  'h-[var(--pane-h)] bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm rounded-xl border border-white/90 dark:border-zinc-700/30';
+  'h-full bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm rounded-xl border border-white/90 dark:border-zinc-700/30';
 
 // Text on the frame: a soft halo in the theme's background colour, so it
 // reads over any picture.

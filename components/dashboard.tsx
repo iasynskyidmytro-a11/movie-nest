@@ -1242,7 +1242,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
         : null;
 
     return (
-        <div className="flex flex-col">
+        <div className="flex-1 min-h-0 flex flex-col">
             <CountersBar
                 media={localMedia}
                 onUpdate={handleUpdate}
@@ -1353,7 +1353,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     {hasHydrated && !isOpenTitleAwaited ? (
                         <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={handleDelete} onUpdate={handleUpdate} onMove={handleMove} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
-                        <div className="h-[var(--pane-h)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
+                        <div className="h-full bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
                     )}
                 </div>
             </div>

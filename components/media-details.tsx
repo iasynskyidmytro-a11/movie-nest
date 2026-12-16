@@ -99,6 +99,10 @@ const franchiseVisibleCache = new Map<number, boolean>();
 // icon gap there (measured with Inter: 118px of text, 134px of room).
 const ACTION_ROW_HALF = 'flex-1 min-w-0 [@media(max-height:1080px)]:px-2';
 const ACTION_ROW_ICON = 'grow-0 shrink-0 basis-10 px-0';
+// The first button of the row. In a poster column under 396px, where the labels
+// no longer fit side by side, it takes a line of its own and the rest share the
+// next one: the basis is then far over 100%, and otherwise 0.
+const ACTION_ROW_LEAD = 'basis-[max(0px,calc((396px_-_100%)*999))] max-w-full';
 const ACTION_ICON = 'w-4 h-4 mr-2 [@media(max-height:1080px)]:mr-1.5 shrink-0';
 
 // The chips under the header share one outlined chip, filled with the accent
@@ -416,7 +420,7 @@ export function MediaDetails({
         <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="flex items-center justify-center h-[var(--pane-h)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-8 rounded-2xl border border-gray-200 dark:border-zinc-800/50"
+            className="flex items-center justify-center h-full bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-8 rounded-2xl border border-gray-200 dark:border-zinc-800/50"
         >
           {isLibraryEmpty ? (
             <EmptyLibraryState mode={mode} />
@@ -672,7 +676,7 @@ export function MediaDetails({
           className={
             compact
               ? 'pt-[22px] px-[18px] pb-[18px]'
-              : `scrollbar-gutter-stable h-[var(--pane-h)] ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
+              : `scrollbar-gutter-stable h-full ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
           }
           // While the details are hidden the frame shows bare: the inline
           // background-image wins over the backdrop classes' scrims. The cast:
@@ -709,7 +713,10 @@ export function MediaDetails({
           {heroTitle}
         </div>
 
-        <div className="flex flex-col lg:flex-row gap-8">
+        {/* Text and poster side by side: in the DeepDive window (`compact`)
+            from 1024px of window, in a pane, whose poster can shrink, from
+            640px. */}
+        <div className={`flex flex-col gap-8 ${compact ? 'lg:flex-row' : 'sm:flex-row'}`}>
           <motion.div
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -783,7 +790,9 @@ export function MediaDetails({
           <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className={`flex flex-col gap-4 ${compact ? POSTER_COLUMN_FIXED : POSTER_COLUMN} shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`}
+              className={`flex flex-col gap-4 ${compact
+                ? `${POSTER_COLUMN_FIXED} [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`
+                : `${POSTER_COLUMN} [@media(min-width:640px)_and_(max-height:1080px)]:-mt-4`} shrink-0`}
           >
             {(() => {
               // The poster opens the picker only on /nest and /wishlist
@@ -838,11 +847,11 @@ export function MediaDetails({
                     Disabled in bulk-edit mode: a click would race the
                     multi-select flow and, via the watchlist toggle's
                     onUpdate, trip the lazy-fetch effect. */}
-                <div className="flex flex-row gap-2">
+                <div className="flex flex-row flex-wrap gap-2">
                 <Button
                     variant="outline"
                     disabled={editMode}
-                    className={`${ACTION_ROW_HALF} ${isInWatchlist ? 'bg-indigo-700 text-white hover:bg-indigo-800 hover:text-white dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 dark:hover:text-black' : 'text-indigo-700 border-indigo-300 hover:bg-indigo-50 hover:border-indigo-400 dark:text-amber-400 dark:border-amber-500/50 dark:hover:bg-amber-400/10 dark:hover:border-amber-400'}`}
+                    className={`${ACTION_ROW_HALF} ${ACTION_ROW_LEAD} ${isInWatchlist ? 'bg-indigo-700 text-white hover:bg-indigo-800 hover:text-white dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 dark:hover:text-black' : 'text-indigo-700 border-indigo-300 hover:bg-indigo-50 hover:border-indigo-400 dark:text-amber-400 dark:border-amber-500/50 dark:hover:bg-amber-400/10 dark:hover:border-amber-400'}`}
                     onClick={toggleWatchlist}
                 >
                   {isInWatchlist ? (
@@ -924,18 +933,18 @@ export function MediaDetails({
                 markup too, so Tab goes the way the eye does). In state C the
                 "In Nest" label alone takes the whole row. */}
             {!showActions && previewActions && (
-              <div className="flex flex-row gap-2">
+              <div className="flex flex-row flex-wrap gap-2">
                 {/* Planned slot — "Planned" label (state B) OR
                     "Add to Planned" button (state A). Hidden in state C
                     because once in Nest, the Wishlist relation is dropped. */}
                 {!previewActions.isInNest && (
                   previewActions.isInWishlist ? (
-                    <LibraryBadge state="in-wishlist" variant="modal" className="flex-1 min-w-0" />
+                    <LibraryBadge state="in-wishlist" variant="modal" className={`flex-1 min-w-0 ${ACTION_ROW_LEAD}`} />
                   ) : (
                     <Button
                       variant="outline"
                       onClick={previewActions.onAddToWishlist}
-                      className={`${ACTION_ROW_HALF} text-sky-600 border-sky-500 hover:bg-sky-50 dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
+                      className={`${ACTION_ROW_HALF} ${ACTION_ROW_LEAD} text-sky-600 border-sky-500 hover:bg-sky-50 dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
                     >
                       <Heart className={ACTION_ICON} />
                       <span className="truncate">Add to Planned</span>
@@ -1094,9 +1103,10 @@ function PeopleNames({ text, lookup }: {
 //
 // `aside` sits at the right edge, above the poster column: the frame
 // switcher (components/backdrop-frames.tsx) on /nest and /wishlist. With the
-// columns side by side a long title wraps where a 420px poster column begins
-// (the pane's width less the column and the 2rem gap), not at the switcher -
-// also above a larger poster, which must not cost the title a line.
+// columns side by side a long title wraps where a poster column of 420px, or 42%
+// of a narrow pane, begins (the pane's width less the column and the 2rem gap),
+// not at the switcher - also above a larger poster, which must not cost the
+// title a line.
 function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   title: string;
   tagline: string | null;
@@ -1110,7 +1120,7 @@ function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%-420px-2rem)] text-3xl font-bold italic pr-1 break-words bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
+        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(420px,42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
           {title}
         </h2>
         {aside}

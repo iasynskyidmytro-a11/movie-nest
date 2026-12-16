@@ -85,7 +85,7 @@ export function FranchisesDashboard({ rows }: FranchisesDashboardProps) {
   }, [goneIds, rows, selectedId, filteredRows]);
 
   return (
-    <div className="flex flex-col pt-4">
+    <div className="flex-1 min-h-0 flex flex-col pt-4">
       <FranchisesFilterBar active={filter} onChange={setFilter} counts={counts} />
 
       <div className={LIST_COLUMNS}>

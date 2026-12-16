@@ -5,8 +5,8 @@ export default function NestLoading() {
   return (
     // The same wrapper as DashboardWrapper, so the skeleton sits where
     // the page will.
-    <div className="flex-1 h-full">
-      <Container className="flex-1 flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8">
+    <div className="h-full">
+      <Container className="h-full flex flex-col overflow-hidden px-4 sm:px-6 lg:px-8 pb-6">
         <DashboardSkeleton />
       </Container>
     </div>
