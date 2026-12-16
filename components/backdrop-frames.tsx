@@ -319,11 +319,11 @@ export function FrameSwitcher({ frames, onToggleText, onToggleHidden, onSave, sa
 }
 
 // A second row of four frames, in a window where it scrolls nothing. Measured
-// on a library of 421 titles: from 1720px of width the text column keeps its
-// 40rem, and from 1550px of height the longest of them still fits - also in the
+// on a library of 421 titles: from 1780px of width the text column keeps its
+// 40rem, and from 1530px of height the longest of them still fits - also in the
 // Top 100, whose panes are lower than those of /nest. Elsewhere the row is not
 // displayed, and its pictures (`loading="lazy"`) are not fetched.
-const SECOND_ROW = 'hidden [@media(min-width:1720px)_and_(min-height:1550px)]:block';
+const SECOND_ROW = 'hidden [@media(min-width:1780px)_and_(min-height:1530px)]:block';
 
 // The Frames card under the info cards: four frames side by side (see
 // pickStills), with `twoRows` eight where there is room and the title has

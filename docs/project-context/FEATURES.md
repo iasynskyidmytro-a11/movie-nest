@@ -487,9 +487,9 @@ row back.
   its own, with the description at the bottom.)
 - The poster (`lib/details-poster.ts`) is 420px wide and grows on
   `/nest`, `/wishlist` and the Top 100 where the pane has room to
-  spare: up to 40.9% of the row it shares with the text, with at least
-  40rem left for the text, and only as far as nothing begins to scroll -
-  531 x 796 on a 4K screen at 125%, still 420 in a window of 1305px.
+  spare: up to 497px, with at least 40rem left for the text beside it,
+  and only as far as nothing begins to scroll - 497 x 745 on a 4K screen
+  at 125%, still 420 in a window of 1305px.
   Screens up to 1080px tall and the DeepDive window keep the 420px. The
   browser picks TMDb's `w500` or `w780` by the drawn size and the pixel
   density. The loading state uses the same rule. (Originally 420px on
@@ -515,7 +515,7 @@ row back.
   - Everywhere the details show (`/nest`, `/wishlist` and the DeepDive
     window): a **Frames** card under the info cards with four frames - eight
     in two rows on `/nest`, `/wishlist` and the Top 100 in a window of at
-    least 1720 x 1550, for a title that has them - those
+    least 1780 x 1530, for a title that has them - those
     with at most 2 votes on TMDb, since promotional art collects the votes
     and sits at the top (TMDb does not mark which backdrops are frames of
     the film; a heuristic) - and the whole card opens the gallery: the frame
