@@ -188,7 +188,7 @@ Static legal pages. No data, no actions.
     action mode; ticks select rows to relocate. Apply via
     `POST /api/movies/move/bulk`. See FEATURES.md §3b.
 - **Edit-mode state** (`editMode: 'watchlist' \| 'move' \| null`,
-  `selectedIds: Set<string>`, `kbFocusId`) lives in `Dashboard` and
+  `ticks: Map<string, boolean>`, `kbFocusId`) lives in `Dashboard` and
   `MediaList`; **NOT persisted** to sessionStorage — exited on save,
   cancel, Esc, or route change.
 - **The rest of the view is persisted** per page in sessionStorage: the

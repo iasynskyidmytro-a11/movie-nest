@@ -175,9 +175,8 @@ explicit action.
    button with a checklist beside the search, in the `MediaList`
    header row. While editing, that row shows **Save** and an **X**
    (cancel) in place of the two bulk-edit icons.
-2. Each row's rating slot is replaced with a checkbox; ticked rows
-   reflect **current** Watchlist membership (seeded from
-   `inWatchList` on enter).
+2. Each row's rating slot is replaced with a checkbox; until the user
+   touches a row, it shows its **current** Watchlist membership.
 3. Freely tick / untick rows (mouse or keyboard — see below). Counter
    in the row under the search shows `In Watchlist: X / Y` plus
    helper buttons `Select all` and `Remove all` that
@@ -196,9 +195,15 @@ explicit action.
 
 ### Technical flow
 
-- State owned by `Dashboard`: `editMode: 'watchlist' | 'move' | null`,
-  `selectedIds: Set<string>` (the *draft* membership), and
-  `kbFocusId: string | null` (lives in `MediaList`).
+- State owned by `Dashboard`: `editMode: 'watchlist' | 'move' | null`
+  and `ticks: Map<string, boolean>`, only what the user has ticked or
+  unticked in this mode. `kbFocusId: string | null` lives in `MediaList`.
+- `selectedIds: Set<string>` (the *draft* membership) is computed: the
+  user's tick, or `inWatchList` of the row as it is now. So a title that
+  comes back while the mode is on - Undo, a refused delete, move or save -
+  has its own mark, and Save does not take it off. Originally the set was
+  copied from `inWatchList` on entering the mode: a title back by Undo
+  was not in it, looked unticked, and Save removed its mark.
 - Diff `{ toAdd, toRemove }` recomputed via `useMemo` on
   `[editMode, localMedia, selectedIds]`.
 - Save: `POST /api/movies/watchlist/sync` with the diff. Server runs
@@ -243,8 +248,8 @@ explicit action.
 
 ### Technical flow
 
-- Same `editMode` union state as Edit Watchlist; `selectedIds` is
-  empty on enter (action selection, not membership).
+- Same `editMode` and `ticks` as Edit Watchlist; `selectedIds` is the
+  ticked rows alone, empty on enter (action selection, not membership).
 - Apply: `POST /api/movies/move/bulk` `{ fromWishList, ids }`. Server
   resolves library ids → `UserMedia.id` via the same split-by-mediaType
   + `tmdbId IN (...)` lookup as `/sync`, then a single `updateMany`
@@ -380,9 +385,9 @@ older mechanism: a stored page number, 19 or 24 rows.)
 | What happens | Open title | List |
 |---|---|---|
 | Filter changed | none | page 1 |
-| Order changed | the first one (none during a search) | page 1 |
+| Order changed | the first one (none during a search or in a bulk edit mode) | page 1 |
 | Typing in the search | none | page 1 |
-| Search cleared | the first one | page 1 |
+| Search cleared | the first one (none in a bulk edit mode) | page 1 |
 | Row, arrow key, Random Pick | that one | its page |
 | Page turned | stays | that page |
 | The title drops out of the filter (its mark taken off) | stays | stays |

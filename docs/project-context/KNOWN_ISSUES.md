@@ -303,15 +303,16 @@ Plan/history: `docs/plans/FAILURE_PATH_FIXES_REGION_AND_PERSON.md`.
 
 ### Edit-mode state is intentionally ephemeral
 
-- `editMode` (`'watchlist' \| 'move' \| null`), `selectedIds`, and
+- `editMode` (`'watchlist' \| 'move' \| null`), `ticks`, and
   `kbFocusId` are NOT persisted to sessionStorage. Reload, route
   change, or Esc drops them by design — short-lived ops shouldn't
   survive navigation.
 - If the user enters edit mode and then `router.refresh()` fires from
   some other surface (e.g., Top-by-year modal mutation), the
   `setLocalMedia(media)` sync effect prunes orphan ids out of
-  `selectedIds`. Don't add behaviour that relies on selection
-  surviving an external `media` prop change.
+  `ticks` (not those of a title on its way back by Undo). Don't add
+  behaviour that relies on selection surviving an external `media`
+  prop change.
 
 ---
 

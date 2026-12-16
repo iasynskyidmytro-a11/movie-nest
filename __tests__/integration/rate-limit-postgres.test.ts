@@ -154,9 +154,11 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             FROM "RateLimitCounter" WHERE "keyHash" = ${key.hash}`;
         return rows[0] ?? null;
     }
+    // Counted from a whole millisecond: the column keeps no finer time and would
+    // round the end up, to a moment later than `endsInMs` from now.
     const put = (key: StoreKey, count: number, endsInMs: number) => raw.$executeRaw`
         INSERT INTO "RateLimitCounter" ("keyHash", "scope", "count", "windowEndsAt")
-        VALUES (${key.hash}, ${key.scope}, ${count}::int, clock_timestamp() + ${endsInMs}::int * interval '1 millisecond')
+        VALUES (${key.hash}, ${key.scope}, ${count}::int, date_trunc('milliseconds', clock_timestamp()) + ${endsInMs}::int * interval '1 millisecond')
         ON CONFLICT ("keyHash") DO UPDATE SET "count" = EXCLUDED."count", "windowEndsAt" = EXCLUDED."windowEndsAt"`;
     const rowsInTable = async () => Number((await raw.$queryRaw<Array<{ n: number }>>`SELECT CAST(count(*) AS int) AS n FROM "RateLimitCounter"`)[0].n);
 

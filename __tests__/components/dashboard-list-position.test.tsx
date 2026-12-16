@@ -1445,3 +1445,183 @@ describe.each(['nest', 'wishlist'] as const)('the number of rows on /%s', (mode)
     expect(errors).not.toHaveBeenCalled();
   });
 });
+
+describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => {
+  const isTicked = (rank: number) => screen.getByText(title(rank), { selector: 'li span' }).closest('li')!.querySelector('svg') !== null;
+  const undo     = () => act(async () => { seen.undo!(); });
+  const idOf     = (rank: number) => `tmdb-${rank % 5 === 4 ? 'tv' : 'movie'}-${1000 + rank}`;
+
+  // Saves the draft, and gives what was sent.
+  async function save() {
+    server.writes = [];
+    click(/^Save/);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getAllByRole('button').at(-1)!);
+    await waitFor(() => expect(server.writes.length).toBe(1));
+    const { add, remove } = JSON.parse(server.writes[0].slice(server.writes[0].indexOf('{')));
+    return { add, remove };
+  }
+
+  // 5 is in the Watchlist, 8 and 16 are not.
+  async function moveThenEdit(rank: number) {
+    open(mode);
+    clickRow(rank);
+    click('Move');
+    await server.answer();
+    click('Edit Watchlist');
+  }
+
+  it('shows the title an Undo brings back with its own mark, and keeps the ticks set meanwhile', async () => {
+    await moveThenEdit(5);
+    clickRow(3);
+    clickRow(8);
+    await undo();
+    await waitFor(() => expect(rows()).toContain(title(5)));
+    expect([isTicked(5), isTicked(3), isTicked(8)]).toEqual([true, false, true]);
+    expect(await save()).toEqual({ add: [idOf(8)], remove: [idOf(3)] });
+  });
+
+  it('shows one that had no mark without it', async () => {
+    await moveThenEdit(16);
+    await undo();
+    expect(isTicked(16)).toBe(false);
+    clickRow(8);
+    expect(await save()).toEqual({ add: [idOf(8)], remove: [] });
+  });
+
+  it('keeps what the user does to the returned title, also over a later refresh', async () => {
+    const { give } = open(mode);
+    clickRow(5);
+    click('Move');
+    await server.answer();
+    click('Edit Watchlist');
+    await undo();
+    clickRow(5);
+    expect(isTicked(5)).toBe(false);
+    give([...library(200)]);
+    expect(isTicked(5)).toBe(false);
+    expect(await save()).toEqual({ add: [], remove: [idOf(5)] });
+  });
+
+  it('keeps it also over a refresh asked for before the Undo, which comes without the title', async () => {
+    const { give } = open(mode);
+    clickRow(5);
+    click('Move');
+    await server.answer();
+    click('Edit Watchlist');
+    await undo();
+    clickRow(5);
+    give(without(5));
+    expect(rows()).toContain(title(5));
+    expect(isTicked(5)).toBe(false);
+    expect(await save()).toEqual({ add: [], remove: [idOf(5)] });
+  });
+
+  it('names how many titles are on their way, and keeps them ticked when the move is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.holds = true;
+    server.fails = true;
+    open(mode);
+    click('Move multiple');
+    clickRow(3);
+    clickRow(7);
+    click(/^Move 2 to/);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(server.held.length).toBe(1));
+    expect(rows()).not.toContain(title(3));
+    expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: /^Moving 2 items/ })).toBeTruthy();
+    await server.answer();
+    expect(rows()).toContain(title(3));
+    expect(within(screen.getByRole('alertdialog')).getByText(/^Move 2 items to/)).toBeTruthy();
+  });
+
+  it('drops the tick of a title that another tab has deleted', () => {
+    const { give } = open(mode);
+    click('Move multiple');
+    clickRow(3);
+    clickRow(7);
+    give(without(7));
+    expect(screen.getByRole('button', { name: /^Move 1 to/ })).toBeTruthy();
+  });
+
+  it('shows the real marks when an earlier save is refused, and keeps the ticks set meanwhile', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    open(mode);
+    click('Edit Watchlist');
+    clickRow(3);
+    clickRow(8);
+    server.holds = true;
+    server.fails = true;
+    await save();
+    click('Edit Watchlist');
+    clickRow(9);
+    await server.answer();
+    expect([isTicked(3), isTicked(8)]).toEqual([true, false]);
+    Object.assign(server, { holds: false, fails: false });
+    const ticked = isTicked(9);
+    expect(await save()).toEqual(ticked ? { add: [idOf(9)], remove: [] } : { add: [], remove: [idOf(9)] });
+  });
+
+  it('leaves the title out of what is saved when the Undo is refused', async () => {
+    await moveThenEdit(5);
+    clickRow(3);
+    server.fails = true;
+    await undo();
+    await waitFor(() => expect(rows()).not.toContain(title(5)));
+    server.fails = false;
+    expect(await save()).toEqual({ add: [], remove: [idOf(3)] });
+  });
+
+  it.each([
+    ['a delete',      () => { clickRow(5); click('Delete'); }, 5],
+    ['a random pick', () => click(/Random Pick/),              73],
+  ])('gives the title back ticked when %s is refused meanwhile', async (_, begin, rank) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.holds = true;
+    server.fails = true;
+    open(mode);
+    begin();
+    click('Edit Watchlist');
+    const first = 24 * Math.floor(rank / 24);
+    clickRow(first + 2);
+    await server.answer();
+    expect(isTicked(rank)).toBe(true);
+    Object.assign(server, { holds: false, fails: false });
+    expect(await save()).toEqual({ add: [], remove: [idOf(first + 2)] });
+  });
+
+  it('brings a title back unticked among those to be moved, and keeps the others ticked', async () => {
+    open(mode);
+    clickRow(5);
+    click('Move');
+    await server.answer();
+    click('Move multiple');
+    clickRow(3);
+    clickRow(7);
+    await undo();
+    await waitFor(() => expect(rows()).toContain(title(5)));
+    expect(screen.getByRole('button', { name: /^Move 2 to/ })).toBeTruthy();
+  });
+
+  it.each(['Edit Watchlist', 'Move multiple'])('%s: another order opens nothing, and nothing opens on leaving the mode', (name) => {
+    open(mode);
+    next(1);
+    clickRow(30);
+    click(name);
+    server.details = [];
+    click(/^Sorted by rating/);
+    expect([page(), rows()[0], openTitle()]).toEqual([1, title(199), '']);
+    click('Cancel');
+    expect(openTitle()).toBe('');
+    expect(server.details).toEqual([]);
+    click(/^Sorted by rating/);
+    expect(openTitle()).toBe(title(0));
+  });
+
+  it('opens nothing when the search is cleared in an edit mode', () => {
+    open(mode);
+    click('Edit Watchlist');
+    search('Title 1');
+    click('Clear the search');
+    expect([page(), rows()[0], openTitle()]).toEqual([1, title(0), '']);
+  });
+});

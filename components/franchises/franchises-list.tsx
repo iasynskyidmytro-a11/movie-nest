@@ -46,8 +46,8 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
   const [manualPage, setManualPage] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  // Viewport-aware page size — mirrors MediaList's 1080px breakpoint.
-  // Shorter viewports (<= 1080px tall) fit 19 rows; taller fit 24.
+  // Viewport-aware page size: shorter viewports (<= 1080px tall) fit 19
+  // rows, taller fit 24.
   useEffect(() => {
     const mq = window.matchMedia("(max-height: 1080px)");
     const update = () => setItemsPerPage(mq.matches ? 19 : 24);

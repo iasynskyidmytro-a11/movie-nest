@@ -152,10 +152,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
         });
         // Drop ticked ids whose rows are gone (e.g. removed in another tab),
         // so the edit-mode counter / Apply payload never hold a phantom id.
-        setSelectedIds(prev => {
-            if (prev.size === 0) return prev;
-            const next = new Set<string>();
-            prev.forEach(id => { if (media.some(m => m.id === id)) next.add(id); });
+        setTicks(prev => {
+            const next = new Map(Array.from(prev).filter(([id]) => returning.has(id) || media.some(m => m.id === id)));
             return next.size === prev.size ? prev : next;
         });
     }, [media]);
@@ -860,15 +858,24 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // Multi-select edit mode. Both flavours share the UI (checkboxes in
     // MediaList, frozen right pane, Esc handler, ArrowKeys) but differ in
     // tick semantics:
-    //   'watchlist': draft Watchlist membership, seeded from inWatchList on
-    //                enter; Save applies the diff atomically.
-    //   'move':      "include in move", seeded empty; Apply moves the ticked
+    //   'watchlist': draft Watchlist membership, starting from inWatchList;
+    //                Save applies the diff atomically.
+    //   'move':      "include in move", empty at first; Apply moves the ticked
     //                rows to the other bucket and they leave the list.
     //   null:        no edit mode.
     // Not persisted to sessionStorage: each page mount starts without it.
     type EditModeKind = 'watchlist' | 'move' | null;
     const [editMode, setEditModeState] = useState<EditModeKind>(null);
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    // The ticks the user has set or taken off in this mode, and no others.
+    const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
+    // The marks are read from the titles as they are now, never copied on
+    // entering the mode: a title that comes back meanwhile (Undo, a refused
+    // delete) must not look unticked, or Save would take its mark off.
+    const selectedIds = useMemo(() => new Set(
+        editMode === 'watchlist'
+            ? localMedia.filter(m => ticks.get(m.id) ?? m.inWatchList).map(m => m.id)
+            : Array.from(ticks.keys()).filter(id => ticks.get(id))
+    ), [editMode, localMedia, ticks]);
 
     // In-flight bulk watchlist / move requests. Bulk handlers leave edit mode
     // at once and send the request in the background; this lock keeps the
@@ -884,48 +891,15 @@ export function Dashboard({ media, mode }: DashboardProps) {
             userStepsRef.current.selection++;
             userStepsRef.current.position++;
         }
-        if (next === 'watchlist') {
-            // Seed draft from current Watchlist membership.
-            const initial = new Set<string>();
-            localMedia.forEach(m => { if (m.inWatchList) initial.add(m.id); });
-            setSelectedIds(initial);
-        } else {
-            // 'move' starts empty (action selection); null clears.
-            setSelectedIds(new Set());
-        }
+        setTicks(new Map());
         setEditModeState(next);
     }
 
-    function toggleSelectedId(id: string) {
-        setSelectedIds(prev => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
+    function tickMany(ids: string[], ticked: boolean) {
+        setTicks(prev => {
+            const next = new Map(prev);
+            ids.forEach(id => next.set(id, ticked));
             return next;
-        });
-    }
-
-    function selectMany(ids: string[]) {
-        if (ids.length === 0) return;
-        setSelectedIds(prev => {
-            let changed = false;
-            const next = new Set(prev);
-            for (const id of ids) {
-                if (!next.has(id)) { next.add(id); changed = true; }
-            }
-            return changed ? next : prev;
-        });
-    }
-
-    function unselectMany(ids: string[]) {
-        if (ids.length === 0) return;
-        setSelectedIds(prev => {
-            let changed = false;
-            const next = new Set(prev);
-            for (const id of ids) {
-                if (next.has(id)) { next.delete(id); changed = true; }
-            }
-            return changed ? next : prev;
         });
     }
 
@@ -1241,19 +1215,23 @@ export function Dashboard({ media, mode }: DashboardProps) {
         }
     }, [isLibraryEmpty, availableFranchises, franchiseFilter]);
 
-    // Nothing is open while the user types in the search box; clearing it opens
-    // the first title of the list.
+    // A cleared search and another order open the first title of the list. Not
+    // during a search, where only a title the user clicks is open, and not in
+    // an edit mode, where the rows are there to be ticked.
+    function startOverWithFirst(term: string, asc: boolean) {
+        const opensFirst = !term && editMode === null;
+        startOver(opensFirst ? orderByRating(filteredMedia, asc)[0]?.id ?? null : null);
+    }
+
     function handleSearchChange(term: string) {
         if (term === searchTerm) return;
         setSearchTerm(term);
-        startOver(term ? null : orderByRating(filteredMedia, sortAsc)[0]?.id ?? null);
+        startOverWithFirst(term, sortAsc);
     }
 
-    // Another order opens its first title - not during a search, where only a
-    // title the user clicks is open.
     function handleSortChange(asc: boolean) {
         setSortAsc(asc);
-        startOver(searchTerm ? null : orderByRating(filteredMedia, asc)[0]?.id ?? null);
+        startOverWithFirst(searchTerm, asc);
     }
 
     // The cached full entry wins over the slim list entry; while details load,
@@ -1361,9 +1339,9 @@ export function Dashboard({ media, mode }: DashboardProps) {
                         onSortChange={handleSortChange}
                         editMode={editMode}
                         selectedIds={selectedIds}
-                        onToggleId={toggleSelectedId}
-                        onSelectMany={selectMany}
-                        onUnselectMany={unselectMany}
+                        onToggleId={(id) => tickMany([id], !selectedIds.has(id))}
+                        onSelectMany={(ids) => tickMany(ids, true)}
+                        onUnselectMany={(ids) => tickMany(ids, false)}
                         addCount={editDiff.toAdd.length}
                         removeCount={editDiff.toRemove.length}
                         moveCount={selectedIds.size}

@@ -637,7 +637,13 @@ export function MediaList({
                                     initial={shownPage.isResized ? false : { opacity: 0, x: -20 }}
                                     // `inherit`, not `auto`: a row at rest must still be
                                     // blocked by an open Select, menu or dialog.
-                                    animate={{ opacity: 1, x: 0, pointerEvents: "inherit" }}
+                                    // After a resize also at once: on a slow computer a row can
+                                    // come back before it was removed, and `initial` is then
+                                    // not used.
+                                    animate={{
+                                        opacity: 1, x: 0, pointerEvents: "inherit",
+                                        ...(shownPage.isResized && { transition: { duration: 0 } }),
+                                    }}
                                     whileHover={{ scale: 1.01 }}
                                     transition={{
                                         duration: 0.3,
