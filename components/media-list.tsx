@@ -267,7 +267,14 @@ export function MediaList({
             if (media.length === 0) return;
 
             let nextIndex: number;
-            if (e.key === 'ArrowDown') {
+            if (currentIndex === -1) {
+                // The open title is not in the list, or none is open: enter
+                // the page on screen from its edge.
+                const firstOfPage = (page - 1) * pageSize;
+                nextIndex = e.key === 'ArrowDown'
+                    ? firstOfPage
+                    : Math.min(firstOfPage + pageSize, media.length) - 1;
+            } else if (e.key === 'ArrowDown') {
                 nextIndex = currentIndex < media.length - 1 ? currentIndex + 1 : 0;
             } else {
                 nextIndex = currentIndex > 0 ? currentIndex - 1 : media.length - 1;

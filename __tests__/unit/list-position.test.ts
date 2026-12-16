@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LIST_START,
+  neighbourOf,
   orderByRating,
   positionOnPage,
   resolvePosition,
@@ -66,6 +67,32 @@ describe('resolvePosition', () => {
   });
 });
 
+describe('neighbourOf', () => {
+  const before = list(6);
+  const without = (...ids: string[]) => before.filter((i) => !ids.includes(i.id));
+
+  it('is the next title, by the old order', () => {
+    expect(neighbourOf('t2', before, without('t2'), 2)).toBe('t3');
+  });
+
+  it('skips the titles that left together with it, above and below', () => {
+    expect(neighbourOf('t2', before, without('t0', 't2', 't3'), 2)).toBe('t4');
+  });
+
+  it('is the previous title when no next one is left', () => {
+    expect(neighbourOf('t4', before, without('t3', 't4', 't5'), 4)).toBe('t2');
+  });
+
+  it('is the row the list stands at for a title that was not listed', () => {
+    expect(neighbourOf('hidden', before, before, 3)).toBe('t3');
+    expect(neighbourOf('hidden', before, before, 99)).toBe('t5');
+  });
+
+  it('is null when nothing is listed', () => {
+    expect(neighbourOf('t2', before, [], 2)).toBeNull();
+  });
+});
+
 describe('positionOnPage', () => {
   it('is the first row of the page', () => {
     expect(positionOnPage(list(200), 3, 24, 't0')).toEqual({ index: 48, id: null });
@@ -78,6 +105,5 @@ describe('positionOnPage', () => {
 
   it('follows nothing when no title is open', () => {
     expect(positionOnPage(list(200), 1, 24, null)).toEqual(LIST_START);
-    expect(positionOnPage(list(200), 1, 24, '')).toEqual(LIST_START);
   });
 });

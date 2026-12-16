@@ -2,10 +2,12 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Children, type ReactElement, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Children, useEffect, type ReactElement, type ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 
-// The list of /nest and /wishlist: which page it shows after each operation.
+// The list of /nest and /wishlist: which page it shows and which title is open
+// after each operation.
 // Dashboard, CountersBar and MediaList are the real ones. Replaced: the right
 // pane (a title and its buttons), the type filter's Radix Select (a native
 // one - jsdom has no pointer capture) and framer-motion, which jsdom cannot
@@ -17,6 +19,8 @@ const seen = vi.hoisted(() => ({
   rows:   [] as string[][],
   rowProps: null as Record<string, unknown> | null,
   undo:   null as null | (() => void),
+  // Every title the right pane was given, also for one render.
+  panes:  [] as string[],
 }));
 
 vi.mock('next/navigation', () => {
@@ -59,22 +63,27 @@ vi.mock('@/components/ui/select', () => ({
   SelectItem:    ({ value }: { value: string }) => <option value={value}>{value}</option>,
 }));
 vi.mock('@/components/media-details', () => ({
-  MediaDetails: ({ item, mode, onDelete, onMove }: {
-    item: { id: string; title: string } | null;
+  MediaDetails: ({ item, mode, onDelete, onMove, onUpdate }: {
+    item: { id: string; title: string; inWatchList: boolean } | null;
     mode: 'nest' | 'wishlist';
     onDelete: (id: string) => void;
     onMove: (id: string, toWishlist: boolean) => void;
-  }) => (
-    <div>
-      <div data-testid="open">{item ? item.title : ''}</div>
-      {item && <button onClick={() => onDelete(item.id)}>Delete</button>}
-      {item && <button onClick={() => onMove(item.id, mode === 'nest')}>Move</button>}
-    </div>
-  ),
+    onUpdate: (id: string, changes: { inWatchList: boolean }) => void;
+  }) => {
+    seen.panes.push(item ? item.title : '');
+    return (
+      <div>
+        <div data-testid="open">{item ? item.title : ''}</div>
+        {item && <button onClick={() => onDelete(item.id)}>Delete</button>}
+        {item && <button onClick={() => onMove(item.id, mode === 'nest')}>Move</button>}
+        {item && <button onClick={() => onUpdate(item.id, { inWatchList: !item.inWatchList })}>Toggle watchlist</button>}
+      </div>
+    );
+  },
 }));
 
 import { Dashboard } from '@/components/dashboard';
-import { MediaStatusProvider } from '@/contexts/media-status-context';
+import { MediaStatusProvider, useMediaStatusStore } from '@/contexts/media-status-context';
 import type { MovieFromSearch } from '@/types/movie';
 
 // `count` titles named after their place by rating ("Title 000" is the best),
@@ -95,6 +104,31 @@ function library(count: number): MovieFromSearch[] {
   return byRating.map((_, i) => byRating[(i * STEP) % count]) as unknown as MovieFromSearch[];
 }
 const title = (rank: number) => `Title ${String(rank).padStart(3, '0')}`;
+const without = (...ranks: number[]) => library(200).filter((m) => !ranks.some((rank) => m.title === title(rank)));
+
+// The server: which details it was asked for, and what it answers to a write.
+const server = {
+  details: [] as string[],
+  fails:   false,
+  holds:   false,
+  held:    [] as (() => void)[],
+  // Lets the writes that wait be answered, and the app take the answers in.
+  async answer() {
+    const waiting = this.held.splice(0);
+    await act(async () => { waiting.forEach((go) => go()); await new Promise((r) => setTimeout(r, 0)); });
+  },
+};
+
+// What a DeepDive window does when a title changes its place there.
+const statuses = { store: null as ReturnType<typeof useMediaStatusStore> | null };
+function StoreForTests() {
+  const store = useMediaStatusStore();
+  useEffect(() => { statuses.store = store; }, [store]);
+  return null;
+}
+const deepDive = (rank: number, status: { inNest: boolean; inWishlist: boolean }) =>
+  act(() => statuses.store!.setStatus({ tmdbId: 1000 + rank, mediaType: rank % 5 === 4 ? 'tv' : 'movie', status }));
+const GONE = { inNest: false, inWishlist: false };
 
 // The window height, as the list asks for it: up to 1080px it shows 19 rows.
 const screenHeight = {
@@ -104,11 +138,11 @@ const screenHeight = {
 };
 
 function open(mode: 'nest' | 'wishlist', media = library(200)) {
-  const view = render(<MediaStatusProvider><Dashboard media={media} mode={mode} /></MediaStatusProvider>);
+  const view = render(<MediaStatusProvider><StoreForTests /><Dashboard media={media} mode={mode} /></MediaStatusProvider>);
   return {
     ...view,
     give: (next: MovieFromSearch[]) =>
-      view.rerender(<MediaStatusProvider><Dashboard media={next} mode={mode} /></MediaStatusProvider>),
+      view.rerender(<MediaStatusProvider><StoreForTests /><Dashboard media={next} mode={mode} /></MediaStatusProvider>),
   };
 }
 
@@ -125,16 +159,21 @@ const press     = (key: string) => fireEvent.keyDown(window, { key });
 // With Math.random at 0.5 the shuffle keeps its order: the picks are the
 // titles as they were added, 0 and 73 by rating first. At 0 it turns the
 // order round: the titles added last come first.
-async function randomPick() {
+async function randomPick(meanwhile = () => {}) {
   const button = screen.getByRole('button', { name: /Random Pick/ });
   fireEvent.click(button);
+  meanwhile();
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  // Let the effects of the last render run: they must not change the view.
+  await act(async () => {});
 }
 
 beforeEach(() => {
   sessionStorage.clear();
   seen.rows = [];
   seen.undo = null;
+  seen.panes = [];
+  Object.assign(server, { details: [], fails: false, holds: false, held: [] });
   screenHeight.low = false;
   screenHeight.listeners.clear();
   vi.stubGlobal('matchMedia', () => ({
@@ -143,8 +182,14 @@ beforeEach(() => {
     removeEventListener: (_: string, l: () => void) => screenHeight.listeners.delete(l),
   }));
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
-    new Response('{}', { status: init?.method ? 200 : 404 })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (!init?.method) {
+      server.details.push(url);
+      return new Response('{}', { status: 404 });
+    }
+    if (server.holds) await new Promise<void>((go) => server.held.push(go));
+    return new Response('{"moved":1}', { status: server.fails ? 500 : 200 });
+  }));
 });
 
 afterEach(() => {
@@ -353,5 +398,405 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
       expect(Object.keys(animate)).toEqual(expect.arrayContaining(Object.keys(set)));
     }
     expect(animate.pointerEvents).toBe('inherit');
+  });
+});
+
+describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => {
+  const other = mode === 'nest' ? 'wishlist' : 'nest';
+  const view  = () => [page(), openTitle()];
+
+  async function bulkMove(...ranks: number[]) {
+    click('Move multiple');
+    ranks.forEach(clickRow);
+    click(/^Move \d+ to/);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(server.held.length + Number(!server.holds)).toBeGreaterThan(0));
+    if (!server.holds) await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  describe('a title that drops out of the filter', () => {
+    it('stays open after a random pick from the Watchlist, and the list stays on its page', async () => {
+      open(mode);
+      filterBy('watchlist');
+      next(2);
+      const first = rows()[0];
+      await randomPick();
+      // Added second, not in the first three: 73 by rating (0 is not in the Watchlist).
+      expect([openTitle(), page(), rows()[0]]).toEqual([title(73), 3, first]);
+      next(1);
+      expect(rows()).not.toContain(title(73));
+      filterBy('all');
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('stays open when its Watchlist mark is taken off by hand, and is followed when it comes back', () => {
+      open(mode);
+      filterBy('watchlist');
+      next(2);
+      clickRow(60);
+      click('Toggle watchlist');
+      expect(view()).toEqual([3, title(60)]);
+      expect(rows()).not.toContain(title(60));
+      click('Toggle watchlist');
+      expect(view()).toEqual([3, title(60)]);
+      expect(rows()).toContain(title(60));
+    });
+
+    it('gives the arrow keys the page on screen to enter', () => {
+      open(mode);
+      filterBy('watchlist');
+      next(2);
+      clickRow(60);
+      const down = () => { click('Toggle watchlist'); press('ArrowDown'); };
+      down();
+      expect(view()).toEqual([3, rows()[0]]);
+      click('Toggle watchlist');
+      press('ArrowUp');
+      expect(view()).toEqual([3, rows().at(-1)]);
+    });
+
+    it('is replaced by the row the list stands at when it is deleted', () => {
+      open(mode);
+      filterBy('watchlist');
+      next(2);
+      clickRow(60);
+      const after = rows()[rows().indexOf(title(60)) + 1];
+      click('Toggle watchlist');
+      click('Delete');
+      expect(view()).toEqual([3, after]);
+    });
+  });
+
+  describe('a random pick that ends in another list than it began in', () => {
+    async function pickSecond(meanwhile: () => void) {
+      open(mode);
+      click('Filtered List');
+      await randomPick();
+      clickRow(5);
+      await randomPick(meanwhile); // 73 by rating, page 4 of all
+    }
+
+    it('goes to the page the title has in the new list', async () => {
+      await pickSecond(() => filterBy('movies'));
+      expect(view()).toEqual([3, title(73)]);
+      expect(rows()).toContain(title(73));
+    });
+
+    it('opens the title and leaves the list alone when the new one does not hold it', async () => {
+      await pickSecond(() => { filterBy('series'); next(1); });
+      expect(view()).toEqual([2, title(73)]);
+    });
+
+    it('opens nothing new when the title has left the library', async () => {
+      await pickSecond(() => deepDive(73, GONE));
+      expect(view()).toEqual([1, title(5)]);
+    });
+  });
+
+  it('gives the arrow keys the page on screen when nothing is open, and nothing in an empty list', () => {
+    open(mode);
+    filterBy('movies');
+    next(2);
+    const [first, last] = [rows()[0], rows().at(-1)];
+    press('ArrowUp');
+    expect(view()).toEqual([3, last]);
+    filterBy('all');
+    filterBy('movies');
+    next(2);
+    press('ArrowDown');
+    expect(view()).toEqual([3, first]);
+    search('no such title');
+    press('ArrowDown');
+    press('ArrowUp');
+    expect(openTitle()).toBe('');
+  });
+
+  describe('a title that leaves the library', () => {
+    it('is replaced by the next one left after a bulk move, on the same page', async () => {
+      open(mode);
+      next(2);
+      clickRow(53);
+      await bulkMove(50, 53, 54);
+      expect(view()).toEqual([3, title(55)]);
+    });
+
+    it('is replaced by the previous one left when there is no next', async () => {
+      open(mode);
+      next(8);
+      clickRow(198);
+      await bulkMove(198, 199);
+      expect(view()).toEqual([9, title(197)]);
+    });
+
+    it('is replaced by its neighbour after a removal in a DeepDive window', () => {
+      open(mode);
+      next(2);
+      clickRow(53);
+      deepDive(53, GONE);
+      expect(view()).toEqual([3, title(54)]);
+      deepDive(54, { inNest: mode !== 'nest', inWishlist: mode === 'nest' });
+      expect(view()).toEqual([3, title(55)]);
+      expect(server.details.filter((url) => url.endsWith('-1053')).length).toBe(1);
+    });
+
+    it('is replaced by the next one left after a refresh without several titles', () => {
+      const { give } = open(mode);
+      next(2);
+      clickRow(53);
+      give(without(10, 20, 30, 53, 54));
+      expect(openTitle()).toBe(title(55));
+      expect(rows()).toContain(title(55));
+    });
+
+    it('does not pull back a list that was turned to another page', () => {
+      open(mode);
+      clickRow(5);
+      next(3);
+      deepDive(5, GONE);
+      expect(view()).toEqual([4, title(6)]);
+    });
+
+    it('leaves nothing open when the library becomes empty, and the next visit is a first one', () => {
+      const { give, unmount } = open(mode, library(1));
+      click('Delete');
+      expect(openTitle()).toBe('');
+      give([]);
+      unmount();
+      open(mode);
+      expect(view()).toEqual([1, title(0)]);
+    });
+  });
+
+  it('stays as it is when other titles come and go', async () => {
+    const { give } = open(mode);
+    next(2);
+    clickRow(53);
+    await bulkMove(50, 60);
+    deepDive(51, GONE);
+    give(without(1, 2, 3));
+    expect(openTitle()).toBe(title(53));
+    expect(rows()).toContain(title(53));
+  });
+
+  it('stays none when titles come and go', async () => {
+    const { give } = open(mode);
+    filterBy('movies');
+    filterBy('all');
+    await bulkMove(1, 2);
+    deepDive(3, GONE);
+    give(without(4, 5));
+    expect(openTitle()).toBe('');
+  });
+
+  describe('when the server refuses', () => {
+    beforeEach(() => {
+      server.fails = true;
+      server.holds = true;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    it.each(['Delete', 'Move'])('%s: the title and the page come back', async (button) => {
+      open(mode);
+      clickRow(5);
+      next(2);
+      click(button);
+      expect(view()).toEqual([1, title(6)]);
+      await server.answer();
+      expect(view()).toEqual([3, title(5)]);
+      click(/Prev/);
+      click(/Prev/);
+      expect(rows()).toContain(title(5));
+    });
+
+    it.each(['Delete', 'Move'])('%s: a title opened meanwhile stays', async (button) => {
+      open(mode);
+      clickRow(5);
+      click(button);
+      next(1);
+      clickRow(30);
+      await server.answer();
+      expect(view()).toEqual([2, title(30)]);
+    });
+
+    it.each(['Delete', 'Move'])('%s: a filter set meanwhile stays, with nothing open', async (button) => {
+      open(mode);
+      clickRow(5);
+      click(button);
+      filterBy('movies');
+      await server.answer();
+      expect(view()).toEqual([1, '']);
+    });
+
+    it('Delete: a page turned meanwhile stays, the title comes back', async () => {
+      open(mode);
+      clickRow(5);
+      click('Delete');
+      next(3);
+      await server.answer();
+      expect(view()).toEqual([4, title(5)]);
+    });
+
+    it('two deletes: the first failure does not undo the second delete', async () => {
+      open(mode);
+      clickRow(5);
+      click('Delete');
+      click('Delete');
+      expect(openTitle()).toBe(title(7));
+      const [first, second] = server.held;
+      server.held = [first];
+      await server.answer();
+      expect(openTitle()).toBe(title(7));
+      server.held = [second];
+      await server.answer();
+      expect(openTitle()).toBe(title(6));
+    });
+
+    it('a bulk move: the title and the page come back', async () => {
+      open(mode);
+      next(2);
+      clickRow(53);
+      await bulkMove(53, 54);
+      expect(openTitle()).toBe(title(55));
+      await server.answer();
+      // The dialog stays open for another try.
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+      expect(view()).toEqual([3, title(53)]);
+      expect(rows()).toContain(title(53));
+    });
+
+    it.each(['one', 'several'])('puts %s of equal rating back to the same rows', async (count) => {
+      open(mode, library(200).map((m) => ({ ...m, imdbRating: '7.0' })));
+      next(2);
+      const before = rows();
+      const ranks = [4, 9, 15].map((i) => Number(before[i]!.slice(-3)));
+      clickRow(ranks[0]);
+      if (count === 'one') click('Delete');
+      else await bulkMove(...ranks);
+      await server.answer();
+      if (count === 'several') fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+      expect(rows()).toEqual(before);
+      expect(view()).toEqual([3, title(ranks[0])]);
+    });
+
+    it('Undo: what was open before it comes back', async () => {
+      server.fails = false;
+      open(mode);
+      clickRow(5);
+      click('Move');
+      await server.answer();
+      next(3);
+      clickRow(80);
+      server.fails = true;
+      await act(async () => { seen.undo!(); });
+      expect(view()).toEqual([1, title(5)]);
+      await server.answer();
+      expect(view()).toEqual([4, title(80)]);
+    });
+  });
+
+  describe('the saved view', () => {
+    it('opens the best-rated title on a first visit and asks for its details once', () => {
+      open(mode);
+      expect(view()).toEqual([1, title(0)]);
+      expect(server.details).toEqual(['/api/movies/tmdb-movie-1000']);
+    });
+
+    it('comes back with nothing open, on the page it was left on, and asks for nothing', () => {
+      const first = open(mode);
+      filterBy('series');
+      next(1);
+      const left = rows();
+      first.unmount();
+      seen.panes = [];
+      server.details = [];
+      open(mode);
+      expect(view()).toEqual([2, '']);
+      expect(rows()).toEqual(left);
+      expect(new Set(seen.panes)).toEqual(new Set(['']));
+      expect(server.details).toEqual([]);
+    });
+
+    it('comes back in the order it was left in', () => {
+      const first = open(mode);
+      click(/^Sorted by rating/);
+      next(2);
+      const left = rows();
+      fireEvent.click(screen.getByText(left[4]!, { selector: 'li span' }));
+      first.unmount();
+      open(mode);
+      expect(rows()).toEqual(left);
+      expect(view()).toEqual([3, left[4]]);
+    });
+
+    it('shows and asks for the saved title only, never for the best-rated one', () => {
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+      seen.panes = [];
+      server.details = [];
+      open(mode);
+      expect(new Set(seen.panes)).toEqual(new Set([title(53)]));
+      expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
+    });
+
+    it('comes back with a title that is filtered out still open', () => {
+      const first = open(mode);
+      filterBy('watchlist');
+      next(2);
+      clickRow(60);
+      click('Toggle watchlist');
+      const left = rows();
+      first.unmount();
+      open(mode, library(200).map((m) => (m.title === title(60) ? { ...m, inWatchList: false } : m)));
+      expect(view()).toEqual([3, title(60)]);
+      expect(rows()).toEqual(left);
+    });
+
+    it('opens the title that took the place of one that has left the library since', () => {
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+      server.details = [];
+      open(mode, without(53));
+      expect(view()).toEqual([3, title(54)]);
+      expect(server.details).toEqual(['/api/movies/tmdb-tv-1054']);
+    });
+
+    it('belongs to this page only', () => {
+      const first = open(mode);
+      click(/^Sorted by rating/);
+      next(2);
+      first.unmount();
+      const second = open(other);
+      expect([page(), rows()[0], openTitle()]).toEqual([1, title(0), title(0)]);
+      filterBy('movies');
+      second.unmount();
+      open(mode);
+      expect([page(), rows()[0], openTitle()]).toEqual([3, title(151), title(199)]);
+    });
+
+    it('takes over the server markup with no mismatch and no other title on the way', () => {
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const tree = <MediaStatusProvider><Dashboard media={library(200)} mode={mode} /></MediaStatusProvider>;
+      seen.panes = [];
+      const container = document.createElement('div');
+      container.innerHTML = renderToString(tree);
+      document.body.appendChild(container);
+      // The server does not know the saved view: it sends no title for the pane.
+      expect(seen.panes).toEqual([]);
+      expect(container.querySelectorAll('li').length).toBe(24);
+
+      render(tree, { container, hydrate: true });
+      expect(view()).toEqual([3, title(53)]);
+      expect(new Set(seen.panes)).toEqual(new Set([title(53)]));
+      expect(errors).not.toHaveBeenCalled();
+    });
   });
 });

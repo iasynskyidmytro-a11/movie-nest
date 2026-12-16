@@ -51,6 +51,29 @@ export function resolvePosition(
 }
 
 /**
+ * The title to open when the open one leaves the library: the next title of
+ * the list as it was (`before`) that is still there (`after`), else the
+ * previous one. A title that was open but not listed has no place of its own:
+ * the one at `row`, where the list stands. Null when nothing is listed.
+ */
+export function neighbourOf(
+  id:     string,
+  before: readonly { id: string }[],
+  after:  readonly { id: string }[],
+  row:    number,
+): string | null {
+  const left = new Set(after.map((item) => item.id));
+  const at   = before.findIndex((item) => item.id === id);
+  if (at !== -1) {
+    const next     = before.slice(at + 1).find((item) => left.has(item.id));
+    const previous = before.slice(0, at).reverse().find((item) => left.has(item.id));
+    const found    = next ?? previous;
+    if (found) return found.id;
+  }
+  return after[Math.max(0, Math.min(row, after.length - 1))]?.id ?? null;
+}
+
+/**
  * The position after turning to `page`: its first row - or the open title,
  * when that page holds it.
  */
