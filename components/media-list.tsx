@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { ChevronLeft, ChevronRight, Check, X, Heart, PackagePlus, ArrowRight, Loader2, Search, Star, ListChecks, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MovieFromSearch } from "@/types/movie";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { rowsThatFit } from "@/lib/list-position";
 import { LIST_PANE, LIST_SEARCH_FIELD, LIST_SEARCH_INPUT, LIST_SEARCH_COUNT, LIST_ICON_BUTTON, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER, LIST_PAGES, LIST_PAGE_INPUT } from "@/lib/list-styles";
 import {
     AlertDialog,
@@ -47,6 +48,38 @@ const ROW_VARIANTS = {
         : { opacity: 0, pointerEvents: "none" as const, transition: { duration: 0 } },
 };
 
+// Rows fade in one after another. The wave takes no longer on a tall screen,
+// where a page has more of them.
+const ROW_DELAY_S = 0.018;
+const ROW_WAVE_S  = 0.43;
+
+// The padding above and below a row in pixels, as in its class `py-[4.5px]`.
+const ROW_PADDING_PX = 4.5;
+
+// How many rows the box of the list has room for; null when it cannot be read
+// (the list is hidden, or empty). Read from the box and the styles, none of
+// which the number of rows changes - so measuring again gives the same answer.
+// A title of two lines makes its page a little higher than the box.
+//
+// The edit mode has a bar above the box and lower rows, which make up for it.
+// Both are left out of account: entering it must not move the rows the user is
+// about to tick.
+function readRowsThatFit(box: HTMLElement, editBar: HTMLElement | null): number | null {
+    const list = box.querySelector('ul');
+    const row  = list?.querySelector('li');
+    if (!list || !row) return null;
+    const height     = parseFloat(getComputedStyle(box).height);
+    const lineHeight = parseFloat(getComputedStyle(row).lineHeight);
+    if (Number.isNaN(height) || Number.isNaN(lineHeight)) return null;
+    const bar       = editBar && getComputedStyle(editBar);
+    const barHeight = bar ? parseFloat(bar.height) + (parseFloat(bar.marginBottom) || 0) : 0;
+    return rowsThatFit(
+        height + barHeight,
+        lineHeight + 2 * ROW_PADDING_PX,
+        parseFloat(getComputedStyle(list).rowGap) || 0,
+    );
+}
+
 // Yield so a pending state change (e.g. the bulk-move "Moving N items…"
 // state) actually PAINTS before heavy synchronous work on the same tick: the
 // browser paints only after the task yields, and two rAFs get past the next
@@ -78,6 +111,10 @@ interface MediaListProps {
     totalPages: number;
     onPageChange: (page: number) => void;
     pageSize: number;
+    // False until the first `onPageSizeChange`: the server cannot measure.
+    isPageSizeMeasured: boolean;
+    // How many rows there is room for: before the first paint, then whenever
+    // it changes.
     onPageSizeChange: (pageSize: number) => void;
     searchTerm: string;
     onSearchChange: (term: string) => void;
@@ -117,6 +154,7 @@ export function MediaList({
                               totalPages,
                               onPageChange,
                               pageSize,
+                              isPageSizeMeasured,
                               onPageSizeChange,
                               searchTerm,
                               onSearchChange,
@@ -136,17 +174,27 @@ export function MediaList({
                           }: MediaListProps) {
     const [isSorting, setIsSorting] = useState(false);
     const [manualPage, setManualPage] = useState("");
-    // Page size follows the viewport height so the list fills the pane on
-    // screens up to 1080px tall (the zoom breakpoint in app/globals.css).
-    // SSR renders 24, the taller-screen value; the client corrects to 19 on
-    // mount when the viewport is short.
-    useEffect(() => {
-        const mq = window.matchMedia('(max-height: 1080px)');
-        const update = () => onPageSizeChange(mq.matches ? 19 : 24);
-        update();
-        mq.addEventListener('change', update);
-        return () => mq.removeEventListener('change', update);
-    }, [onPageSizeChange]);
+
+    const boxRef     = useRef<HTMLDivElement>(null);
+    const editBarRef = useRef<HTMLDivElement>(null);
+    const hasRows    = media.length > 0;
+    const isEditing  = editMode !== null;
+    useLayoutEffect(() => {
+        const box = boxRef.current;
+        if (!box || !hasRows) return;
+        let reported: number | null = null;
+        const measure = () => {
+            const rows = readRowsThatFit(box, editBarRef.current);
+            if (rows === null || rows === reported) return;
+            reported = rows;
+            onPageSizeChange(rows);
+        };
+        measure();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, [hasRows, isEditing, onPageSizeChange]);
 
     // Keyboard focus cursor for edit mode. Distinct from selectedId (right-pane
     // focus) and selectedIds (ticked rows). Set to null outside edit mode.
@@ -167,15 +215,18 @@ export function MediaList({
 
     // Rows glide into place only after a small change on the same page
     // (delete, move, Undo); a sort, a filter, a search or another page
-    // replaces them as before.
+    // replaces them as before. When the window makes room for more or fewer
+    // of them, they are there or gone at once.
     const pageIds = paginatedMedia.map((m) => m.id);
     const pageKey = pageIds.join("|");
-    const [shownPage, setShownPage] = useState({ key: pageKey, ids: pageIds, page, sortAsc, animate: false });
-    if (shownPage.key !== pageKey || shownPage.page !== page || shownPage.sortAsc !== sortAsc) {
-        const animate = shownPage.page === page && shownPage.sortAsc === sortAsc && isSmallChange(shownPage.ids, pageIds);
-        setShownPage({ key: pageKey, ids: pageIds, page, sortAsc, animate });
+    const [shownPage, setShownPage] = useState({ key: pageKey, ids: pageIds, page, sortAsc, pageSize, isPageSizeMeasured, animate: false, isResized: false });
+    if (shownPage.key !== pageKey || shownPage.page !== page || shownPage.sortAsc !== sortAsc || shownPage.pageSize !== pageSize || shownPage.isPageSizeMeasured !== isPageSizeMeasured) {
+        const isResized = shownPage.isPageSizeMeasured && shownPage.pageSize !== pageSize;
+        const animate = !isResized && shownPage.page === page && shownPage.sortAsc === sortAsc && isSmallChange(shownPage.ids, pageIds);
+        setShownPage({ key: pageKey, ids: pageIds, page, sortAsc, pageSize, isPageSizeMeasured, animate, isResized });
     }
     const animateRows = shownPage.animate;
+    const rowDelay = Math.min(ROW_DELAY_S, ROW_WAVE_S / paginatedMedia.length);
 
     // Turning pages leaves the open title open.
     const goToPage = (pageNumber: number) => {
@@ -533,7 +584,7 @@ export function MediaList({
             </div>
 
             {editMode && (
-                <div className="flex items-center gap-2 mb-2 px-1.5 py-1.5 rounded-lg bg-indigo-100/70 dark:bg-zinc-900/60 border border-indigo-200 dark:border-zinc-700/70 text-xs">
+                <div ref={editBarRef} className="flex items-center gap-2 mb-2 px-1.5 py-1.5 rounded-lg bg-indigo-100/70 dark:bg-zinc-900/60 border border-indigo-200 dark:border-zinc-700/70 text-xs">
                     <div className="grid grid-cols-2 gap-2">
                         <button
                             type="button"
@@ -563,7 +614,7 @@ export function MediaList({
                 </div>
             )}
 
-            <div className={`flex-1 overflow-x-hidden scrollbar-gutter-stable ${isSorting ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+            <div ref={boxRef} className={`flex-1 overflow-x-hidden scrollbar-gutter-stable ${isSorting ? 'overflow-hidden' : 'overflow-y-auto'}`}>
                 <MotionConfig reducedMotion="user">
                 <ul className={`relative flex flex-col gap-1 ${editMode ? 'py-0.5 px-0.5' : ''}`}>
                     <AnimatePresence mode="popLayout" custom={animateRows}>
@@ -581,14 +632,14 @@ export function MediaList({
                                     custom={animateRows}
                                     variants={ROW_VARIANTS}
                                     exit="exit"
-                                    initial={{ opacity: 0, x: -20 }}
+                                    initial={shownPage.isResized ? false : { opacity: 0, x: -20 }}
                                     // `inherit`, not `auto`: a row at rest must still be
                                     // blocked by an open Select, menu or dialog.
                                     animate={{ opacity: 1, x: 0, pointerEvents: "inherit" }}
                                     whileHover={{ scale: 1.01 }}
                                     transition={{
                                         duration: 0.3,
-                                        delay: index * 0.018,
+                                        delay: index * rowDelay,
                                         ease: "easeOut",
                                         layout: { duration: animateRows ? 0.25 : 0, ease: "easeOut" },
                                     }}

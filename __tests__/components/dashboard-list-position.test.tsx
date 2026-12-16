@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Children, useEffect, type ReactElement, type ReactNode } from 'react';
+import { Children, StrictMode, useEffect, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 
 // The list of /nest and /wishlist: which page it shows and which title is open
@@ -135,12 +135,27 @@ const deepDive = (rank: number, status: { inNest: boolean; inWishlist: boolean }
   act(() => statuses.store!.setStatus({ tmdbId: 1000 + rank, mediaType: rank % 5 === 4 ? 'tv' : 'movie', status }));
 const GONE = { inNest: false, inWishlist: false };
 
-// The window height, as the list asks for it: up to 1080px it shows 19 rows.
-const screenHeight = {
-  low: false,
-  listeners: new Set<() => void>(),
-  setLow(low: boolean) { this.low = low; act(() => this.listeners.forEach((l) => l())); },
+// The room the list has, as a browser would report it: jsdom lays nothing out.
+// A row is 33px and the gap 4, as in the app; the bar of the edit mode takes
+// 70px of the box.
+const EDIT_BAR = { height: '62px', marginBottom: '8px' };
+const room = {
+  height: 0,
+  observers: new Set<{ box: Element | null; measure: () => void }>(),
+  ofBox: () => [...room.observers].filter(({ box }) => box?.matches('.scrollbar-gutter-stable')),
+  report: () => act(() => room.ofBox().forEach(({ measure }) => measure())),
+  set(height: number) { room.height = height; room.report(); },
+  setRows: (rows: number) => room.set(rows * 33 + (rows - 1) * 4),
 };
+function stylesOf(element: Element): Record<string, string> {
+  if (element.tagName === 'LI') return { lineHeight: '24px' };
+  if (element.tagName === 'UL') return { rowGap: '4px' };
+  if (element.matches('.mb-2') && element.textContent?.includes('Select all')) return EDIT_BAR;
+  if (element.matches('.scrollbar-gutter-stable')) {
+    return { height: `${Math.max(0, room.height - (screen.queryByText('Select all') ? 70 : 0))}px` };
+  }
+  return {};
+}
 
 function open(mode: 'nest' | 'wishlist', media = library(200)) {
   const view = render(<MediaStatusProvider><StoreForTests /><Dashboard media={media} mode={mode} /></MediaStatusProvider>);
@@ -179,13 +194,28 @@ beforeEach(() => {
   seen.toasts = [];
   seen.panes = [];
   Object.assign(server, { details: [], writes: [], body: null, fails: false, holds: false, held: [] });
-  screenHeight.low = false;
-  screenHeight.listeners.clear();
-  vi.stubGlobal('matchMedia', () => ({
-    get matches() { return screenHeight.low; },
-    addEventListener:    (_: string, l: () => void) => screenHeight.listeners.add(l),
-    removeEventListener: (_: string, l: () => void) => screenHeight.listeners.delete(l),
-  }));
+  room.observers.clear();
+  room.height = 24 * 33 + 23 * 4;
+  vi.stubGlobal('ResizeObserver', class {
+    own: { box: Element | null; measure: () => void };
+    constructor(callback: (entries: [], observer: unknown) => void) {
+      this.own = { box: null, measure: () => callback([], this) };
+    }
+    observe(box: Element) { this.own.box = box; room.observers.add(this.own); }
+    unobserve() { room.observers.delete(this.own); }
+    disconnect() { room.observers.delete(this.own); }
+  });
+  const realStyle = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const own = stylesOf(element);
+    return new Proxy(realStyle(element, pseudo), {
+      get(style, key) {
+        if (key in own) return own[key as string];
+        const value = Reflect.get(style, key, style);
+        return typeof value === 'function' ? value.bind(style) : value;
+      },
+    });
+  });
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (!init?.method) {
@@ -338,9 +368,9 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     open(mode);
     next(8);
     clickRow(195);
-    screenHeight.setLow(true);
+    room.setRows(19);
     expect([page(), rows().includes(title(195)), openTitle()]).toEqual([11, true, title(195)]);
-    screenHeight.setLow(false);
+    room.setRows(24);
     expect([page(), rows().length, openTitle()]).toEqual([9, 8, title(195)]);
   });
 
@@ -1116,5 +1146,206 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(new Set(seen.panes)).toEqual(new Set([title(53)]));
       expect(errors).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe.each(['nest', 'wishlist'] as const)('the number of rows on /%s', (mode) => {
+  const view     = () => [page(), openTitle()];
+  const pages    = () => Number(screen.getByText(/^\/ \d+$/).textContent!.slice(2));
+  const selected = () => screen.getByText('Selected:', { exact: false }).textContent;
+
+  it('is as many as there is room for, with no upper limit and never less than one', () => {
+    open(mode);
+    for (const [count, of] of [[33, 7], [45, 5], [11, 19], [150, 2], [1, 200]]) {
+      room.setRows(count);
+      expect([rows().length, pages()]).toEqual([count, of]);
+    }
+    room.set(10);
+    expect(rows().length).toBe(1);
+    room.set(0);
+    expect(rows().length).toBe(1);
+  });
+
+  it('is right from the first render the user can see', () => {
+    room.setRows(33);
+    open(mode);
+    expect(rows().length).toBe(33);
+    room.setRows(40);
+    expect(rows().length).toBe(40);
+  });
+
+  it('follows the open title, and returns to the page when the height does', () => {
+    open(mode);
+    next(4);
+    clickRow(118);
+    const before = rows();
+    const shown = [33, 19, 25, 11, 24].map((count) => {
+      room.setRows(count);
+      expect(rows()).toContain(title(118));
+      return page();
+    });
+    expect(shown).toEqual([4, 7, 5, 11, 5]);
+    expect([rows(), openTitle()]).toEqual([before, title(118)]);
+  });
+
+  it('keeps the first row of a page turned to by hand in sight, and returns to it', () => {
+    open(mode);
+    clickRow(3);
+    next(4);
+    const before = rows();
+    for (const count of [33, 19, 7, 60]) {
+      room.setRows(count);
+      expect(rows()).toContain(title(96));
+      expect(openTitle()).toBe(title(3));
+    }
+    room.setRows(24);
+    expect(rows()).toEqual(before);
+    room.setRows(33);
+    next(1);
+    expect(rows()[0]).toBe(title(99));
+    room.setRows(24);
+    expect(rows()).toContain(title(99));
+  });
+
+  it('never shows a page past the end or an empty one on the way', () => {
+    open(mode);
+    next(8);
+    seen.rows = [];
+    for (const count of [45, 10, 70, 200, 24]) {
+      room.setRows(count);
+      expect(page()).toBeLessThanOrEqual(pages());
+    }
+    expect(seen.rows.every((shown) => shown.length > 0)).toBe(true);
+  });
+
+  it('changes nothing else: the filter, the search, the order, the open title', () => {
+    open(mode);
+    filterBy('movies');
+    click(/^Sorted by rating/);
+    search('Title 1');
+    clickRow(193);
+    server.details = [];
+    const first = rows()[0];
+    room.setRows(40);
+    room.setRows(12);
+    room.setRows(24);
+    expect([rows()[0], openTitle()]).toEqual([first, title(193)]);
+    expect((screen.getByLabelText('Search titles') as HTMLInputElement).value).toBe('Title 1');
+    expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('movies');
+    expect(server.details).toEqual([]);
+  });
+
+  it('opens nothing when nothing was open', () => {
+    open(mode);
+    filterBy('movies');
+    next(3);
+    room.setRows(40);
+    room.setRows(9);
+    expect(openTitle()).toBe('');
+  });
+
+  it('lets new rows be there at once, while another page still fades in', () => {
+    const initial = () => seen.rowProps!.initial;
+    open(mode);
+    expect(initial()).toEqual({ opacity: 0, x: -20 });
+    room.setRows(30);
+    expect(initial()).toBe(false);
+    room.setRows(28);
+    expect(initial()).toBe(false);
+    next(1);
+    expect(initial()).toEqual({ opacity: 0, x: -20 });
+  });
+
+  it('takes a change of one row for a change of height, not for a deleted title', () => {
+    const animated = () => seen.rowProps!.custom;
+    open(mode);
+    room.setRows(25);
+    expect(animated()).toBe(false);
+    clickRow(5);
+    click('Delete');
+    expect(animated()).toBe(true);
+    room.setRows(24);
+    expect(animated()).toBe(false);
+  });
+
+  it('does not render again while the number stays the same', () => {
+    open(mode);
+    room.setRows(30);
+    const count = seen.rows.length;
+    room.set(room.height + 20);
+    room.report();
+    room.report();
+    expect([rows().length, seen.rows.length]).toEqual([30, count]);
+  });
+
+  it('is measured again for rows that come to an empty library or an empty search', () => {
+    const { give } = open(mode, []);
+    room.setRows(31);
+    give(library(200));
+    expect([rows().length, openTitle()]).toEqual([31, title(0)]);
+    search('no such title');
+    expect(room.ofBox().length).toBe(0);
+    room.setRows(17);
+    search('');
+    expect(rows().length).toBe(17);
+    room.setRows(18);
+    expect(rows().length).toBe(18);
+  });
+
+  it('stays in the edit mode, follows the window there, and the ticks stay', () => {
+    open(mode);
+    next(2);
+    const before = rows();
+    click('Move multiple');
+    expect(rows()).toEqual(before);
+    clickRow(50);
+    clickRow(60);
+    room.setRows(33);
+    expect([rows().length, selected()]).toEqual([33, 'Selected: 2 / 200']);
+    room.setRows(10);
+    expect([rows().length, selected()]).toEqual([10, 'Selected: 2 / 200']);
+    room.setRows(24);
+    expect([rows(), selected()]).toEqual([before, 'Selected: 2 / 200']);
+    click('Cancel');
+    expect(rows()).toEqual(before);
+  });
+
+  it('shows the open title again at the next visit in a window of another height', () => {
+    room.setRows(33);
+    const first = open(mode);
+    next(3);
+    clickRow(118);
+    first.unmount();
+    room.setRows(14);
+    open(mode);
+    expect(view()).toEqual([9, title(118)]);
+    expect(rows()).toContain(title(118));
+  });
+
+  it('leaves no observer behind, also in StrictMode', () => {
+    const { unmount } = render(
+      <StrictMode><MediaStatusProvider><Dashboard media={library(200)} mode={mode} /></MediaStatusProvider></StrictMode>,
+    );
+    expect(room.ofBox().length).toBe(1);
+    room.setRows(29);
+    expect(rows().length).toBe(29);
+    click('Edit Watchlist');
+    expect(room.ofBox().length).toBe(1);
+    unmount();
+    expect(room.ofBox().length).toBe(0);
+  });
+
+  it('takes over the server markup with no mismatch, whatever the height', () => {
+    room.setRows(37);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tree = <MediaStatusProvider><Dashboard media={library(200)} mode={mode} /></MediaStatusProvider>;
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(tree);
+    document.body.appendChild(container);
+    expect(container.querySelectorAll('li').length).toBe(24);
+    render(tree, { container, hydrate: true });
+    expect([rows().length, ...view()]).toEqual([37, 1, title(0)]);
+    expect(server.details.length).toBe(1);
+    expect(errors).not.toHaveBeenCalled();
   });
 });

@@ -327,7 +327,10 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // Where the list stands. The page follows from it at render (see
     // `resolvePosition` below) and is stored nowhere.
     const [position, setPosition] = useState<ListPosition>(LIST_START);
-    const [pageSize, setPageSize] = useState(24);
+    // As many rows as MediaList has room for. Null until it has measured that,
+    // before the first paint; the server renders 24, which nobody sees.
+    const [measuredPageSize, setMeasuredPageSize] = useState<number | null>(null);
+    const pageSize = measuredPageSize ?? 24;
     // False until the saved view is restored (see STORAGE_KEY below).
     const [hasHydrated, setHasHydrated] = useState(false);
     // For a library without titles - before the first ones come, and again
@@ -1336,7 +1339,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
                         totalPages={totalPages}
                         onPageChange={turnPage}
                         pageSize={pageSize}
-                        onPageSizeChange={setPageSize}
+                        isPageSizeMeasured={measuredPageSize !== null}
+                        onPageSizeChange={setMeasuredPageSize}
                         searchTerm={searchTerm}
                         onSearchChange={handleSearchChange}
                         sortAsc={sortAsc}

@@ -5,6 +5,7 @@ import {
   orderByRating,
   positionOnPage,
   resolvePosition,
+  rowsThatFit,
 } from '@/lib/list-position';
 
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}` }));
@@ -64,6 +65,30 @@ describe('resolvePosition', () => {
 
   it('starts at the first row', () => {
     expect(resolvePosition(list(200), LIST_START, 24).page).toBe(1);
+  });
+});
+
+describe('rowsThatFit', () => {
+  it('counts whole rows, with a gap between them but not after the last', () => {
+    // 24 rows of 33 and 23 gaps of 4.
+    expect(rowsThatFit(884, 33, 4)).toBe(24);
+    expect(rowsThatFit(883, 33, 4)).toBe(23);
+    expect(rowsThatFit(920, 33, 4)).toBe(24);
+    expect(rowsThatFit(921, 33, 4)).toBe(25);
+  });
+
+  it('is not put off by the rounding of layout', () => {
+    expect(rowsThatFit(883.953, 33, 4)).toBe(24);
+    expect(rowsThatFit(21 * 36 + 20 * 4.5 - 0.02, 36, 4.5)).toBe(21);
+  });
+
+  it('is at least one, however low the window', () => {
+    expect(rowsThatFit(20, 33, 4)).toBe(1);
+    expect(rowsThatFit(0, 33, 4)).toBe(1);
+  });
+
+  it('has no upper limit', () => {
+    expect(rowsThatFit(7400, 33, 4)).toBe(200);
   });
 });
 

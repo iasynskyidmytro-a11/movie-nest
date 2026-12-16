@@ -16,6 +16,14 @@ export interface ListPosition {
 
 export const LIST_START: ListPosition = { index: 0, id: null };
 
+/**
+ * How many rows of one line fit into `height`, all in the same pixels; at
+ * least one. The tenth of a pixel is for the rounding of layout.
+ */
+export function rowsThatFit(height: number, rowHeight: number, gap: number): number {
+  return Math.max(1, Math.floor((height + gap + 0.1) / (rowHeight + gap)));
+}
+
 /** The order of the list: by rating. Equal ratings keep the order given. */
 export function orderByRating<T extends { imdbRating?: string | null }>(
   items:     readonly T[],
