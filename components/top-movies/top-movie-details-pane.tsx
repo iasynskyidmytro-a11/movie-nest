@@ -9,7 +9,6 @@ import { useLibraryAddActions } from '@/lib/use-library-add-actions';
 import type { TLibraryStatus } from '@/types/library-status';
 import type { MovieFromSearch } from '@/types/movie';
 import type { TopMovieItem } from './top-movie-card';
-import { TOP_PANE_HEIGHT } from './top-movies-list';
 
 // ─── Top 100 details pane ────────────────────────────────────────────────────
 // The /nest MediaDetails pane for the title open in the Top 100 list, limited
@@ -94,7 +93,6 @@ export function TopMovieDetailsPane({ item }: { item: TopMovieItem }) {
       item={shown}
       showActions={false}
       canChangeArt={false}
-      paneHeight={TOP_PANE_HEIGHT}
       previewActions={{
         isInNest:        status.inNest,
         isInWishlist:    status.inWishlist,

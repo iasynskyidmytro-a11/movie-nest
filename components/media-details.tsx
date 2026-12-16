@@ -161,9 +161,6 @@ interface MediaDetailsProps {
   // background frame or a poster - for panes that show catalog data rather
   // than the user's own row (the /top-movies Top 100). Defaults to true.
   canChangeArt?: boolean;
-  // Height of the page pane (not `compact`): the /nest and /wishlist one by
-  // default; the /top-movies Top 100 passes a shorter one for its taller bar.
-  paneHeight?: string;
 }
 
 export function MediaDetails({
@@ -178,7 +175,6 @@ export function MediaDetails({
   editMode = false,
   previewActions,
   canChangeArt = true,
-  paneHeight = 'h-[calc(100vh-14rem)]',
 }: MediaDetailsProps) {
   const router = useRouter();
   const [isInWatchlist, setIsInWatchlist] = useState<boolean>(false);
@@ -420,7 +416,7 @@ export function MediaDetails({
         <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="flex items-center justify-center h-[calc(100vh-14rem)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-8 rounded-2xl border border-gray-200 dark:border-zinc-800/50"
+            className="flex items-center justify-center h-[var(--pane-h)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-8 rounded-2xl border border-gray-200 dark:border-zinc-800/50"
         >
           {isLibraryEmpty ? (
             <EmptyLibraryState mode={mode} />
@@ -676,7 +672,7 @@ export function MediaDetails({
           className={
             compact
               ? 'pt-[22px] px-[18px] pb-[18px]'
-              : `scrollbar-gutter-stable ${paneHeight} ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
+              : `scrollbar-gutter-stable h-[var(--pane-h)] ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
           }
           // While the details are hidden the frame shows bare: the inline
           // background-image wins over the backdrop classes' scrims. The cast:

@@ -42,7 +42,7 @@ export default function FranchisesLoading() {
           </div>
 
           {/* Details pane, empty until a franchise is picked */}
-          <div className="flex items-center justify-center h-[calc(100vh-14rem)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-5 rounded-2xl border border-gray-200 dark:border-zinc-800/50">
+          <div className="flex items-center justify-center h-[var(--pane-h)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-5 rounded-2xl border border-gray-200 dark:border-zinc-800/50">
             <div className={`h-4 w-52 rounded ${BLOCK}`} />
           </div>
         </div>

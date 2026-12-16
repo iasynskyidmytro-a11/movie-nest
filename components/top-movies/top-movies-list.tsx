@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { Star } from 'lucide-react';
-import { LIST_PANE_FRAME, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER } from '@/lib/list-styles';
+import { LIST_PANE, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER } from '@/lib/list-styles';
 import { IN_NEST_TINT_STRONG, IN_WISHLIST_TINT_STRONG } from '@/lib/library-tint';
 import { formatRevenueBillions } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
@@ -15,15 +15,15 @@ import type { SortKey, TopMovieItem } from './top-movie-card';
 // ArrowUp / ArrowDown move through the list. Each row binds to the
 // MediaStatusStore, so an add in the pane repaints just that row.
 
-// Height of both Top 100 panes (this list and TopMovieDetailsPane). /nest's
+// Height of both Top 100 panes (this list and TopMovieDetailsPane): the value
+// of `--pane-h` (app/globals.css), set on the element around them. /nest's
 // panes are 100vh - 14rem under a 4rem filter bar; here the bar and page
 // padding take 6.5rem + 2px (2rem padding, a 2.5rem + 2px toggle row, a 1rem
 // gap, 1rem bottom padding), and on screens up to 1080px tall 4.75rem + 2px
-// (0.75rem, the row, 0.5rem, 1rem). Those screens zoom the body to 0.75
-// (app/globals.css), so 100vh is divided by 0.75 there, as globals.css does
-// for /nest's `h-[calc(100vh-14rem)]`.
+// (0.75rem, the row, 0.5rem, 1rem). Those screens zoom the body to 0.75, so
+// 100vh is divided by 0.75 there, as globals.css does.
 export const TOP_PANE_HEIGHT =
-  'h-[calc(100vh-16.5rem-2px)] [@media(max-height:1080px)]:h-[calc(100vh/0.75-14.75rem-2px)]';
+  '[--pane-h:calc(100vh_-_16.5rem_-_2px)] [@media(max-height:1080px)]:[--pane-h:calc(100vh_/_0.75_-_14.75rem_-_2px)]';
 
 export function topItemKey(item: Pick<TopMovieItem, 'mediaType' | 'tmdbId'>): string {
   return `${item.mediaType}:${item.tmdbId}`;
@@ -58,7 +58,7 @@ export function TopMoviesList({ items, sort, selectedKey, onSelect }: TopMoviesL
   }, [items, selectedKey, onSelect]);
 
   return (
-    <div className={`${LIST_PANE_FRAME} ${TOP_PANE_HEIGHT}`}>
+    <div className={LIST_PANE}>
       <div className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable">
         <ol className="space-y-1">
           {items.map((item, index) => {

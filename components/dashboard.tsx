@@ -1354,7 +1354,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     {hasHydrated && !isOpenTitleAwaited ? (
                         <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={handleDelete} onUpdate={handleUpdate} onMove={handleMove} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
-                        <div className="h-[calc(100vh-14rem)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
+                        <div className="h-[var(--pane-h)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
                     )}
                 </div>
             </div>

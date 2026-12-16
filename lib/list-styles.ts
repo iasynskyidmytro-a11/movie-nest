@@ -6,12 +6,10 @@
 // Tailwind scans lib/ (tailwind.config.ts, `content`), so these raw class
 // strings produce CSS like classes written in a component.
 
-// The pane without its height (LIST_PANE_FRAME), for a page that sizes it
-// to its own header - the /top-movies Top 100 - and with the height of the
-// /nest, /wishlist and /franchises pages (LIST_PANE).
-export const LIST_PANE_FRAME =
-  'flex flex-col bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
-export const LIST_PANE = `${LIST_PANE_FRAME} h-[calc(100vh-14rem)]`;
+// The pane. Its height is `--pane-h` (app/globals.css), which the /top-movies
+// Top 100 sets for its own header.
+export const LIST_PANE =
+  'flex flex-col h-[var(--pane-h)] bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 
 // The search field: a frame holding the icon, the input, the count and the
 // clear button.

@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The height of the panes of /nest, /wishlist and /franchises: the window less
+   the header, the filter bar, the footer and the gaps. The one place it is
+   worked out: the list, the details, their loading states and the width of
+   the poster (lib/details-poster.ts) read it as `var(--pane-h)`. A page with
+   another bar above its panes sets its own value on an element around them
+   (TOP_PANE_HEIGHT in components/top-movies/top-movies-list.tsx). */
+:root { --pane-h: calc(100vh - 14rem); }
+
 /* Global 25% scale-down for viewports ≤1080 tall (FullHD + 2560x1080
  * ultrawide). 2K (≥1440 tall) and 4K (≥2160 tall) unchanged. */
 @media (max-height: 1080px) {
@@ -69,16 +77,12 @@
     width:     200px !important;
     max-width: 200px !important;
   }
-  /* /nest + /wishlist Dashboard panes use `h-[calc(100vh-14rem)]` —
-     same vh-inside-zoom issue: 100vh resolves against actual viewport
-     (1080px) and renders at 75% post-zoom, leaving the AppShell cinema
-     background visible between panes and Footer. Compensate only the
-     `100vh` portion; the `14rem` subtract scales naturally with zoom.
-     Targets MediaList, MediaDetails, DashboardSkeleton only (these are
-     the only consumers of this exact arbitrary class). */
-  .h-\[calc\(100vh-14rem\)\] {
-    height: calc(100vh / 0.75 - 14rem) !important;
-  }
+  /* The panes (`--pane-h` above): same vh-inside-zoom issue. 100vh resolves
+     against actual viewport (1080px) and renders at 75% post-zoom, leaving
+     the AppShell cinema background visible between panes and Footer.
+     Compensate only the `100vh` portion; the `14rem` subtract scales
+     naturally with zoom. */
+  :root { --pane-h: calc(100vh / 0.75 - 14rem); }
 }
 
 :root {

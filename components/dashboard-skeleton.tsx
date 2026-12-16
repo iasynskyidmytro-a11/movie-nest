@@ -109,7 +109,7 @@ export function DashboardSkeleton() {
             title and tagline; the facts line and the chips open the left
             column), three cards, and the poster column with its buttons in
             one row */}
-        <div className="h-[calc(100vh-14rem)] overflow-hidden bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
+        <div className="h-[var(--pane-h)] overflow-hidden bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
           <div className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
             <HeroSkeleton />
           </div>
