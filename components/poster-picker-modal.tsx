@@ -177,7 +177,7 @@ export function PosterPickerModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] max-w-[1200px] [@media(max-height:1080px)]:max-w-[1230px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col">
+      <DialogContent className="w-[95vw] max-w-[1200px] [@media(max-height:1080px)]:max-w-[1230px] [@media(min-width:1780px)_and_(min-height:1530px)]:max-w-[1320px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] [@media(min-width:1780px)_and_(min-height:1530px)]:h-[74.2vh] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col">
         <div className="px-6 pt-6 pb-4 border-b border-gray-200 dark:border-zinc-800">
           <DialogTitle className="text-xl font-bold text-gray-900 dark:text-zinc-100">
             Choose a poster

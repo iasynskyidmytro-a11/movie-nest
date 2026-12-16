@@ -282,7 +282,7 @@ export function DeepDiveModal() {
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="w-[95vw] max-w-[1400px] [@media(max-height:1080px)]:max-w-[1430px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col"
+        className="w-[95vw] max-w-[1400px] [@media(max-height:1080px)]:max-w-[1430px] [@media(min-width:1780px)_and_(min-height:1530px)]:max-w-[1540px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] [@media(min-width:1780px)_and_(min-height:1530px)]:h-[74.2vh] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col"
         closeClassName="[@media(max-height:1080px)]:!right-7"
       >
         <div className="relative flex items-center px-6 py-3 border-b border-gray-200 dark:border-zinc-800 min-h-[52px]">

@@ -49,7 +49,7 @@ export function BulkImportDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl [@media(max-height:1080px)]:max-w-[1054px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col">
+      <DialogContent className="max-w-5xl [@media(max-height:1080px)]:max-w-[1054px] [@media(min-width:1780px)_and_(min-height:1530px)]:max-w-[1126px] h-[85vh] [@media(max-height:1080px)]:h-[calc(85vh+280px)] [@media(min-width:1780px)_and_(min-height:1530px)]:h-[74.2vh] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col">
         <DialogHeader className="shrink-0 px-6 pt-6 pb-3 border-b border-gray-200 dark:border-zinc-800">
           <DialogTitle className="flex items-center gap-2 text-indigo-700 dark:text-amber-400">
             <FolderUp className="w-5 h-5" />
