@@ -36,8 +36,8 @@ function isSmallChange(prev: string[], next: string[]): boolean {
 // animated, goes at once otherwise.
 //
 // Every value set here needs its way back in the row's `animate`. A row can
-// return before its exit has finished (a filter change renders the new list
-// on the old page first), and it is then the same element. For a value that
+// return before its exit has finished (a filter set and taken back at once),
+// and it is then the same element. For a value that
 // `animate` does not name, framer-motion restores what it once read from the
 // computed style - and that is `pointer-events: none` while a Radix Select
 // or menu is closing, because it keeps that on `body`. The row then stayed
@@ -122,8 +122,8 @@ interface MediaListProps {
     onSortChange: (asc: boolean) => void;
     // Multi-select edit mode. While non-null, a row click toggles the row in
     // `selectedIds` instead of changing `selectedId`, and a mark replaces the
-    // rating. Arrow-key selection and the selectedId→page sync are skipped, so
-    // the right pane stays frozen on the pre-edit selection.
+    // rating. The arrow keys move a cursor over the rows instead of opening
+    // titles.
     //   'watchlist': ticks are Watchlist membership ("In Watchlist: X / Y")
     //   'move':      ticks are the titles to move ("Selected: X / Y")
     editMode: 'watchlist' | 'move' | null;
@@ -270,6 +270,9 @@ export function MediaList({
     useEffect(() => {
         if (editMode === null) {
             setKbFocusId(null);
+            // This component stays when the mode ends; the next one must not
+            // find the dialog open.
+            setMoveDialogOpen(false);
             return;
         }
         const initial = selectedId && media.some(m => m.id === selectedId)
@@ -547,12 +550,11 @@ export function MediaList({
                                             // synchronous work, or the spinner
                                             // appears only after the freeze.
                                             await waitForNextPaint();
-                                            const ok = await onBulkMove();
-                                            // On success the parent clears edit
-                                            // mode, unmounting this dialog (a
-                                            // state set here would be a no-op).
-                                            // On failure re-enable for retry.
-                                            if (!ok) setMoving(false);
+                                            // On success the parent ends the edit
+                                            // mode, and the dialog goes with it.
+                                            // On failure it stays for a retry.
+                                            await onBulkMove();
+                                            setMoving(false);
                                         }}
                                         className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 disabled:opacity-60 disabled:cursor-wait"
                                     >

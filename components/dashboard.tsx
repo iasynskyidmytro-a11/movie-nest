@@ -276,6 +276,10 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const payload = (await res.json()) as MovieFromSearch;
 
+                // The title is here already: an "Undo" on this page has put
+                // its row back, with the user's own marks.
+                if (localMediaRef.current.some((m) => m.id === libraryId)) return;
+
                 // Race re-check: discard the hydration if the latest status
                 // no longer belongs to this mode (moved again mid-fetch).
                 const latest = latestStatusRef.current.get(libraryId);
@@ -339,6 +343,12 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // Null while there are titles. Having none is not the same as having
     // closed one.
     const awaitingTitlesRef = useRef<'first' | 'saved' | null>('first');
+    const isOpenTitleHere = selectedId !== null && localMedia.some(m => m.id === selectedId);
+    // The first copy of the page can be an old one (browser Back), without a
+    // title added since. Whether a saved title missing from it has left the
+    // library is for the refresh asked for on mount to say.
+    const [firstCopy] = useState(media);
+    const isOpenTitleAwaited = selectedId !== null && !isOpenTitleHere && localMedia.length > 0 && localMedia === firstCopy;
 
     // The view as it is now, and the user's steps on it, counted - see
     // `beginOperation`.
@@ -367,7 +377,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
     function startOver(opened: string | null) {
         userStepsRef.current.selection++;
         userStepsRef.current.position++;
-        if (awaitingTitlesRef.current !== null) awaitingTitlesRef.current = 'first';
+        awaitingTitlesRef.current = isLibraryEmpty ? 'first' : null;
         setSelectedId(opened);
         setPosition({ index: 0, id: opened });
     }
@@ -422,9 +432,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // Nothing is asked for before the saved view is restored, nor for a title
     // that has just left the library (its neighbour opens next).
     useEffect(() => {
-        if (!hasHydrated || selectedId === null) return;
+        if (!hasHydrated || selectedId === null || !isOpenTitleHere) return;
         if (detailsCache.has(selectedId)) return;
-        if (!localMediaRef.current.some(m => m.id === selectedId)) return;
         let cancelled = false;
         (async () => {
             try {
@@ -446,7 +455,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             }
         })();
         return () => { cancelled = true; };
-    }, [hasHydrated, selectedId, detailsCache]);
+    }, [hasHydrated, selectedId, isOpenTitleHere, detailsCache]);
 
     function handleUpdate(id: string, changes: Partial<MovieFromSearch>) {
         setLocalMedia(prev => prev.map(m => m.id === id ? { ...m, ...changes } : m));
@@ -720,6 +729,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
             router.refresh();
         } catch {
             setLocalMedia(prev => {
+                // A refresh that came first may have brought it back.
+                if (prev.some(m => m.id === id)) return prev;
                 const idx = localMedia.findIndex(m => m.id === id);
                 const next = [...prev];
                 next.splice(idx, 0, removed);
@@ -847,8 +858,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
     }
 
     // Multi-select edit mode. Both flavours share the UI (checkboxes in
-    // MediaList, frozen right pane, Esc handler, ArrowKeys / auto-reselect
-    // guards) but differ in tick semantics:
+    // MediaList, frozen right pane, Esc handler, ArrowKeys) but differ in
+    // tick semantics:
     //   'watchlist': draft Watchlist membership, seeded from inWatchList on
     //                enter; Save applies the diff atomically.
     //   'move':      "include in move", seeded empty; Apply moves the ticked
@@ -938,7 +949,9 @@ export function Dashboard({ media, mode }: DashboardProps) {
     useEffect(() => {
         if (editMode === null) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
+            // A dialog takes Esc for itself - also to refuse it while a move
+            // is on its way.
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
             setEditMode(null);
         };
@@ -1154,6 +1167,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
             if (selectedId !== null) replaceOpen(selectedId, null);
             return;
         }
+        if (isOpenTitleAwaited) return;
         if (awaitingTitlesRef.current !== null) {
             const opensFirst = awaitingTitlesRef.current === 'first' && selectedId === null;
             awaitingTitlesRef.current = null;
@@ -1165,9 +1179,9 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 return;
             }
         }
-        if (selectedId === null || localMedia.some(m => m.id === selectedId)) return;
+        if (selectedId === null || isOpenTitleHere) return;
         replaceOpen(selectedId, neighbourOf(selectedId, before, listedMedia, listIndex));
-    }, [hasHydrated, isLibraryEmpty, selectedId, localMedia, listedMedia, listIndex, searchTerm, replaceOpen]);
+    }, [hasHydrated, isLibraryEmpty, selectedId, isOpenTitleHere, isOpenTitleAwaited, localMedia, listedMedia, listIndex, searchTerm, replaceOpen]);
 
     useEffect(() => {
         if (!hasHydrated) return;
@@ -1359,7 +1373,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     />
                 </div>
                 <div>
-                    {hasHydrated ? (
+                    {hasHydrated && !isOpenTitleAwaited ? (
                         <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={handleDelete} onUpdate={handleUpdate} onMove={handleMove} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
                         <div className="h-[calc(100vh-14rem)] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />

@@ -114,6 +114,8 @@ const server = {
   writes:  [] as string[],
   // The details it has; none - 404.
   body:    null as null | object,
+  // What it knows of a title by its TMDb id, for one added in a DeepDive window.
+  media:   null as null | object,
   fails:   false,
   holds:   false,
   held:    [] as (() => void)[],
@@ -193,7 +195,7 @@ beforeEach(() => {
   seen.undo = null;
   seen.toasts = [];
   seen.panes = [];
-  Object.assign(server, { details: [], writes: [], body: null, fails: false, holds: false, held: [] });
+  Object.assign(server, { details: [], writes: [], body: null, media: null, fails: false, holds: false, held: [] });
   room.observers.clear();
   room.height = 24 * 33 + 23 * 4;
   vi.stubGlobal('ResizeObserver', class {
@@ -218,6 +220,9 @@ beforeEach(() => {
   });
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (!init?.method && url.startsWith('/api/media/')) {
+      return new Response(JSON.stringify(server.media), { status: server.media ? 200 : 404 });
+    }
     if (!init?.method) {
       server.details.push(url);
       const body = server.body;
@@ -775,6 +780,52 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
 
   });
 
+  it('lets one bulk move follow another', async () => {
+    open(mode);
+    await bulkMove(1, 2);
+    click('Move multiple');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    click('Cancel');
+    await bulkMove(3, 4);
+    expect(rows().slice(0, 3)).toEqual([title(0), title(5), title(6)]);
+  });
+
+  it('lets Esc close the dialog and keep the ticks, and nothing at all while the move is on its way', async () => {
+    server.fails = true;
+    server.holds = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const escape = () => fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    open(mode);
+    click('Move multiple');
+    clickRow(1);
+    clickRow(2);
+    click(/^Move 2 to/);
+    escape();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    click(/^Move 2 to/);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(server.held.length).toBe(1));
+    escape();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    await server.answer();
+    escape();
+    expect(screen.getByRole('button', { name: /^Move 2 to/ })).toBeTruthy();
+    press('Escape');
+    expect(screen.getByRole('button', { name: 'Move multiple' })).toBeTruthy();
+  });
+
+  it('keeps its own Watchlist mark after an Undo, though its details had not come yet', async () => {
+    open(mode);
+    clickRow(8); // not in the Watchlist
+    expect(screen.getByTestId('mark').textContent).toBe('false');
+    server.media = { ...library(200).find((m) => m.title === title(8))!, inWatchList: true };
+    click('Move');
+    await act(async () => { seen.undo!(); });
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(openTitle()).toBe(title(8));
+    expect(screen.getByTestId('mark').textContent).toBe('false');
+  });
+
   it('stays as it is when other titles come and go', async () => {
     const { give } = open(mode);
     next(2);
@@ -870,6 +921,17 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
       expect(view()).toEqual([3, title(53)]);
       expect(rows()).toContain(title(53));
+    });
+
+    it.each(['Delete', 'Move'])('%s: the title is listed once, also when a refresh has brought it back first', async (button) => {
+      const { give } = open(mode);
+      clickRow(5);
+      click(button);
+      // Asked for before the server had decided: the title is still in it.
+      give([...library(200)]);
+      await server.answer();
+      expect(rows().filter((row) => row === title(5))).toEqual([title(5)]);
+      expect(view()).toEqual([1, title(5)]);
     });
 
     it.each(['one', 'several'])('puts %s of equal rating back to the same rows', async (count) => {
@@ -1026,9 +1088,40 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       const { give } = open(mode, []);
       expect(openTitle()).toBe('');
       expect(saved()).toEqual(before);
+      server.details = [];
       give(library(200));
       expect(view()).toEqual([3, title(53)]);
       expect(saved()).toEqual(before);
+      expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
+    });
+
+    it('is told from a library that has titles, but not yet the open one', () => {
+      // Added in a DeepDive window: the copy of the page a browser Back shows
+      // first does not have it.
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+      server.details = [];
+      const { give } = open(mode, without(53));
+      give(library(200));
+      expect(view()).toEqual([3, title(53)]);
+      expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
+    });
+
+    it.each([
+      ['a filter', () => filterBy('movies'), [1, '']],
+      ['another title', () => clickRow(50), [3, title(50)]],
+    ])('follows %s the user chooses before the next copy comes', (_, step, left) => {
+      const first = open(mode);
+      next(2);
+      clickRow(53);
+      first.unmount();
+      const { give } = open(mode, without(53));
+      step();
+      expect(view()).toEqual(left);
+      give(library(200));
+      expect(view()).toEqual(left);
     });
 
     it('is told from a filter with no results, which stays with nothing open', () => {
@@ -1107,7 +1200,10 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       clickRow(53);
       first.unmount();
       server.details = [];
-      open(mode, without(53));
+      const { give } = open(mode, without(53));
+      // The first copy of the page may be an old one. The next one tells.
+      expect([page(), screen.queryByTestId('open')]).toEqual([3, null]);
+      give(without(53));
       expect(view()).toEqual([3, title(54)]);
       expect(server.details).toEqual(['/api/movies/tmdb-tv-1054']);
     });
