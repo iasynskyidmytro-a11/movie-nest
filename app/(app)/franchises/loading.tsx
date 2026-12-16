@@ -1,5 +1,5 @@
 import { Container } from "@/components/ui/container";
-import { LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
+import { LIST_COLUMNS, LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
 
 // Loading state of /franchises while the page loads the franchises on the
 // server: filter bar, list pane (search, ranking help, rows, pagination) and
@@ -19,7 +19,7 @@ export default function FranchisesLoading() {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[calc(36%-50px)_calc(64%+50px)] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(36%-80px)_calc(64%+80px)]">
+        <div className={LIST_COLUMNS}>
           {/* List: the search and the ranking help in one row, rows, pagination */}
           <div className={LIST_PANE}>
             <div className="flex gap-2 mb-2">

@@ -11,6 +11,13 @@
 export const LIST_PANE =
   'flex flex-col h-[var(--pane-h)] bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 
+// The list and the pane beside it: the same columns on /nest, /wishlist, the
+// Top 100, /franchises and in their loading states. The list stops growing at
+// 519px; on a wider container the extra width goes to the pane. (Originally it
+// stopped at 500px, and on /franchises not at all.)
+export const LIST_COLUMNS =
+  'grid grid-cols-1 gap-3 lg:grid-cols-[min(calc(33.4%-46px),519px)_max(calc(66.6%+46px),calc(100%-519px))] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(33.4%-74px)_calc(66.6%+74px)]';
+
 // The search field: a frame holding the icon, the input, the count and the
 // clear button.
 export const LIST_SEARCH_FIELD =

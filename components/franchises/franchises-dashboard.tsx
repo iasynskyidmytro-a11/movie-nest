@@ -9,6 +9,7 @@ import { FranchisesList } from "@/components/franchises/franchises-list";
 import { FranchisesDetailPane } from "@/components/franchises/franchises-detail-pane";
 import { toast } from "@/hooks/use-toast";
 import { stripCollectionSuffix, type FranchiseSidebarRow } from "@/lib/franchises-service";
+import { LIST_COLUMNS } from "@/lib/list-styles";
 
 interface FranchisesDashboardProps {
   rows: FranchiseSidebarRow[];
@@ -87,7 +88,7 @@ export function FranchisesDashboard({ rows }: FranchisesDashboardProps) {
     <div className="flex flex-col pt-4">
       <FranchisesFilterBar active={filter} onChange={setFilter} counts={counts} />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[calc(36%-50px)_calc(64%+50px)] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(36%-80px)_calc(64%+80px)]">
+      <div className={LIST_COLUMNS}>
         <div>
           <FranchisesList
             rows={filteredRows}

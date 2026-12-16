@@ -28,6 +28,7 @@ import {
 import { TopMoviesTabs } from '@/components/top-movies/top-movies-tabs';
 import { TOP_PANE_HEIGHT, TopMoviesList, topItemKey } from '@/components/top-movies/top-movies-list';
 import { TopMovieDetailsPane } from '@/components/top-movies/top-movie-details-pane';
+import { LIST_COLUMNS } from '@/lib/list-styles';
 import { TopMoviesMosaic } from '@/components/top-movies/top-movies-mosaic';
 import { MediaTypeToggle } from '@/components/top-movies/media-type-toggle';
 import { DecadePicker } from '@/components/top-movies/decade-picker';
@@ -370,7 +371,7 @@ function TopMoviesExplorerContent() {
             // details on the right - the same columns as the Dashboard.
             <div
               aria-busy={loading}
-              className={`${TOP_PANE_HEIGHT} grid grid-cols-1 gap-3 lg:grid-cols-[min(calc(36%-50px),500px)_max(calc(64%+50px),calc(100%-500px))] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(36%-80px)_calc(64%+80px)] transition-opacity duration-200 ${
+              className={`${TOP_PANE_HEIGHT} ${LIST_COLUMNS} transition-opacity duration-200 ${
                 loading ? 'opacity-60' : 'opacity-100'
               }`}
             >

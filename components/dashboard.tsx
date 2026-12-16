@@ -11,6 +11,7 @@ import { UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
 import { matchesSearch } from "@/lib/search-normalization";
 import { LIST_START, neighbourOf, orderByRating, positionOnPage, resolvePosition, type ListPosition } from "@/lib/list-position";
 import { splitPeopleNames } from "@/lib/people-names";
+import { LIST_COLUMNS } from "@/lib/list-styles";
 import { stripCollectionSuffix } from "@/lib/franchises-service";
 import { useMediaStatusStore } from "@/contexts/media-status-context";
 import { buildLibraryId, parseLibraryId } from "@/lib/library-id";
@@ -1316,9 +1317,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     setSearchTerm("");
                 }}
             />
-            {/* The list stops growing at 500px: on a container wider than
-                that split allows, the extra width goes to the details pane. */}
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[min(calc(36%-50px),500px)_max(calc(64%+50px),calc(100%-500px))] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(36%-80px)_calc(64%+80px)]">
+            <div className={LIST_COLUMNS}>
                 <div>
                     <MediaList
                         mode={mode}

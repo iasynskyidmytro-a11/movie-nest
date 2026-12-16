@@ -1,4 +1,4 @@
-import { LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
+import { LIST_COLUMNS, LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
 import { POSTER_COLUMN } from "@/lib/details-poster";
 
 // The loading state of /nest and /wishlist (their loading.tsx): the frames,
@@ -78,7 +78,7 @@ export function DashboardSkeleton() {
       </div>
 
       {/* Main grid - the same columns as Dashboard */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[min(calc(36%-50px),500px)_max(calc(64%+50px),calc(100%-500px))] [@media(min-width:1024px)_and_(max-height:1080px)]:grid-cols-[calc(36%-80px)_calc(64%+80px)]">
+      <div className={LIST_COLUMNS}>
 
         {/* MediaList: one header row - the search with its count, the sort and
             the two bulk-edit icon buttons - then rows and pagination */}
