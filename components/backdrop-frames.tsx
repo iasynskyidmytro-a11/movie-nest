@@ -318,11 +318,23 @@ export function FrameSwitcher({ frames, onToggleText, onToggleHidden, onSave, sa
   );
 }
 
+// A second row of four frames, in a window where it scrolls nothing. Measured
+// on a library of 421 titles: from 1720px of width the text column keeps its
+// 40rem, and from 1550px of height the longest of them still fits - also in the
+// Top 100, whose panes are lower than those of /nest. Elsewhere the row is not
+// displayed, and its pictures (`loading="lazy"`) are not fetched.
+const SECOND_ROW = 'hidden [@media(min-width:1720px)_and_(min-height:1550px)]:block';
+
 // The Frames card under the info cards: four frames side by side (see
-// pickStills), the whole card one button that opens the gallery. Its frame
+// pickStills), with `twoRows` eight where there is room and the title has
+// them. The whole card is one button that opens the gallery. Its frame
 // mirrors InfoCard in media-details.tsx. It fetches the frames as soon as it
 // shows, so the first open of a title fetches them.
-export function FramesCard({ frames, onOpen }: { frames: BackdropFrames; onOpen: () => void }) {
+export function FramesCard({ frames, onOpen, twoRows = false }: {
+  frames:   BackdropFrames;
+  onOpen:   () => void;
+  twoRows?: boolean;
+}) {
   const { list, status, load } = frames;
 
   useEffect(() => {
@@ -333,7 +345,9 @@ export function FramesCard({ frames, onOpen }: { frames: BackdropFrames; onOpen:
   // its own backdrop, which is always in the list, so this is a guard.)
   if (list && list.length === 0) return null;
 
-  const picks = list ? pickStills(list, 4) : [];
+  // Eight others besides the title's own backdrop, or the first row alone.
+  const picks = list ? pickStills(list, twoRows && list.length > 8 ? 8 : 4) : [];
+  const cell = (n: number) => `${n < 4 ? 'block' : SECOND_ROW} aspect-video rounded-md`;
   const failed = status === 'error' && !list;
 
   return (
@@ -361,14 +375,14 @@ export function FramesCard({ frames, onOpen }: { frames: BackdropFrames; onOpen:
       ) : (
         <span className="grid grid-cols-4 gap-2">
           {list
-            ? picks.map((i) => (
-                <span key={list[i].path} className="block aspect-video rounded-md overflow-hidden bg-gray-200 dark:bg-zinc-800">
+            ? picks.map((i, n) => (
+                <span key={list[i].path} className={`${cell(n)} overflow-hidden bg-gray-200 dark:bg-zinc-800`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={buildPosterUrl(list[i].path, 'w300')} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 </span>
               ))
-            : Array.from({ length: 4 }).map((_, i) => (
-                <span key={i} className="block aspect-video rounded-md bg-gray-200 dark:bg-zinc-800 animate-pulse" />
+            : Array.from({ length: twoRows ? 8 : 4 }).map((_, n) => (
+                <span key={n} className={`${cell(n)} bg-gray-200 dark:bg-zinc-800 animate-pulse`} />
               ))}
         </span>
       )}

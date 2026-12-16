@@ -771,9 +771,9 @@ export function MediaDetails({
               </InfoCard>
             )}
 
-            {/* Four of the title's frames; the card opens the gallery
-                (components/backdrop-frames.tsx). */}
-            {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} />}
+            {/* Some of the title's frames, on a large page in two rows; the
+                card opens the gallery (components/backdrop-frames.tsx). */}
+            {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} twoRows={!compact} />}
           </motion.div>
 
           {/* The poster column, as wide as lib/details-poster.ts says. On

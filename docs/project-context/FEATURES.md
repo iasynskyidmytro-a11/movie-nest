@@ -513,7 +513,9 @@ row back.
   first show (`GET /api/media/[mediaType]/[tmdbId]/backdrops`, then served
   from `MediaItem.backdropsJson`).
   - Everywhere the details show (`/nest`, `/wishlist` and the DeepDive
-    window): a **Frames** card under the info cards with four frames - those
+    window): a **Frames** card under the info cards with four frames - eight
+    in two rows on `/nest`, `/wishlist` and the Top 100 in a window of at
+    least 1720 x 1550, for a title that has them - those
     with at most 2 votes on TMDb, since promotional art collects the votes
     and sits at the top (TMDb does not mark which backdrops are frames of
     the film; a heuristic) - and the whole card opens the gallery: the frame
