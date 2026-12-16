@@ -485,6 +485,15 @@ row back.
   episodes / episode runtime, country, production, awards) - with
   headings in the accent colour. (Originally every field was a card of
   its own, with the description at the bottom.)
+- The poster (`lib/details-poster.ts`) is 420px wide and grows on
+  `/nest`, `/wishlist` and the Top 100 where the pane has room to
+  spare: up to 40.9% of the row it shares with the text, with at least
+  40rem left for the text, and only as far as nothing begins to scroll -
+  531 x 796 on a 4K screen at 125%, still 420 in a window of 1305px.
+  Screens up to 1080px tall and the DeepDive window keep the 420px. The
+  browser picks TMDb's `w500` or `w780` by the drawn size and the pixel
+  density. The loading state uses the same rule. (Originally 420px on
+  every screen, always `w500`, through `next/image`.)
 - The title's TMDb backdrop is the background of the whole details pane
   on `/nest` and `/wishlist` and of the movie level of the DeepDive
   window (`lib/backdrop-background.ts`): it covers the surface, stays
@@ -544,8 +553,7 @@ row back.
   tall.)
 - For Nest/Wishlist owned-row view (`showActions=true`): Add to
   Watchlist, Move to Planned/Nest, Delete - one row on every screen,
-  Delete an icon at its end; on the narrower poster columns (screens up
-  to 1080px tall, or tall but narrower than 1800px) with a tighter
+  Delete an icon at its end; on screens up to 1080px tall with a tighter
   padding, so the labels fit. (Originally the row was for screens wider
   than 1800px and taller than 1080px only; elsewhere the three were
   stacked.)

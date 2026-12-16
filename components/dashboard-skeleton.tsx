@@ -1,4 +1,5 @@
 import { LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
+import { POSTER_COLUMN } from "@/lib/details-poster";
 
 // The loading state of /nest and /wishlist (their loading.tsx): the frames,
 // columns and heights of Dashboard - CountersBar, MediaList, MediaDetails -
@@ -13,24 +14,25 @@ const BLOCK = 'bg-gray-200 dark:bg-zinc-800';
 const ROW_WIDTHS = [90, 65, 80, 55, 75, 85, 60, 70, 50, 78, 62, 88, 58, 72, 68, 82, 54, 76, 66, 84, 56, 74, 64, 80];
 const ROW_COUNT = 60;
 
-// The header of the details pane: title, tagline, the line of facts, chips.
+// The header of the details pane: title, tagline, the line of facts, chips -
+// each block with the height of its line, so the poster starts where it will.
 // `part`: the whole header, the title and tagline only, or the facts line
 // and the chips only (Full HD splits the header - see media-details.tsx).
 function HeroSkeleton({ part = 'all' }: { part?: 'all' | 'title' | 'facts' }) {
   const title = (
     <>
       <div className={`h-9 w-3/5 rounded-lg ${BLOCK}`} />
-      <div className={`h-5 w-2/5 rounded ${BLOCK}`} />
+      <div className={`h-5 my-0.5 w-2/5 rounded ${BLOCK}`} />
     </>
   );
   if (part === 'title') return title;
   return (
     <>
       {part === 'all' && title}
-      <div className={`${part === 'all' ? 'mt-4 ' : ''}h-5 w-1/3 rounded ${BLOCK}`} />
+      <div className={`${part === 'all' ? 'mt-[1.125rem]' : 'mt-0.5'} mb-0.5 h-5 w-1/3 rounded ${BLOCK}`} />
       <div className="flex flex-wrap gap-x-3 gap-y-2">
         {[80, 64, 112, 96, 120].map((w, i) => (
-          <div key={i} className={`h-7 rounded-full ${BLOCK}`} style={{ width: w }} />
+          <div key={i} className={`h-[calc(1.75rem+2px)] rounded-full ${BLOCK}`} style={{ width: w }} />
         ))}
       </div>
     </>
@@ -108,8 +110,9 @@ export function DashboardSkeleton() {
         {/* MediaDetails: the header across both columns (on Full HD only the
             title and tagline; the facts line and the chips open the left
             column), three cards, and the poster column with its buttons in
-            one row */}
-        <div className="h-[var(--pane-h)] overflow-hidden bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
+            one row. The scrollbar's room is kept as in the pane
+            (.scrollbar-gutter-stable): the poster's width depends on it */}
+        <div className="h-[var(--pane-h)] overflow-hidden [scrollbar-width:thin] [scrollbar-gutter:stable_both-edges] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
           <div className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
             <HeroSkeleton />
           </div>
@@ -125,7 +128,7 @@ export function DashboardSkeleton() {
               <CardSkeleton rows={3} labelled />
               <CardSkeleton rows={4} labelled />
             </div>
-            <div className="flex flex-col gap-4 w-[420px] shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4">
+            <div className={`flex flex-col gap-4 ${POSTER_COLUMN} shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`}>
               <div className={`w-full aspect-[2/3] rounded-2xl ${BLOCK}`} />
               <div className="flex flex-row gap-2">
                 <div className={`h-10 rounded-md flex-1 ${BLOCK}`} />

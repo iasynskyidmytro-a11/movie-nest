@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MovieFromSearch } from "@/types/movie";
@@ -36,6 +35,7 @@ import { useDeepDive } from "@/contexts/deep-dive-context";
 import { PosterPickerModal } from "@/components/poster-picker-modal";
 import { buildPosterUrl } from "@/lib/tmdb";
 import { backdropBackground } from "@/lib/backdrop-background";
+import { POSTER_COLUMN, POSTER_COLUMN_FIXED, POSTER_SIZES, POSTER_SIZES_FIXED, posterSrcSet } from "@/lib/details-poster";
 import { useBackdropFrames, FrameSwitcher, FramesCard, FramesGallery } from "@/components/backdrop-frames";
 import { splitPeopleNames } from "@/lib/people-names";
 import { stripCollectionSuffix } from "@/lib/franchises-service";
@@ -776,14 +776,14 @@ export function MediaDetails({
             {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} />}
           </motion.div>
 
-          {/* The poster column. On Full HD, with the columns side by side, it
-              rises 1rem above the facts line, into the gap under the tagline
-              (1.5rem - so 0.5rem stays to the frame switcher above it when
-              there is no tagline). */}
+          {/* The poster column, as wide as lib/details-poster.ts says. On
+              Full HD, with the columns side by side, it rises 1rem above the
+              facts line, into the gap under the tagline (1.5rem - so 0.5rem
+              stays to the frame switcher above it when there is no tagline). */}
           <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="flex flex-col gap-4 w-[420px] shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4"
+              className={`flex flex-col gap-4 ${compact ? POSTER_COLUMN_FIXED : POSTER_COLUMN} shrink-0 [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`}
           >
             {(() => {
               // The poster opens the picker only on /nest and /wishlist
@@ -801,19 +801,24 @@ export function MediaDetails({
                 >
                   <div className="absolute inset-0 rounded-2xl overflow-hidden">
                     {displayPoster ? (
-                      <Image
-                          src={displayPoster}
+                      // Raw <img>, as for the other TMDb posters: next/image
+                      // takes one source, so it would send the large file to
+                      // every screen, and it re-encodes what TMDb's CDN already
+                      // serves. `src` stays the last attribute: React sets them
+                      // in order, and Safari starts on `src` at once.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
                           alt={`${item.title} poster`}
-                          fill
-                          priority
-                          quality={100}
-                          className="object-cover transition-transform duration-500 group-hover:scale-105 [filter:brightness(1.1)_contrast(1.1)]"
-                          sizes="420px"
+                          fetchPriority="high"
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-cover text-transparent transition-transform duration-500 group-hover:scale-105 [filter:brightness(1.1)_contrast(1.1)]"
+                          sizes={compact ? POSTER_SIZES_FIXED : POSTER_SIZES}
+                          srcSet={item.posterPath ? posterSrcSet(item.posterPath) : undefined}
+                          src={displayPoster}
                       />
                     ) : (
-                      // Old titles can have a NULL posterPath, and next/image
-                      // crashes on an empty src ("missing required src"), so
-                      // show a Film-icon placeholder like TopMovieCard does.
+                      // Old titles can have a NULL posterPath: show a Film-icon
+                      // placeholder like TopMovieCard does.
                       <div className="absolute inset-0 flex items-center justify-center bg-gray-100 dark:bg-zinc-900 text-gray-300 dark:text-zinc-700">
                         <Film className="w-16 h-16" />
                       </div>
@@ -1089,9 +1094,9 @@ function PeopleNames({ text, lookup }: {
 //
 // `aside` sits at the right edge, above the poster column: the frame
 // switcher (components/backdrop-frames.tsx) on /nest and /wishlist. With the
-// columns side by side a long title wraps where the poster column begins
-// (the pane's width less the 420px column and the 2rem gap), not at the
-// switcher.
+// columns side by side a long title wraps where a 420px poster column begins
+// (the pane's width less the column and the 2rem gap), not at the switcher -
+// also above a larger poster, which must not cost the title a line.
 function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   title: string;
   tagline: string | null;

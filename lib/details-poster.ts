@@ -1,0 +1,42 @@
+import { buildPosterUrl } from '@/lib/tmdb';
+
+// The poster of the details pane: how wide its column is and which file it
+// shows. One place for the pane (components/media-details.tsx) and its loading
+// state (components/dashboard-skeleton.tsx), so the poster lands where the grey
+// block was. Its height follows from the 2:3 frame.
+
+// The DeepDive window: one width.
+export const POSTER_COLUMN_FIXED = 'w-[420px]';
+
+// /nest, /wishlist and the Top 100: 420px, and more where the pane has room to
+// spare. The smallest of three limits counts:
+//   40.9%                  of the row that the poster shares with the text -
+//                          the owner's choice by eye (48% was too large);
+//   100% - 42rem           so that the text keeps 40rem, beside a 2rem gap;
+//   var(--pane-h) - 47rem  so that a larger poster scrolls nothing that did not
+//                          scroll before. It takes a pixel of width for each
+//                          pixel of height: it gets higher itself, and the
+//                          narrower text beside it gets longer.
+// So it grows in a pane higher than 1172px, a window of about 1400px, and is
+// at its largest, 531px, some 110px later; on screens up to 1080px tall it
+// never grows. The 47rem is measured on a library of 421 titles: with less,
+// long descriptions begin to scroll. Measure again after changing what stands
+// above or under the poster, or in the cards.
+// Percentages and a variable, not container units: WebKit counts `cqh` in other
+// pixels inside the zoomed body (app/globals.css).
+export const POSTER_COLUMN =
+  'w-[420px] lg:w-[max(420px,min(40.9%,100%_-_42rem,var(--pane-h)_-_47rem))]';
+
+// The same widths for the browser's choice of a file. `sizes` knows neither the
+// row nor the variable, so they are counted from the window: 531px is 40.9% of
+// the widest row, 1294px is what stands beside the row plus 42rem, 61rem is
+// 47rem plus the 14rem of `--pane-h`. Screens up to 1080px tall draw 420px at
+// 0.75. A width that is a little off costs a heavier or a softer file, nothing
+// else.
+export const POSTER_SIZES_FIXED = '(max-height: 1080px) 315px, 420px';
+export const POSTER_SIZES =
+  '(max-height: 1080px) 315px, max(420px, min(531px, 100vw - 1294px, 100vh - 61rem))';
+
+export function posterSrcSet(path: string): string {
+  return `${buildPosterUrl(path, 'w500')} 500w, ${buildPosterUrl(path, 'w780')} 780w`;
+}

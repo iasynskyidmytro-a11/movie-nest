@@ -93,10 +93,6 @@ module.exports = (phase) => ({
   // (Next.js 16 no longer lints during `next build` and dropped the `eslint`
   // option that used to switch that off here. Linting is `npm run lint`.)
   images: {
-    // Next.js 16 allows only quality 75 unless more are listed, and silently
-    // lowers any other value to the nearest listed one. The large poster in
-    // the title details asks for 100 (components/media-details.tsx).
-    qualities: [75, 100],
     remotePatterns: [
       {
         protocol: 'https',
