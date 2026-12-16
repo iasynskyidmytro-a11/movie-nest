@@ -330,10 +330,11 @@ export function Dashboard({ media, mode }: DashboardProps) {
     const [pageSize, setPageSize] = useState(24);
     // False until the saved view is restored (see STORAGE_KEY below).
     const [hasHydrated, setHasHydrated] = useState(false);
-    // What the first titles this page gets are met with: 'first' opens the
-    // first one shown (no selection was saved), 'saved' keeps the saved one.
-    // Null once they have come. An empty library keeps it waiting: having no
-    // titles is not the same as having closed one.
+    // For a library without titles - before the first ones come, and again
+    // once the last one is gone: how the next ones are met. 'first' opens the
+    // first one shown, 'saved' keeps the selection as restored, also none.
+    // Null while there are titles. Having none is not the same as having
+    // closed one.
     const awaitingTitlesRef = useRef<'first' | 'saved' | null>('first');
 
     // The view as it is now, and the user's steps on it, counted - see
@@ -363,6 +364,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
     function startOver(opened: string | null) {
         userStepsRef.current.selection++;
         userStepsRef.current.position++;
+        if (awaitingTitlesRef.current !== null) awaitingTitlesRef.current = 'first';
         setSelectedId(opened);
         setPosition({ index: 0, id: opened });
     }
@@ -394,19 +396,20 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 if (steps.position === positionStep) setPosition(prev => ({ index: prev.index, id }));
             },
             putBack() {
-                if (steps.selection === selectionStep) setSelectedId(before.selectedId);
+                if (steps.selection === selectionStep) {
+                    setSelectedId(before.selectedId);
+                    if (awaitingTitlesRef.current !== null) awaitingTitlesRef.current = 'saved';
+                }
                 if (steps.position === positionStep) setPosition(before.position);
             },
         };
     }
 
-    // Random Pick opens its title about a second after the click; by then the
-    // title may have left the library.
-    function beginPick() {
+    // Random Pick opens its title at the click.
+    function pickTitle(id: string) {
         const pick = beginOperation();
-        return (id: string) => {
-            if (localMediaRef.current.some(m => m.id === id)) pick.open(id);
-        };
+        pick.open(id);
+        return pick.putBack;
     }
 
     // Lazy-fetch full details when selection changes and cache miss. Cancel
@@ -862,8 +865,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
 
     function setEditMode(next: EditModeKind) {
         if (next !== null) {
-            // The view is frozen from here on, also for a Random Pick that
-            // has not ended yet.
+            // The view is frozen from here on, also for an operation that is
+            // refused later.
             userStepsRef.current.selection++;
             userStepsRef.current.position++;
         }
@@ -1142,32 +1145,40 @@ export function Dashboard({ media, mode }: DashboardProps) {
         const before = listedBeforeRef.current;
         listedBeforeRef.current = listedMedia;
         if (!hasHydrated) return;
+        if (isLibraryEmpty) {
+            if (awaitingTitlesRef.current !== null) return;
+            awaitingTitlesRef.current = 'first';
+            if (selectedId !== null) replaceOpen(selectedId, null);
+            return;
+        }
         if (awaitingTitlesRef.current !== null) {
-            if (isLibraryEmpty) return;
-            const opensFirst = awaitingTitlesRef.current === 'first' && userStepsRef.current.selection === 0;
+            const opensFirst = awaitingTitlesRef.current === 'first' && selectedId === null;
             awaitingTitlesRef.current = null;
             if (opensFirst) {
-                openTitle(listedMedia[0]?.id ?? null);
+                // Not during a search, as ever.
+                const first = searchTerm ? null : listedMedia[0]?.id ?? null;
+                setSelectedId(first);
+                setPosition({ index: 0, id: first });
                 return;
             }
         }
         if (selectedId === null || localMedia.some(m => m.id === selectedId)) return;
         replaceOpen(selectedId, neighbourOf(selectedId, before, listedMedia, listIndex));
-    }, [hasHydrated, isLibraryEmpty, selectedId, localMedia, listedMedia, listIndex, openTitle, replaceOpen]);
+    }, [hasHydrated, isLibraryEmpty, selectedId, localMedia, listedMedia, listIndex, searchTerm, replaceOpen]);
 
     useEffect(() => {
-        // Until the first titles have come the saved view is not this one's to
-        // overwrite.
-        if (!hasHydrated || awaitingTitlesRef.current !== null) return;
+        if (!hasHydrated) return;
+        // The sort and the filters are the user's with or without titles. The
+        // selection and the position are not: without titles they are saved
+        // as they were restored, or left out.
+        const shown = isLibraryEmpty
+            ? awaitingTitlesRef.current === 'saved' ? { selectedId, position } : {}
+            : { selectedId, position: { index: listIndex, id: position.id } };
         try {
             sessionStorage.setItem(
                 STORAGE_KEY,
                 JSON.stringify({
-                    // Of a library that has become empty only the sort and the
-                    // filters stay (stringify drops undefined): new titles
-                    // are met as on a first visit.
-                    selectedId: isLibraryEmpty ? undefined : selectedId,
-                    position:   isLibraryEmpty ? undefined : { index: listIndex, id: position.id },
+                    ...shown,
                     sortAsc,
                     selectedFilter,
                     recentWindow,
@@ -1182,7 +1193,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
         } catch {
             // ignore quota errors
         }
-    }, [hasHydrated, isLibraryEmpty, selectedId, listIndex, position.id, sortAsc, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
+    }, [hasHydrated, isLibraryEmpty, selectedId, listIndex, position, sortAsc, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
 
     // Auto-clear filter if its value is no longer in available options. An
     // empty library offers none, which says nothing about the filters.
@@ -1266,7 +1277,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     }
                     startOver(null);
                 }}
-                onPick={beginPick}
+                onPick={pickTitle}
 
                 availablePersons={availablePersons}
                 directorFilter={directorFilter}

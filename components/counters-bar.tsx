@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Container } from "@/components/ui/container";
 import { MovieFromSearch, FilterType, RecentWindow } from "@/types/movie";
@@ -41,7 +41,7 @@ import {
     UserRound,
     X,
 } from "lucide-react";
-import { motion, useAnimation } from "framer-motion";
+import { motion } from "framer-motion";
 import { toast } from "@/hooks/use-toast";
 import {
     Tooltip,
@@ -53,9 +53,9 @@ import {
 interface CountersBarProps {
     media: MovieFromSearch[];
     filteredMedia: MovieFromSearch[];
-    // Called as a pick begins; what it returns opens the picked title, unless
-    // the user has done something else by then.
-    onPick: () => (id: string) => void;
+    // Opens the picked title. What it returns takes that back, for a pick the
+    // server has refused.
+    onPick: (id: string) => () => void;
     selectedFilter: FilterType;
     onFilterChange: (filter: FilterType) => void;
     recentWindow: RecentWindow;
@@ -81,7 +81,6 @@ interface CountersBarProps {
 
 export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFilterChange, recentWindow, onRecentWindowChange, availablePersons, directorFilter, onDirectorFilterChange, availableStars, starsFilter, onStarsFilterChange, availableGenres, genreFilter, onGenreFilterChange, availableYears, yearFilter, onYearFilterChange, availableFranchises, franchiseFilter, onFranchiseFilterChange, onResetAllFilters, onUpdate }: CountersBarProps) {
     const router = useRouter();
-    const buttonControls = useAnimation();
     const [isSelecting, setIsSelecting] = useState(false);
     const [personOpen, setPersonOpen] = useState(false);
     const [personSearch, setPersonSearch] = useState("");
@@ -102,11 +101,6 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
     const [pickerMode, setPickerMode] = useState<'watchlist' | 'filtered'>('watchlist');
     const shuffleBag = useRef<string[]>([]);
     const prevPoolKey = useRef<string>('');
-    const isMountedRef = useRef(false);
-    useEffect(() => {
-        isMountedRef.current = true;
-        return () => { isMountedRef.current = false; };
-    }, []);
 
     // Director and Stars lists can hold thousands of names, too slow to render
     // in a popover. A list cross-filters narrowed to ≤ LIST_CAP names renders
@@ -204,7 +198,7 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
     const pickerPool = pickerMode === 'watchlist' ? filteredWatchlistPool : filteredMedia;
 
     const handleRandomMovie = async () => {
-        setIsSelecting(true);
+        if (isSelecting) return;
 
         if (pickerPool.length === 0) {
             toast({
@@ -214,7 +208,6 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
                     ? 'No watchlist items match the current filters.'
                     : 'The filtered list is empty.',
             });
-            setIsSelecting(false);
             return;
         }
 
@@ -233,10 +226,11 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
         }
         const pickedId = shuffleBag.current.shift()!;
         const picked = pickerPool.find(m => m.id === pickedId)!;
-        const openPicked = onPick();
+        const takeBack = onPick(picked.id);
 
         if (pickerMode === 'watchlist') {
             onUpdate?.(picked.id, { inWatchList: false });
+            setIsSelecting(true);
             try {
                 // `fetch` throws only on transport failures; HTTP errors
                 // resolve, so without the `res.ok` check the optimistic
@@ -255,33 +249,16 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
             } catch (error) {
                 console.error("Failed to remove from watchlist:", error);
                 onUpdate?.(picked.id, { inWatchList: true });
+                takeBack();
                 toast({
                     variant: 'destructive',
                     title: 'Could not update watchlist',
                     description: 'The picked title is still in your watchlist. Please try again.',
                 });
-                // Skip the success path (animation, openPicked): with the
-                // error toast it would read as success and failure at once.
-                // The trailing setIsSelecting never runs after this return,
-                // so reset it here.
+            } finally {
                 setIsSelecting(false);
-                return;
             }
         }
-
-        // The user has left the page: the mark is saved, there is nothing to
-        // animate or to open.
-        if (!isMountedRef.current) return;
-
-        await buttonControls.start({
-            scale: [1, 0.9, 1.1, 1],
-            rotate: [0, -10, 10, -10, 0],
-            transition: { duration: 0.8, ease: [0.4, 0, 0.2, 1] },
-        });
-
-        await new Promise(r => setTimeout(r, 100));
-        openPicked(picked.id);
-        setIsSelecting(false);
     };
 
     const filterOptions: { value: string; type: FilterType; count: number; Icon: typeof Film; label: string; strikethrough?: boolean; window?: RecentWindow }[] = [
@@ -923,24 +900,27 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
                                 </button>
                             </div>
 
-                            <motion.div animate={buttonControls}>
-                                <Button
-                                    onClick={handleRandomMovie}
-                                    disabled={isSelecting || pickerPool.length === 0}
-                                    className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease] relative overflow-hidden group"
-                                >
-                                    <motion.div
-                                        className="absolute inset-0 bg-indigo-600 dark:bg-amber-300 transform origin-left transition-none"
-                                        initial={{ scaleX: 0 }}
-                                        whileHover={{ scaleX: 1 }}
-                                        transition={{ duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
-                                    />
-                                    <motion.div className="relative flex items-center transition-none">
-                                        <Shuffle className="w-4 h-4 mr-2" />
-                                        <span>Random Pick</span>
-                                    </motion.div>
-                                </Button>
-                            </motion.div>
+                            {/* Sinks a little when pressed. While a pick is being
+                                saved it is only aria-disabled: `disabled` would
+                                take the keyboard focus away. It dims with a
+                                delay, so a quick answer does not make it blink. */}
+                            <Button
+                                onClick={handleRandomMovie}
+                                disabled={pickerPool.length === 0}
+                                aria-disabled={isSelecting}
+                                className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease,transform_0.12s_ease-out,opacity_0.12s_ease-out_0.25s] active:scale-[0.96] active:translate-y-0.5 motion-reduce:active:transform-none aria-disabled:opacity-50 relative overflow-hidden group"
+                            >
+                                <motion.div
+                                    className="absolute inset-0 bg-indigo-600 dark:bg-amber-300 transform origin-left transition-none"
+                                    initial={{ scaleX: 0 }}
+                                    whileHover={{ scaleX: 1 }}
+                                    transition={{ duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
+                                />
+                                <motion.div className="relative flex items-center transition-none">
+                                    <Shuffle className="w-4 h-4 mr-2" />
+                                    <span>Random Pick</span>
+                                </motion.div>
+                            </Button>
                         </div>
                     </div>
 
