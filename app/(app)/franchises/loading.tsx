@@ -1,5 +1,6 @@
 import { Container } from "@/components/ui/container";
-import { LIST_COLUMNS, LIST_PAGES, LIST_PANE } from "@/lib/list-styles";
+import { ListRowsSkeleton } from "@/components/dashboard-skeleton";
+import { LIST_COLUMNS, LIST_PANE } from "@/lib/list-styles";
 
 // Loading state of /franchises while the page loads the franchises on the
 // server: filter bar, list pane (search, ranking help, rows, pagination) and
@@ -26,19 +27,7 @@ export default function FranchisesLoading() {
               <div className="h-10 flex-1 rounded-lg bg-gray-200 dark:bg-gray-900/90" />
               <div className="h-10 w-10 rounded-lg bg-gray-200 dark:bg-gray-900/90" />
             </div>
-            <div className="flex-1 min-h-0 flex flex-col gap-1 overflow-hidden">
-              {[78, 60, 85, 52, 70, 90, 64, 74, 56, 82, 68, 88, 58, 76, 62, 84, 54, 72, 66, 80, 57, 75, 63, 81].map((w, i) => (
-                <div key={i} className="flex justify-between items-center gap-2 py-[4.5px] pl-2.5 pr-5 rounded-md">
-                  <div className="h-4 rounded bg-gray-200 dark:bg-gray-700/70" style={{ width: `${w}%` }} />
-                  <div className="h-3 w-6 rounded bg-gray-200 dark:bg-gray-700/70 shrink-0" />
-                </div>
-              ))}
-            </div>
-            <div className={LIST_PAGES}>
-              <div className="h-8 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-              <div className="h-8 w-28 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-              <div className="h-8 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-            </div>
+            <ListRowsSkeleton />
           </div>
 
           {/* Details pane, empty until a franchise is picked */}

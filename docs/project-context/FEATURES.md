@@ -377,8 +377,9 @@ How the left list of `/nest` and `/wishlist` and the title open on the
 right belong together. `components/dashboard.tsx` owns all of it;
 `components/media-list.tsx` draws one page and reports what the user
 does and how much room it has; the calculations are pure functions in
-`lib/list-position.ts`. (`/franchises` has a list of its own with the
-older mechanism: a stored page number, 19 or 24 rows.)
+`lib/list-position.ts`. (`/franchises` has a list of its own,
+`components/franchises/franchises-list.tsx`. It shares the number of rows
+and stands at a row too, but always goes to the open franchise.)
 
 ### Which title is open
 
@@ -419,8 +420,8 @@ older mechanism: a stored page number, 19 or 24 rows.)
   one, with no upper limit: `(height + gap) / (row + gap)`, rounded
   down. About 11 on a 1366x768 screen, 21 on Full HD, 33 on 4K at
   125 %, 45 on 4K at 100 %.
-- `MediaList` measures before the first paint and then with a
-  `ResizeObserver`. It reads the height of the box and the styles of a
+- The list measures before the first paint and then with a
+  `ResizeObserver` (`hooks/use-rows-that-fit.ts`, also for `/franchises`). It reads the height of the box and the styles of a
   row, which the number of rows does not change, so a measurement never
   causes another.
 - When the height changes, the row the list stands at stays on screen,

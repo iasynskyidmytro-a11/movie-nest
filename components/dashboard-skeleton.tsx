@@ -58,6 +58,31 @@ function CardSkeleton({ rows, labelled }: { rows: number; labelled: boolean }) {
   );
 }
 
+// The rows and the pagination of a sidebar list, also for /franchises
+// (its loading.tsx).
+export function ListRowsSkeleton() {
+  return (
+    <>
+      {/* A row that does not fit wraps into a second column, out of sight, so
+          none is cut in half - and as many are left as the list will have:
+          each is as high as a row of one line. */}
+      <div className="flex-1 min-h-0 flex flex-col flex-wrap gap-1 overflow-hidden">
+        {Array.from({ length: ROW_COUNT }).map((_, i) => (
+          <div key={i} className="w-full h-[calc(1.5rem+9px)] flex justify-between items-center gap-2 pl-2.5 pr-5 rounded-md">
+            <div className="h-4 rounded bg-gray-200 dark:bg-gray-700/70" style={{ width: `${ROW_WIDTHS[i % ROW_WIDTHS.length]}%` }} />
+            <div className="h-4 w-8 rounded bg-gray-200 dark:bg-gray-700/70 shrink-0" />
+          </div>
+        ))}
+      </div>
+      <div className={LIST_PAGES}>
+        <div className="h-10 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
+        <div className="h-10 w-28 rounded-md bg-gray-200 dark:bg-gray-700/70" />
+        <div className="h-10 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
+      </div>
+    </>
+  );
+}
+
 export function DashboardSkeleton() {
   return (
     <div className="flex flex-col animate-pulse">
@@ -89,22 +114,7 @@ export function DashboardSkeleton() {
             <div className="h-10 w-10 rounded-lg bg-gray-200 dark:bg-gray-900/90" />
             <div className="h-10 w-10 rounded-lg bg-gray-200 dark:bg-gray-900/90" />
           </div>
-          {/* A row that does not fit wraps into a second column, out of
-              sight, so none is cut in half - and as many are left as the
-              list will have: each is as high as a row of one line. */}
-          <div className="flex-1 min-h-0 flex flex-col flex-wrap gap-1 overflow-hidden">
-            {Array.from({ length: ROW_COUNT }).map((_, i) => (
-              <div key={i} className="w-full h-[calc(1.5rem+9px)] flex justify-between items-center gap-2 pl-2.5 pr-5 rounded-md">
-                <div className="h-4 rounded bg-gray-200 dark:bg-gray-700/70" style={{ width: `${ROW_WIDTHS[i % ROW_WIDTHS.length]}%` }} />
-                <div className="h-4 w-8 rounded bg-gray-200 dark:bg-gray-700/70 shrink-0" />
-              </div>
-            ))}
-          </div>
-          <div className={LIST_PAGES}>
-            <div className="h-10 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-            <div className="h-10 w-28 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-            <div className="h-10 w-16 rounded-md bg-gray-200 dark:bg-gray-700/70" />
-          </div>
+          <ListRowsSkeleton />
         </div>
 
         {/* MediaDetails: the header across both columns (on Full HD only the

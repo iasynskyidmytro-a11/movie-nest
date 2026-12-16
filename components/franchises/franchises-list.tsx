@@ -11,6 +11,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useRowsThatFit } from "@/hooks/use-rows-that-fit";
 import { matchesSearch } from "@/lib/search-normalization";
 import { LIST_PANE, LIST_SEARCH_FIELD, LIST_SEARCH_INPUT, LIST_SEARCH_COUNT, LIST_ICON_BUTTON, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER, LIST_PAGES, LIST_PAGE_INPUT } from "@/lib/list-styles";
 import { IN_NEST_TINT_STRONG } from "@/lib/library-tint";
@@ -28,6 +29,10 @@ interface FranchisesListProps {
   filter:     FranchiseFilter;
 }
 
+// Rows fade in one after another; the wave takes no longer on a tall screen.
+const ROW_DELAY_S = 0.018;
+const ROW_WAVE_S  = 0.43;
+
 // Left sidebar: search and a paged list, no action buttons.
 //
 // Sort: trust the server. `listFranchisesForSidebar` orders rows by the
@@ -36,25 +41,21 @@ interface FranchisesListProps {
 // re-sort (e.g. by weightedRating alone) would undo the score and bring
 // back the little-known franchises on top that the formula exists to stop.
 //
+// Pages: as many rows as the window has room for, as on /nest (FEATURES.md
+// § 5a). The list stands at a row, not at a page number, so that row stays on
+// screen when the window makes room for more or fewer of them.
+//
 // Keyboard: ArrowDown / ArrowUp move the selection, PageDown / PageUp jump a
 // page, Home / End go to the first / last row. Skipped while focus is in a
 // text field (typing shouldn't paginate).
 export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter }: FranchisesListProps) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
+  // The row the list stands at; the page is the one that holds it.
+  const [rowIndex, setRowIndex] = useState(0);
+  // Measured before the first paint; the server renders 24, which nobody sees.
   const [itemsPerPage, setItemsPerPage] = useState(24);
   const [manualPage, setManualPage] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
-
-  // Viewport-aware page size: shorter viewports (<= 1080px tall) fit 19
-  // rows, taller fit 24.
-  useEffect(() => {
-    const mq = window.matchMedia("(max-height: 1080px)");
-    const update = () => setItemsPerPage(mq.matches ? 19 : 24);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
 
   // Server already orders `rows` correctly — no client re-sort.
   const filteredRows = useMemo(() => {
@@ -62,14 +63,18 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
     return rows.filter((r) => matchesSearch(r.name, searchTerm));
   }, [rows, searchTerm]);
 
+  useRowsThatFit({ boxRef: listRef, hasRows: filteredRows.length > 0, onChange: setItemsPerPage });
+
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / itemsPerPage));
 
-  useEffect(() => { setCurrentPage(1); }, [searchTerm]);
-  useEffect(() => { setCurrentPage(1); }, [rows]);
+  useEffect(() => { setRowIndex(0); }, [searchTerm]);
+  useEffect(() => { setRowIndex(0); }, [rows]);
 
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const pageStart = (safeCurrentPage - 1) * itemsPerPage;
+  const currentPage = Math.min(Math.floor(rowIndex / itemsPerPage) + 1, totalPages);
+  const pageStart = (currentPage - 1) * itemsPerPage;
   const paginatedRows = filteredRows.slice(pageStart, pageStart + itemsPerPage);
+  const rowDelay = Math.min(ROW_DELAY_S, ROW_WAVE_S / paginatedRows.length);
+  const goToPage = (page: number) => setRowIndex((page - 1) * itemsPerPage);
 
   // Keep selection in sync with the visible filtered list. If the parent
   // filter dropped the selected row, jump to the first visible row so the
@@ -87,15 +92,15 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
 
   // Auto-page to the selection when `selectedId` changes (parent, or an
   // arrow key crossing a page boundary).
-  // `safeCurrentPage` must NOT be a dependency: with it, Prev/Next re-ran
-  // the effect, found the selection on another page and jumped back, so
-  // the pagination buttons seemed to do nothing.
+  // The page and its size must NOT be dependencies: with them, Prev/Next (or
+  // a resize after it) re-ran the effect, found the selection on another page
+  // and jumped back, so the pagination buttons seemed to do nothing.
   useEffect(() => {
     if (selectedId == null) return;
     const idx = filteredRows.findIndex((r) => r.collectionId === selectedId);
     if (idx < 0) return;
-    setCurrentPage(Math.floor(idx / itemsPerPage) + 1);
-  }, [selectedId, filteredRows, itemsPerPage]);
+    setRowIndex(idx);
+  }, [selectedId, filteredRows]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -142,7 +147,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
     if (eRect.top < cRect.top || eRect.bottom > cRect.bottom) {
       el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [selectedId, safeCurrentPage]);
+  }, [selectedId, currentPage]);
 
   return (
     <div className={LIST_PANE}>
@@ -210,7 +215,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
               : "No franchises in this filter"}
           </p>
         ) : (
-          <ul className="space-y-1">
+          <ul className="flex flex-col gap-1">
             {paginatedRows.map((row, index) => {
               const isSelected = selectedId === row.collectionId;
               const pctStr     = `${Math.round(row.ownedPercent * 100)}%`;
@@ -225,7 +230,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   whileHover={{ scale: 1.01 }}
-                  transition={{ duration: 0.3, delay: index * 0.018, ease: "easeOut" }}
+                  transition={{ duration: 0.3, delay: index * rowDelay, ease: "easeOut" }}
                   onClick={() => onSelect(row.collectionId)}
                   className={`${LIST_ROW} py-[4.5px] text-gray-800 dark:text-gray-200 ${
                     isSelected
@@ -248,12 +253,14 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
         )}
       </div>
 
-      {totalPages > 1 && (
+      {/* Also for a single page, as on /nest: the box above must not change
+          its height with the number of pages it decides. */}
+      {filteredRows.length > 0 && (
         <div className={LIST_PAGES}>
           <Button
             variant="ghost"
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={safeCurrentPage === 1}
+            onClick={() => goToPage(currentPage - 1)}
+            disabled={currentPage === 1}
             className="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700/70"
           >
             <ChevronLeft className="mr-1 h-4 w-4" /> Prev
@@ -266,18 +273,18 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
                 const n = parseInt(manualPage, 10);
-                if (Number.isFinite(n) && n >= 1 && n <= totalPages) setCurrentPage(n);
+                if (Number.isFinite(n) && n >= 1 && n <= totalPages) goToPage(n);
                 setManualPage("");
               }}
-              placeholder={String(safeCurrentPage)}
+              placeholder={String(currentPage)}
               className={LIST_PAGE_INPUT}
             />
             <span>/ {totalPages}</span>
           </div>
           <Button
             variant="ghost"
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={safeCurrentPage === totalPages}
+            onClick={() => goToPage(currentPage + 1)}
+            disabled={currentPage === totalPages}
             className="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700/70"
           >
             Next <ChevronRight className="ml-1 h-4 w-4" />

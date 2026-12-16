@@ -166,8 +166,8 @@ Static legal pages. No data, no actions.
     title is marked by an accent bar at the left of its row; a page has
     as many rows as the window has room for. The /franchises list shares
     the look - pane, search field with the count, icon buttons, open
-    row, pagination (`lib/list-styles.ts`) - but still has 24 rows a page
-    (19 on screens up to 1080px tall). The list is
+    row, pagination (`lib/list-styles.ts`) - and the number of rows a
+    page. The list is
     equally wide on all four pages, the Top 100 included: up to 519px
     (`LIST_COLUMNS`).
   - Random Pick (in `CountersBar` top row, beside filters): opens the

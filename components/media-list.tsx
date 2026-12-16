@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, ChevronRight, Check, X, Heart, PackagePlus, ArrowRight, Loader2, Search, Star, ListChecks, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MovieFromSearch } from "@/types/movie";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
-import { rowsThatFit } from "@/lib/list-position";
+import { useRowsThatFit } from "@/hooks/use-rows-that-fit";
 import { LIST_PANE, LIST_SEARCH_FIELD, LIST_SEARCH_INPUT, LIST_SEARCH_COUNT, LIST_ICON_BUTTON, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER, LIST_PAGES, LIST_PAGE_INPUT } from "@/lib/list-styles";
 import {
     AlertDialog,
@@ -52,33 +52,6 @@ const ROW_VARIANTS = {
 // where a page has more of them.
 const ROW_DELAY_S = 0.018;
 const ROW_WAVE_S  = 0.43;
-
-// The padding above and below a row in pixels, as in its class `py-[4.5px]`.
-const ROW_PADDING_PX = 4.5;
-
-// How many rows the box of the list has room for; null when it cannot be read
-// (the list is hidden, or empty). Read from the box and the styles, none of
-// which the number of rows changes - so measuring again gives the same answer.
-// A title of two lines makes its page a little higher than the box.
-//
-// The edit mode has a bar above the box and lower rows, which make up for it.
-// Both are left out of account: entering it must not move the rows the user is
-// about to tick.
-function readRowsThatFit(box: HTMLElement, editBar: HTMLElement | null): number | null {
-    const list = box.querySelector('ul');
-    const row  = list?.querySelector('li');
-    if (!list || !row) return null;
-    const height     = parseFloat(getComputedStyle(box).height);
-    const lineHeight = parseFloat(getComputedStyle(row).lineHeight);
-    if (Number.isNaN(height) || Number.isNaN(lineHeight)) return null;
-    const bar       = editBar && getComputedStyle(editBar);
-    const barHeight = bar ? parseFloat(bar.height) + (parseFloat(bar.marginBottom) || 0) : 0;
-    return rowsThatFit(
-        height + barHeight,
-        lineHeight + 2 * ROW_PADDING_PX,
-        parseFloat(getComputedStyle(list).rowGap) || 0,
-    );
-}
 
 // Yield so a pending state change (e.g. the bulk-move "Moving N items…"
 // state) actually PAINTS before heavy synchronous work on the same tick: the
@@ -177,24 +150,13 @@ export function MediaList({
 
     const boxRef     = useRef<HTMLDivElement>(null);
     const editBarRef = useRef<HTMLDivElement>(null);
-    const hasRows    = media.length > 0;
-    const isEditing  = editMode !== null;
-    useLayoutEffect(() => {
-        const box = boxRef.current;
-        if (!box || !hasRows) return;
-        let reported: number | null = null;
-        const measure = () => {
-            const rows = readRowsThatFit(box, editBarRef.current);
-            if (rows === null || rows === reported) return;
-            reported = rows;
-            onPageSizeChange(rows);
-        };
-        measure();
-        if (typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(measure);
-        observer.observe(box);
-        return () => observer.disconnect();
-    }, [hasRows, isEditing, onPageSizeChange]);
+    useRowsThatFit({
+        boxRef,
+        barRef:     editBarRef,
+        hasRows:    media.length > 0,
+        isBarShown: editMode !== null,
+        onChange:   onPageSizeChange,
+    });
 
     // Keyboard focus cursor for edit mode. Distinct from selectedId (right-pane
     // focus) and selectedIds (ticked rows). Set to null outside edit mode.
