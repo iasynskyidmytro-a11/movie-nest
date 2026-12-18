@@ -50,8 +50,15 @@ not run the tests, lint, the type checks or the build either:
      left out, a test that cannot fail or answers its own expectation, a
      test at the wrong level or a copy of an existing one, a check weakened
      or skipped, an `it.todo` nobody agreed to.
-   - Documentation: a document the change made untrue, a fact now described
-     in two places, a comment that breaks the rules of `AGENTS.md`.
+   - Documentation, for what the diff touches and no further: a document the
+     change made untrue, a new description beside the old one instead of in
+     its place, a fact now described in two places, a new document without a
+     need of its own, a link that leads nowhere, a comment that breaks the
+     rules of `AGENTS.md`. What was removed counts as much as what was
+     added: a requirement, a decision or its reason lost; a temporary plan
+     deleted before what it held was moved, or kept after its work was
+     finished; an open obligation dropped, or a row of the register closed
+     without confirmation.
    - Changes nobody asked for: files or lines outside the task.
 
 Report the findings that matter as one list, the most serious first: what

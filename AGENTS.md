@@ -43,6 +43,13 @@ instead of guessing what those documents contain.
 
 ## How the work goes
 
+The path of a task: idea, discussion of the requirements and constraints,
+the owner's approval, decomposition when it is needed, planning,
+implementation, checks and review, completion with the cleanup of the
+related documentation. A small task passes it in the conversation: the
+owner's request is the approval (unless point 3 applies), and it needs no
+row in the register and no plan file.
+
 1. The agreed task is the scope. Change only what it needs: no refactoring
    beside the task, no improvement nobody asked for, no extra feature. What
    is noticed outside the task goes into the report and is not fixed
@@ -67,8 +74,16 @@ instead of guessing what those documents contain.
 4. Never commit, push, amend, open a pull request or merge on your own:
    the owner asks for each of them. A new file is staged by its path
    (`git add <path>`, never `git add .`); staging is not a commit.
-5. "Done" means that the checks the change needs have passed ("Checks").
-   What was not checked is said plainly.
+5. "Done" means, as far as the change calls for each:
+   - the agreed requirements are met;
+   - the checks the change needs have passed ("Checks");
+   - the documents it touches are up to date, with no new contradiction and
+     no broken link;
+   - the open obligations are in the register;
+   - no temporary plan is left without a need ("Temporary plans").
+
+   Only what the task touches counts: this is not an audit of the
+   documentation. What was not checked is said plainly.
 
 ## Where to read
 
@@ -80,11 +95,15 @@ Read what the task needs and no more.
   files that have nothing to do with the task.
 - A fact that the conversation or one of these documents has already
   established is not researched again without a reason to doubt it.
-- When a document and the source disagree, the source wins:
-  `prisma/schema.prisma` for the database, `proxy.ts` for routing
-  protection, the helpers in `lib/*` for business logic. A contradiction
-  that belongs to the task is corrected in it; any other is named in the
-  report and left as it is.
+- The code says what the application does: `prisma/schema.prisma` for the
+  database, `proxy.ts` for routing protection, the helpers in `lib/*` for
+  business logic. The approved requirements say what it has to do.
+- When a document and the code disagree, neither is taken to be right: the
+  code may hold a defect, the document may be out of date. Find out which.
+  A requirement is not changed without a ground or the owner's agreement. A
+  contradiction that belongs to the task is corrected in it; one that is
+  outside it, or cannot be settled in it, is left as it is, goes into the
+  register and is named in the report.
 
 `docs/project-context/AI_DEVELOPMENT_GUIDELINES.md` holds the rules of the
 code. Its hard invariants are short and come first: read them before a
@@ -225,15 +244,39 @@ not repeated here. What follows from them for a task:
 - A document says what cannot be read from the code, the tests or the Git
   history: a requirement, a reason, a constraint, a limit, a step for a
   person.
+- Requirements, constraints and decisions that hold now are in the
+  documentation, open obligations in the register, the history of the
+  implementation in Git.
 - A significant architectural decision and its reason are kept in the
-  documentation, also when the reason is what the design replaced. The
-  history of ordinary changes is in Git.
+  documentation, also when the reason is what the design replaced.
 - A document is brought up to date in the task that makes it untrue; the
   table of "Where to read" says which document covers what was changed.
   A change that makes no document untrue needs no documentation.
-- No new document, report or note file without a practical need.
+- Replace, not append: the existing description is rewritten; no new one is
+  put beside it and no note of the old text is kept.
+- No new document, report or note file without a practical need; a permanent
+  one only when no existing document fits and it is of use on its own.
 - Project documentation, comments, instructions for agents, test names
   and commit messages are in English.
+
+### Temporary plans
+
+- A plan gets a file, in `internal/docs/plans/`, only when the work needs
+  it: a complex implementation in several stages, a substantial
+  architectural change, significant risks and dependencies, or work that
+  goes on over several sessions. Any other plan stays in the conversation.
+- The plan stays while the work is not finished; its row in the register
+  says what is left.
+- When the work is finished or given up, the requirements in force move to
+  the document of their subject, significant decisions and their reasons to
+  `docs/ARCHITECTURE_DECISIONS.md`, open obligations to the register. The
+  agent checks that the transfer is complete, deletes the plan and corrects
+  the links to it; the report says in short what was moved where. The owner
+  confirms the deletion by accepting the result, without a separate approval.
+  When it takes a check of its own to know what still holds, the plan stays
+  until that check is done.
+- Finished plans are not archived: Git holds them. A plan that was never
+  committed is not in Git; ask before deleting it.
 
 ## Reports
 
