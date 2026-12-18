@@ -2,7 +2,7 @@
 // /tv/changes for the window, intersects the ids with the local catalog on
 // (tmdbId, mediaType) and runs refreshMediaItem for each match (a TMDb 404
 // soft-deletes the row, a 200 undeletes it). The full sweep is
-// refresh-stale-rows.ts; see docs/plans/STALE_REFRESH_VIA_TMDB_CHANGES.md.
+// refresh-stale-rows.ts; see docs/project-context/DATABASE.md, "Cache TTL policy".
 //
 // Fail-closed: without `--commit` it only previews (fetch + intersect + log),
 // so a lost flag never causes writes. On Windows `npm run X -- --flag` drops

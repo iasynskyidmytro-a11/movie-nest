@@ -47,9 +47,7 @@
 7. **Counts are indicators, not goals.** The number of tests and the
    coverage percentage show where to look; neither is a target. A test
    is added because a risk is not covered and removed when nothing it
-   checks can break. (The rework of 2026-12-18 ended with fewer tests
-   and less test code than it started with, and with more defects
-   found.)
+   checks can break.
 8. **Test code is code.** Simple, readable, type-checked. The name of a
    test says the behaviour in words. A reader sees in the file what is
    real and what is replaced (`vi.mock` stays in the test file). What
@@ -72,7 +70,7 @@ The tests are in three groups. A test belongs to the group of its folder
 `npm run test:all` runs the three together, and `npm run test:watch`
 watches the fast group. One file: `npx vitest run <path>`.
 
-How long they take on a developer's desktop (2026-12-18): the fast
+How long they take on a developer's desktop: the fast
 group about 15 seconds, the infrastructure group about 10, the postgres
 group about two minutes. The fast group is bounded by its longest file,
 `dashboard-list-position.test.tsx`.
@@ -87,9 +85,6 @@ real socket, starts a process or waits out a real time limit belongs to
 `__tests__/infrastructure`, anything that needs a database to
 `__tests__/postgres` - not to the fast group.
 
-(Originally one group: a plain `npx vitest run` ran every file and
-reported the two PostgreSQL files as skipped. Split on 2026-12-18.)
-
 ## Tools
 
 Vitest with `@vitest/coverage-v8` (released together - keep the two on
@@ -103,9 +98,6 @@ Deliberately absent:
 - **No `@testing-library/jest-dom`.** The tests assert on the DOM with
   Vitest's own matchers (`textContent`, `getAttribute`, a `getBy...`
   query that throws). Do not add the package for one matcher.
-
-(Originally both packages were installed; no test needed either.
-Removed on 2026-12-18.)
 
 A helper for tests must not have a name that starts with `use` unless it
 is a React hook: `npm run lint` covers `__tests__/` and reports such a
@@ -136,10 +128,6 @@ passes. So:
   mocked function takes an optional argument (every Prisma `findMany`):
   read it as `arg?.where`, so that a missing argument fails the
   assertion.
-
-(Originally the tests were not type-checked at all. The first check, on
-2026-12-18, found 27 errors in 9 files, none of which a test run had
-shown.)
 
 ## Choosing the level of a test
 
@@ -205,8 +193,8 @@ at the same moment).
   for (throwaway `@example.invalid` rows, removed at the end). What the
   first shows about redemptions and tries at the same moment is tested
   by `__tests__/postgres/email-signin-postgres.test.ts`. What a Google
-  sign-in writes has no test on a real PostgreSQL:
-  `KNOWN_ISSUES.md → Testing gaps`.
+  sign-in writes has no test on a real PostgreSQL - an open item of the
+  internal register.
 - Test data never contains a real or default-looking credential. Use
   an obviously fake value (`not-a-real-password`).
 
@@ -266,20 +254,14 @@ set**:
   tries of a code and of the hour under parallel wrong codes, a new
   code replacing the old one, one account for two first sign-ins at
   once. Run it when `lib/auth/email-signin.ts` or the `EmailSignIn`
-  model changes. (Originally these were proved only by the hand-run
-  `scripts/verify-email-signin.ts` against the working database.)
+  model changes.
 
 The files run one after another (`vitest.config.ts`): they share one
 database, and each removes what it made. Every file starts through
 `__tests__/helpers/test-database.ts` - the guarded start in one place;
-a new file of this group uses it too. (Originally the two oldest files
-carried their own copy of it; all six start through the helper since
-2026-12-18.)
+a new file of this group uses it too.
 
 `npm test` does not run them. Say in the report whether you ran them.
-(Originally a plain run reported them as skipped, which was easy to
-read as a pass; since 2026-12-18 they are a group of their own that
-refuses to start without a database.)
 
 They create, change and delete rows, so they run only against a
 throwaway database. `lib/test-database-guard.ts` decides, and there is
@@ -316,9 +298,8 @@ nothing is left after `docker rm`. The run takes about two minutes -
 the registry's and the limiter's files a little under a minute each,
 because several of their tests wait out a time limit on purpose (3
 seconds for the registry, 2 for the limiter); the other four a few
-seconds together. (Originally about a minute: the two files ran at
-the same time until 2026-12-18, when one was found to delete test
-users the other was still using.)
+seconds together. The files must not run at the same time: one would
+delete test users another is still using.
 
 A route in these newer files is called with a real session:
 `__tests__/helpers/signed-in-request.ts` lets NextAuth's own
@@ -381,9 +362,8 @@ browser, by script or by hand:
   `email`, `email_verified`, `hd`). The test then does what a browser
   does: `POST /api/auth/signin/google`, take `state` from the returned
   address, `GET /api/auth/callback/google?state=...&code=...` with the
-  same cookies. Used on 2026-11-27 for the session-cookie guard (40
-  checks, plus the attack run against the code without the guard to
-  prove the method). It replaces Google's answer only. The scripts are
+  same cookies. Run the same checks against the code without the guard
+  as well, to prove the method. It replaces Google's answer only. The scripts are
   not in the repository.
 - **A built app is started with `node server.js -p <port>`**, not with
   `next start`: a production server refuses that
@@ -396,9 +376,8 @@ browser, by script or by hand:
   different callers. A few lines of `http.createServer` in front of
   the app, connecting from an address of their own, are a reverse proxy
   whose headers the test controls - enough to check a trusted proxy, a
-  caller that goes round it, and an entry point with a secret. Used on
-  2026-12-05 for the client address. It shows what the app does with a
-  given entry point.
+  caller that goes round it, and an entry point with a secret. It shows
+  what the app does with a given entry point.
 - **A stop signal cannot be sent to another process on Windows** - the
   target is simply ended. To exercise the server's orderly stop, load
   `server.js` in a small script, call its exported `main()`, and raise
@@ -421,6 +400,22 @@ a stand-in again:
 | `fetch-replies.ts` | scripted answers of `fetch` and the list of requests that were sent |
 | `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above) |
 | `test-database.ts`, `signed-in-request.ts` | the guarded start of a PostgreSQL test and a route called with a real session ("Tests against a real PostgreSQL" above) |
+
+Two scripts fill a library for checks by hand of the bulk operations:
+`scripts/seed-user-library.ts` (a preview unless `--commit`) and
+`scripts/seed-test-account.ts` (writes unless `--dry-run`). Both refuse
+any database that is not on this computer
+(`lib/local-database-guard.ts`), and that cannot be overridden.
+
+Three smoke scripts check by hand what no test does; how each is used
+is in its header. `npm run smoke:tmdb-cap` - after a change of the
+limiter in `lib/tmdb.ts` or of `TMDB_MAX_CONCURRENCY`; it calls the
+real TMDb and passes when the largest number of requests in flight is
+not above the cap and nothing was retried. `npm run smoke:tmdb-jitter` -
+after a change of the backoff; the retries have to wake spread over
+1000-1500 ms, not all at 1000. `npm run smoke:posters-ttl` - the
+150-day limit of the poster cache; it backdates and refreshes one real
+catalog row of the database it is pointed at.
 
 A thing goes there only when it is really repeated - three files, or
 two large copies. A `vi.mock` stays in the test file that needs it: it

@@ -3,7 +3,7 @@
 //   SlimRecommendation - exactly what `MediaItem.recommendationsJson` stores.
 //   RecommendationItem - the wire shape: slim + per-request `libraryStatus`.
 // `libraryStatus` is NEVER persisted: `MediaItem` is shared catalog and carries
-// no per-user state (CATALOG_MODEL.md), so the route overlays it from the
+// no per-user state (DATABASE.md), so the route overlays it from the
 // caller's `UserMedia` rows on every request. Field names mirror
 // `CollectionPayload.parts[].libraryStatus` so both feed the same card mappers.
 

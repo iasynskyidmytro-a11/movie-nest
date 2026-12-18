@@ -43,9 +43,6 @@ Treat them as the bedrock of the system:
    NextAuth's database sessions (they do not work with the Credentials
    provider behind the emailed code). A registry that cannot be asked
    is NOT a sign-out: the `session` callback must not throw then.
-   (Originally: "JWT strategy must remain stateless. No `Session`
-   table ... don't add a session store" - true until stage 2 of the
-   security work, 2026-11-26, which added the registry.)
    → `AUTH_AND_SECURITY.md → Session architecture`
 6. **Shared catalog must never become user-scoped.** `MediaItem`,
    `Person`, `PersonCredit` carry no per-user fields. Per-user state
@@ -213,7 +210,7 @@ Don't hardcode values the project already centralizes:
 | Env vars | `lib/env.ts` - validates the required ones at startup; import from it in new code. (Not a hard rule in the existing code: `lib/tmdb.ts`, `lib/auth.ts`, `lib/mailer.ts`, `proxy.ts` and a few others read `process.env` directly.) |
 | Rate limits | `lib/rate-limit.ts` (+ `lib/rate-limit-postgres.ts`, the production store) |
 | TMDB endpoints / image base | `lib/tmdb.ts` |
-| Cache TTLs | `lib/person-cache.ts` (`DETAILS_TTL_MS`, `CREDITS_TTL_HOT_MS`, `CREDITS_TTL_COLD_MS`); `lib/media-item-service.ts` (`POSTERS_TTL_MS`, `WATCH_PROVIDERS_TTL_MS`). **Hard cap: 180 days** — TMDb API ToU §1.C |
+| Cache TTLs | With their owners: `lib/person-cache.ts`, `lib/media-item-service.ts`, `lib/movie-collection-service.ts` - the constants are named in `DATABASE.md`, "Cache TTL policy". **Hard cap: 180 days** — TMDb API ToU §1.C |
 | Allowed origin | `NEXT_PUBLIC_APP_URL` |
 | Public route allowlists | `proxy.ts` |
 
@@ -268,11 +265,16 @@ All ingestion / enrichment flows must be idempotent — repeated runs
 must not duplicate `PersonCredit` or `Account`, must not corrupt
 `UserMedia`.
 
-### Soft-delete
+### Deleting rows
 
-Account deletion follows a soft-delete strategy (planned — see
-`KNOWN_ISSUES.md`). Don't permanently delete `User` records or bypass
-deletion safeguards without confirmation.
+- **Catalog rows are soft-deleted**, never removed: a title, person or
+  franchise that TMDb no longer has gets `tmdbDeletedAt`, and the next
+  successful refresh clears it (`DATABASE.md`, "Soft-delete").
+- **An account is hard-deleted, and that is final** - a decision
+  (`docs/ARCHITECTURE_DECISIONS.md`, "Account deletion is final"). The
+  one path is `POST /api/account/delete`, behind the emailed
+  confirmation. Don't add another path that deletes `User` rows, and
+  don't bypass or weaken its safeguards, without confirmation.
 
 ---
 
@@ -293,17 +295,15 @@ deletion safeguards without confirmation.
 - **Never expose secrets** — `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_SECRET`,
   `SMTP_PASS`, `DATABASE_URL`, `TMDB_API_TOKEN`, `RATE_LIMIT_KEY_SECRET` — in
   logs, error messages, responses, or test fixtures.
-- **Don't log passwords or tokens** even hashed. Don't echo request
-  bodies that may contain credentials.
+- **Don't log sign-in codes or tokens**, even hashed. Don't echo
+  request bodies that may contain them.
 - **`emailNormalized`** is the canonical auth lookup. Don't build
   new paths on the legacy raw-email fallback.
 - **Google account linking** = account-takeover-adjacent. It happens
   automatically at sign-in. The checks (Google `email_verified`,
   sub-not-linked-to-another-user, and proof of the mailbox - Google
   hosts it, or the emailed code was redeemed in the same browser) must
-  remain intact. (Originally a manual link flow from Settings, guarded
-  by an HMAC nonce and a bcrypt password re-auth; removed in stage 2 of
-  the passwordless work, 2026-11-23.)
+  remain intact.
 - **CSRF**: every state-changing route, public or signed-in, relies on
   `isSameOrigin` + the `Origin` header. Don't loosen.
 - **Every new state-changing route MUST include `isSameOrigin` defense.**
@@ -316,10 +316,8 @@ deletion safeguards without confirmation.
   session check, e.g., `POST /api/email-signin/request`). Applies to
   authenticated routes too, not just public ones — auth alone is not
   CSRF defense. Read-only `POST` routes (search endpoints that take a
-  query in the body) are out of scope. F6 sweep on 2026-05-17 normalized
-  this across the codebase; new routes must not drift back. Search for
-  the canonical pattern in `app/api/movies/route.ts` or any of the 15
-  routes that grep returns for `isSameOrigin`. The rule is enforced
+  query in the body) are out of scope. The canonical pattern is in
+  `app/api/movies/route.ts`. The rule is enforced
   by a test: `__tests__/integration/api-auth-guard.test.ts` walks every
   `app/api/**/route.ts` and fails on a state-changing handler that
   answers a request from another origin, and on any handler that
@@ -352,9 +350,9 @@ deletion safeguards without confirmation.
 - **Cache new shapes** at the right layer: per-request → no caching;
   cross-user catalog → `MediaItem`; people → `Person` /
   `PersonCredit` with `*SyncedAt` timestamps.
-- **TMDB errors** throw `Error("TMDb request failed: <status>")`. Map
-  status carefully (404 vs 502 split — see
-  `app/api/media/[mediaType]/[tmdbId]/route.ts`).
+- **TMDB errors** are `TmdbHttpError` (`lib/tmdb.ts`): check
+  `err.status`, never the message. Map the status carefully (404 vs
+  502 split — see `app/api/media/[mediaType]/[tmdbId]/route.ts`).
 
 ### Enrichment merge rules
 
@@ -418,22 +416,18 @@ sessionStorage, DB column), explicitly answer:
    returns unexpected shapes. Use defensive parsing (`?.`, `??`,
    `Array.isArray`) at the boundary; trust the shape only after validation.
 
-**This guideline exists because of two real bugs caught during review
-(2026-05-16):** the watch-providers region auto-detect set its
-`sessionStorage` flag outside the try/catch (locked non-UA users into
-default region after one failed PATCH), and `refreshMediaItem` planned
-to set `tmdbDeletedAt` on 404 but didn't initially clear it on 200
-(stale "deleted" badge would persist after TMDb restored a title). Both
-were missed during initial implementation but caught later. Avoid the
-class entirely by walking through points 1-5 above during code review.
+**Two bugs of this class, as examples:** a `sessionStorage` flag set
+outside the `try` / `catch` locks a person into a default after one
+failed request; a soft-delete mark that is set on a 404 and not cleared
+on a later 200 keeps a title "deleted" after TMDb has restored it. Walk
+through points 1-5 while writing the code, not after a bug report.
 
 ---
 
 ## 16. Common traps in this codebase
 
 - The composite-unique on `MediaItem` means **always** pass `mediaType`
-  alongside `tmdbId`. Endpoints that don't can return
-  `400 — Ambiguous tmdbId`.
+  alongside `tmdbId`.
 - `inWatchList` is hardcoded `true` on `POST /api/movies`. The flag
   is orthogonal to Nest/Wishlist; don't read it for placement.
 - `inLibrary` (in the People filmography projection) means
@@ -454,7 +448,7 @@ class entirely by walking through points 1-5 above during code review.
 
 ## 17. Architecture — new infrastructure must stay understandable, testable and replaceable
 
-**The rule (the owner, 2026-12-06):** new functionality must not only
+**The rule (the owner's):** new functionality must not only
 work and be secure today - it must stay understandable, testable and
 updatable in the future.
 
@@ -502,7 +496,7 @@ A plan for infrastructure work that does not answer all four is not
 ready to be approved.
 
 **A migration of authentication, sessions or the identity model - the
-owner's conditions (2026-12-06):**
+owner's conditions:**
 
 - **Must survive:** every existing account with its **user id**, every
   Google link (`Account` row), the whole library (`UserMedia`,
@@ -516,7 +510,7 @@ owner's conditions (2026-12-06):**
   database, with a plan for rolling it back.
 - A plan that cannot show each of these is not a plan.
 
-The project-specific status of this rule is kept in `internal/docs/project-context/AI_GUIDELINES_INTERNAL.md`.
+The project-specific status of this rule is kept in `internal/docs/project-context/AUTH_AND_SECURITY.md` ("Security hardening plan - status").
 
 ---
 

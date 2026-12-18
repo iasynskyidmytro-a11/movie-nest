@@ -518,7 +518,7 @@ export async function getBackdropsForMediaItem(
 // TMDb's /{movie|tv}/{id}/recommendations, behind the "More like this"
 // deep-dive. Cached on the MediaItem row and filled lazily on first open: of
 // tens of thousands of catalog titles only a few are ever opened, so an eager
-// fill would store and fetch data nobody reads (docs/plans/RECOMMENDATIONS.md).
+// fill would store and fetch data nobody reads (docs/project-context/DATABASE.md, "Cache TTL policy").
 // TTL: 30 days; TMDb's engine drifts slowly, and this is far under the
 // 6-month cache limit.
 const RECOMMENDATIONS_TTL_MS = 30 * 24 * 60 * 60 * 1000;

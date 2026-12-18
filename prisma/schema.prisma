@@ -168,8 +168,8 @@ model MediaItem {
   // Soft-delete marker. Set when TMDb removes a title (404 from
   // refreshMediaItem); auto-cleared back to NULL on next 200. Soft because
   // hard-delete would CASCADE to UserMedia and break user libraries.
-  // See docs/plans/STALE_REFRESH_VIA_TMDB_CHANGES.md for surface-by-surface
-  // filtering rules.
+  // See docs/project-context/DATABASE.md, "Soft-delete", for the filtering
+  // rules of each surface.
   tmdbDeletedAt    DateTime?
   trailerSite      String?
   trailerKey       String?
@@ -224,7 +224,7 @@ model MediaItem {
   watchProvidersJson      Json?
   watchProvidersSyncedAt  DateTime?
   // Cached `belongs_to_collection` reference from `/movie/{id}`. Slim shape
-  // `{ id, name, posterPath, backdropPath }` — see docs/plans/COLLECTIONS.md.
+  // `{ id, name, posterPath, backdropPath }` — see docs/project-context/DATABASE.md.
   // Populated by `mediaItemFromMovieDetails` on every MediaItem upsert/refresh
   // (rides the existing /movie/{id} fetch — zero added TMDb calls). TV rows
   // stay NULL (TMDb has no TV-side collection field). Drift heals on next
@@ -443,7 +443,7 @@ model TmdbSearchCache {
 // `TopMovieRanking.tmdbId`.
 //
 // Lazy-fill: populated on first open of the Collection modal for that id
-// (see docs/plans/COLLECTIONS.md → Update strategy Layer 2). Read-path TTL
+// (see docs/project-context/DATABASE.md, "Cache TTL policy"). Read-path TTL
 // ~30 days — collections grow ≤ 1×/year per active franchise so 30d is
 // comfortably fresh. Stale-on-read re-fetches `/collection/{id}` and
 // overwrites `partsJson` + bumps `syncedAt`. New parts (a freshly-shipped
@@ -469,7 +469,7 @@ model MovieCollection {
   // `computeWeightedRating` in `lib/movie-collection-service.ts`. NULL is
   // a valid value (collection with no rated parts; pre-Step-3-backfill
   // rows). The `/franchises` sidebar query sorts NULLS LAST so unrated
-  // rows fall to the tail of the Rating sort. Step 2 of FRANCHISES_PAGE.md.
+  // rows fall to the tail of the Rating sort.
   weightedRating Float?
 
   // Denormalized total vote_count summed over RELEASED parts only
@@ -491,8 +491,8 @@ model MovieCollection {
   // `append_to_response=images` on `/collection/{id}`. No separate
   // syncedAt — the existing `syncedAt` is the single freshness marker
   // for both the metadata and the posters list (one TTL, one refresh
-  // path). Powers the per-user poster picker on /franchises (Tier 2
-  // of docs/plans/FRANCHISE_POSTER_PICKER.md). NULL until first refresh
+  // path). Powers the per-user poster picker on /franchises
+  // (docs/project-context/FEATURES.md, § 9). NULL until first refresh
   // touches the row after the column was added.
   postersJson    Json?
 
@@ -525,7 +525,7 @@ model MovieCollection {
 // means DELETing the row (PATCH `/api/collections/[id]/poster-override`
 // body `posterPath: null`), not nulling the column. Mirrors the
 // `UserMedia.posterPathOverride` pattern but at the franchise level.
-// Tier 2 of docs/plans/FRANCHISE_POSTER_PICKER.md.
+// See docs/project-context/FEATURES.md, § 9 ("The franchise poster").
 model UserMovieCollection {
   id                  String   @id @default(cuid())
   userId              String

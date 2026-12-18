@@ -92,17 +92,17 @@ already in the library:
   See [`docs/project-context/DATABASE.md`](docs/project-context/DATABASE.md).
 - **A resilient TMDB client** - `lib/tmdb.ts`: a process-wide concurrency
   limit, retries with exponential backoff and jitter, `Retry-After`
-  support. Explained in
-  [`docs/knowledge-base/tmdb-fetch-mechanics.md`](docs/knowledge-base/tmdb-fetch-mechanics.md).
+  support. Why it is built this way:
+  [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md).
 - **Database-first search** - `lib/media-search.ts` queries the local
   catalog through a trigram index before falling back to TMDB.
 - **One details dialog with a navigation stack** - `contexts/deep-dive-context.tsx`
   and `components/deep-dive/`: drill from a ranking to a title to its
   franchise and back, with the data cached on each stack entry.
-  See [`docs/architecture/DEEP_DIVE_ONE_PAGER.md`](docs/architecture/DEEP_DIVE_ONE_PAGER.md).
-- **Tests** - 2,481 tests in 94 files, among them guards that walk every
-  API route and fail on a handler that answers without a session or accepts
-  a request from another origin (`__tests__/integration/api-auth-guard.test.ts`).
+  See [`docs/architecture/deep-dive-navigation.md`](docs/architecture/deep-dive-navigation.md).
+- **Tests** - among them guards that walk every API route and fail on a
+  handler that answers without a session or accepts a request from another
+  origin (`__tests__/integration/api-auth-guard.test.ts`).
 
 ## Getting started
 
@@ -149,8 +149,51 @@ Notes:
   by scripts (see "Ranking snapshot architecture" in
   [`docs/project-context/PROJECT_OVERVIEW.md`](docs/project-context/PROJECT_OVERVIEW.md)).
 
-The full setup, including Google OAuth and mail, is in
-[`docs/AUTH_SETUP.md`](docs/AUTH_SETUP.md).
+Every setting is listed and explained in `.env.example`. The database
+variables must be in `.env` (the Prisma CLI and Docker Compose read only
+that file); the others may be in `.env` or `.env.local`. Neither file is
+tracked by Git.
+
+### Google sign-in (optional locally)
+
+1. In the Google Cloud Console (APIs & Services → Credentials) create an
+   **OAuth 2.0 Client ID** of the type **Web application**.
+2. Add the authorized redirect URI
+   `http://localhost:3000/api/auth/callback/google` (for a deployment:
+   the same path on its own domain).
+3. Put the client id and the client secret into `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`.
+
+While the consent screen is in Testing mode, only the Google accounts
+added there can sign in. A Google account on an address that Google does
+not host (neither Gmail nor Google Workspace) is asked once to confirm
+the address with an emailed code, so for those accounts Google sign-in
+needs working mail too.
+
+### Mail (optional locally)
+
+Any SMTP service works (`SMTP_*`, `FROM_EMAIL`); mail is sent over TLS
+only. Without it you can still sign in locally, because the code is
+printed to the server console; deleting an account cannot be tried,
+because its confirmation link is only ever emailed.
+
+### What a production start needs
+
+`lib/env.ts` checks the settings when the server starts. With a required
+one missing or wrong, a production server serves nothing: every request
+is answered `500` and the reason is in the log.
+
+- The database of its own, with the migrations applied by
+  `npm run db:migrate` before the app starts - a build does not apply
+  them, and without the tables nobody can sign in.
+- `NEXTAUTH_SECRET` - a random value (`openssl rand -base64 32`);
+  `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` - the public address.
+- Working mail: sign-in by code and account deletion depend on it.
+- `RATE_LIMIT_STORE=postgres` and a `RATE_LIMIT_KEY_SECRET` of at least
+  32 characters that is not the value of `NEXTAUTH_SECRET`.
+- `CLIENT_IP_TRUST` and what its mode needs, matching what stands in
+  front of the app.
+- The start command `npm start` (`node server.js`), never `next start`.
 
 ## Checks
 
@@ -195,7 +238,6 @@ proxy.ts      route protection (Next.js 16's name for middleware)
 | API | [`docs/project-context/API_FLOW.md`](docs/project-context/API_FLOW.md) |
 | Features | [`docs/project-context/FEATURES.md`](docs/project-context/FEATURES.md) |
 | Architecture decisions | [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) |
-| Known issues | [`docs/project-context/KNOWN_ISSUES.md`](docs/project-context/KNOWN_ISSUES.md) |
 
 ## How it is built
 

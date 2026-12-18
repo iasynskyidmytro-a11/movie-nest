@@ -121,7 +121,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
 
 // Per-user overlay: per media type in the list, two batched reads on existing
 // indexes - the caller's UserMedia rows and a soft-delete probe (items whose
-// MediaItem has `tmdbDeletedAt` are dropped, see CATALOG_MODEL.md).
+// MediaItem has `tmdbDeletedAt` are dropped, see DATABASE.md, "Soft-delete").
 //
 // Every lookup is keyed with buildLibraryId: TMDb's movie and tv id spaces
 // overlap (87108 is both a movie and a series), so a plain tmdbId match could

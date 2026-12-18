@@ -19,7 +19,7 @@ interface FranchisesDashboardProps {
 // state, with the filter bar above a FranchisesList | FranchisesDetailPane
 // grid.
 
-// Filter predicates - keep in sync with docs/plans/FRANCHISES_PAGE.md.
+// Filter predicates - keep in sync with docs/project-context/FEATURES.md, § 9.
 // "Popular" is the default (any cached franchise with >= 2 released parts).
 function applyFilter(rows: FranchiseSidebarRow[], filter: FranchiseFilter): FranchiseSidebarRow[] {
   switch (filter) {

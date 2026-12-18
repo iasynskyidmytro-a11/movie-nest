@@ -95,28 +95,22 @@ assumed - for every `try/catch`, external call and state flag: § 15 there.
 | The task touches | Read |
 |---|---|
 | Architecture, the stack, the layers | `docs/project-context/PROJECT_OVERVIEW.md` |
-| Database / Prisma | `docs/project-context/DATABASE.md` |
-| Auth / sessions / OAuth | `docs/authentication-explained.md` (overview), `internal/docs/project-context/AUTH_AND_SECURITY.md` (the detailed reference) |
-| Security details, secrets and env files | `internal/docs/project-context/AUTH_AND_SECURITY.md` |
-| Local database in Docker: password, network exposure, backup / restore | `internal/docs/project-context/DATABASE_LOCAL.md` |
+| Database / Prisma, the shared catalog model | `docs/project-context/DATABASE.md` |
+| Auth / sessions / OAuth, redirects | `docs/authentication-explained.md` (overview), `internal/docs/project-context/AUTH_AND_SECURITY.md` (the detailed reference) |
+| Security details, how a secret is handled | `internal/docs/project-context/AUTH_AND_SECURITY.md` |
+| Local operations: the rules of the local environment, environment files, the local database (password, network exposure, backup / restore), changing dependencies | `internal/docs/project-context/DATABASE_LOCAL.md` |
 | How the app is started (`server.js`), the caller's network address, trusted proxies | `internal/docs/project-context/AUTH_AND_SECURITY.md` ("Client address") |
-| Routing / middleware / redirects | `docs/project-context/ROUTING.md` |
-| Pages / UI logic | `docs/project-context/PAGES.md` |
 | API / server actions | `docs/project-context/API_FLOW.md` |
-| Feature behavior | `docs/project-context/FEATURES.md` |
+| Feature behavior, pages | `docs/project-context/FEATURES.md` |
 | Bulk import from folder (Transfer page) | `docs/project-context/BULK_IMPORT.md` |
-| Tech debt / fragile areas | `docs/project-context/KNOWN_ISSUES.md`; the internal part: `internal/docs/project-context/KNOWN_ISSUES_INTERNAL.md` |
-| Shared catalog model | `docs/agent-operations/CATALOG_MODEL.md` |
+| Library status across surfaces; the DeepDive window | `docs/architecture/media-status-architecture.md`; `docs/architecture/deep-dive-navigation.md` |
 | Architecture decisions | `docs/ARCHITECTURE_DECISIONS.md` |
 | Go-live / pre-prod blockers | `internal/docs/PRE_PRODUCTION_CHECKLIST.md` |
-| Future-improvement ideas (unscheduled) | `docs/FUTURE_IMPROVEMENTS.md` |
-| Everything still open (an index into the docs above) | `internal/docs/OPEN_ISSUES_REGISTER.md` |
-| Non-obvious invariants and gotchas, one line each with a pointer | `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md`; the local environment part: `internal/docs/agent-operations/INVARIANTS_LOCAL.md` |
-| Where things live | `docs/agent-operations/REPO_NAVIGATION_MAP.md` |
-| Step-by-step procedures: a new API route, a schema change, a new page | `docs/agent-operations/TASK_PLAYBOOK.md` |
+| Everything still open: defects, risks, debt, ideas | `internal/docs/OPEN_ISSUES_REGISTER.md` |
+| Fragile areas of sign-in, configuration and operations | `internal/docs/project-context/KNOWN_ISSUES_INTERNAL.md` |
+| Non-obvious invariants and gotchas, one entry each with a pointer | `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md` |
 | Known failure modes | `docs/agent-operations/DEBUGGING_GUIDE.md` |
 | How tests are written, their groups and commands | `docs/agent-operations/TESTING_STRATEGY.md` |
-| Which document a change can make untrue | `docs/agent-operations/DOCUMENTATION_SYNC_POLICY.md` |
 
 ## Checks
 
@@ -234,8 +228,8 @@ not repeated here. What follows from them for a task:
 - A significant architectural decision and its reason are kept in the
   documentation, also when the reason is what the design replaced. The
   history of ordinary changes is in Git.
-- A document is brought up to date in the task that makes it untrue;
-  `docs/agent-operations/DOCUMENTATION_SYNC_POLICY.md` says where to look.
+- A document is brought up to date in the task that makes it untrue; the
+  table of "Where to read" says which document covers what was changed.
   A change that makes no document untrue needs no documentation.
 - No new document, report or note file without a practical need.
 - Project documentation, comments, instructions for agents, test names

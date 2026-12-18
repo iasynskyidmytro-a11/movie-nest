@@ -54,7 +54,7 @@ type CollectionResponse = {
 // Library-status overlay in two bulk queries (MediaItem + UserMedia), like
 // attachLibraryStatus in app/api/people/[id]/route.ts but simpler: every
 // part is a movie, so one tmdbId set with `mediaType = 'movie'` suffices.
-// Parts whose MediaItem is soft-deleted are dropped (CATALOG_MODEL.md); parts
+// Parts whose MediaItem is soft-deleted are dropped (DATABASE.md, "Soft-delete"); parts
 // never imported keep EMPTY_LIBRARY_STATUS - the "add me" case of the modal.
 async function attachLibraryStatus(
   parts: MovieCollectionPart[],

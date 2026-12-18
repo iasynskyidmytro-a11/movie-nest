@@ -1,229 +1,146 @@
-# Bulk Import (Folder)
+# Bulk import (folder)
 
-> **Not offered in the interface yet.** The `/transfer` page that hosts
-> this flow has no nav item or link, and `proxy.ts` redirects `/transfer`
-> → `/nest`. See ROUTING.md for the redirect entry.
-
-```
-Source of truth: lib/bulk-import-parser.ts · app/api/movies/bulk-import/* ·
-                 components/bulk-import-dialog.tsx · components/bulk-import/* ·
-                 components/transfer-explorer.tsx
-```
-
-> The "Import from folder" flow on `/transfer`. User picks a directory on
-> their disk; client parses filenames; server matches against TMDB;
-> matched items land in the user's Nest or Wishlist.
+> The specification of "Import from folder": the user picks a directory
+> on their disk, the browser parses the file names, the server matches
+> them against TMDb, and the matched movies land in the user's Nest or
+> Planned list (`wishlist` in code).
 >
-> Files never leave the device — only parsed titles, years, and
-> (after preview) resolved tmdbIds are sent to the server. Folder import
-> is movie-only: every `ImportItem` has `mediaType: 'movie'` (literal
-> type pin in the parser), and the wire format omits the field.
+> **Source of truth:** `lib/bulk-import-parser.ts` (names),
+> `lib/media-item-service.ts` (`findMovieByTitleYear`,
+> `findTmdbMovieMatch`), `app/api/movies/bulk-import/*` (the two
+> routes), `components/bulk-import-dialog.tsx` and
+> `components/bulk-import/*` (the dialog).
 
----
+Three rules hold everywhere below:
 
-## Where the feature lives
+- **Files never leave the device.** Only parsed titles, years and, after
+  the preview, resolved TMDb ids are sent to the server.
+- **Movie-only.** Every item is a movie: the parser pins
+  `mediaType: 'movie'`, the wire format omits the field, and the server
+  ignores a stray `mediaType`. TV episodes are rejected up front.
+- **A year is required.** See "Year requirement (rationale)".
 
-| Concern | File |
-|---|---|
-| Page wrapper | `app/(app)/transfer/page.tsx` (server component, auth via `app/(app)/layout.tsx`) |
-| Top-level UI | `components/transfer-explorer.tsx` (Import / Export toggle, folder/CSV/JSON sub-tabs) |
-| Folder-import dialog | `components/bulk-import-dialog.tsx` (`BulkImportFlow` + `BulkImportDialog` wrapper) |
-| Its three steps | `components/bulk-import/step1-pick.tsx`, `step2-review.tsx` + `step2-row.tsx`, `step3-progress.tsx`; shared types and limits in `bulk-import-types.ts` |
-| Parser (pure, no I/O) | `lib/bulk-import-parser.ts` |
-| Preview endpoint (read-only dry-run) | `app/api/movies/bulk-import/preview/route.ts` |
-| Import endpoint (writes) | `app/api/movies/bulk-import/route.ts` |
-| TMDB type-specific search helpers | `lib/tmdb.ts → searchMovieByTitle` / `searchTvByTitle` |
-| Tests | `__tests__/unit/bulk-import-parser.test.ts` (parser, 64 tests) · `__tests__/integration/bulk-import.test.ts` (import endpoint) · `__tests__/integration/bulk-import-preview.test.ts` (preview endpoint) |
+**Not offered in the interface yet.** The flow lives on `/transfer`,
+which has no nav item or link, and `proxy.ts` redirects `/transfer` to
+`/nest`. The redirect covers the page only: the two API routes answer
+a signed-in caller as described here.
 
 ---
 
 ## User flow
 
-Three steps inside one modal-style flow (`BulkImportFlow`). Same flow runs
-inline on `/transfer → Import → From Folder`.
+Three steps in one flow (`BulkImportFlow`, "the dialog" below),
+rendered inline on `/transfer` under Import, From Folder.
 
-### Step 1 — Pick folder
+### Step 1 - Pick folder
 
-- Three card-based path indicators ("Pick folder → Verify items → Import")
-  spell out the journey. All three are styled with the accent palette so
-  the user sees the full happy-path before committing.
-- Centered "Choose folder…" button triggers a hidden
-  `<input type="file" webkitdirectory>` element. The browser shows its
-  native confirm prompt ("Upload N files to this site?") — there is no
-  way to suppress it; this is a Web-platform privacy gate.
-- Above the button: "File naming requirements" block — typography-driven
-  (no card chrome), two columns:
-  - **Left column** stacks two patterns:
-    - **Blu-ray / DVD folders**: `Title (Year)/BDMV/…` and
-      `Title (Year)/VIDEO_TS/…` — 4-digit year required on the parent folder.
-    - **Movies**: `Title (Year).ext` — 4-digit year required.
-  - **Right column**:
-    - **Works with**: three concrete examples — `The Dark Knight (2008).mkv`,
-      `Interstellar (2014)/BDMV/…` (Blu-ray disc), `Avengers (2010)/VIDEO_TS/…`
-      (DVD disc).
-    - **Off-pattern names**: short note that off-pattern files may still
-      import but matching is best-effort; recommends renaming to
-      `Title (Year).ext` for consistent results. The paragraph is
-      width-capped (`max-w-[22rem]`) so it doesn't stretch the column.
-- Below the columns: orange TV-series carve-out — "TV series are not
-  supported by folder import. Add series manually through Search."
-  Folder import is movie-only end-to-end.
-- Inline note: "Up to 500 entries per import. One movie = 1 entry.
-  Folder size doesn't matter, only the preview list is capped."
+- The step shows the naming requirements - `Title (Year).ext` for a
+  movie file, `Title (Year)/BDMV/...` or `Title (Year)/VIDEO_TS/...`
+  for a disc backup, a 4-digit year in both - and says that off-pattern
+  names may still import with less reliable matching, that TV series
+  are not supported ("Add series manually through Search"), and that an
+  import takes up to 500 entries, one movie being one entry.
+- "Choose folder" opens the browser's directory picker. The browser's
+  own prompt ("Upload N files to this site?") cannot be suppressed - it
+  is a privacy gate of the web platform.
+- **Nothing picked.** An empty folder and a cancelled picker look the
+  same to the page, so both get the toast "No importable movie files
+  found" - an explicit cancel too; that is the accepted compromise. A
+  folder without a single movie candidate gets the same toast with the
+  naming hint. The flow stays on step 1.
 
-**Empty / canceled pick handling.** The picker fires no `change` event
-when the user picks an empty folder (Chrome / Edge silently drop the
-selection) or cancels with Esc / Cancel button. To keep the user from
-being stranded staring at silence, `Step1Pick` listens for the native
-`cancel` event on the input and toasts "No importable movie files found"
-with the description "No folder was selected, or the folder is empty.
-Pick a folder containing video files." A `pickerPendingRef` flag is set
-on button click and cleared on either `change` or `cancel`, so the toast
-can't fire from unrelated sources. Side-effect: an explicit user cancel
-also produces this toast — accepted compromise since browsers don't
-expose a way to distinguish.
+### Step 2 - Verify items
 
-### Step 2 — Verify items
+The names are parsed in the browser, then the preview - a read-only dry
+run - asks the server what each row matches.
 
-After the folder is picked, the browser hands `BulkImportFlow.handleFiles`
-a `FileList`. The flow:
+- **While the preview runs** the table is hidden behind a progress
+  block and the actions are disabled: a half-badged table is confusing,
+  and every preview event would re-render the whole table.
+- **A row** has a checkbox, an editable title and year, a destination
+  (Nest by default, or Planned), the match pill - High (exact year),
+  Medium (±1 year), Low (weak title match), Ambiguous, No match - and
+  the match details: "(year mismatch)", "(title mismatch)", "Matched
+  from TV catalog: <name>", or "Multiple matches - select one" with the
+  candidates.
+- **Ticked by default:** rows the parser is sure of (high and medium).
+  The preview unticks rows already in the library and rows without a
+  match; the user can tick a row without a match back.
+- **A row already in the library is locked**: its checkbox and its
+  fields are disabled, and a badge stands instead of the destination
+  ("Conflict policy").
+- **An ambiguous row is not imported until the user picks a
+  candidate**, and does not count as selected before that.
+- **Edited fields** get an amber ring; Reset restores the parsed title
+  and year and keeps the tick and the destination. A row can be removed.
+- **Batch actions:** select all, deselect all, all to Nest, all to
+  Planned, and a filter by the match outcome.
+- **Skipped report**, collapsible: "N files were not added to the
+  import list", counted per reason ("Which files become candidates").
+- **Import is disabled** while the preview runs, when nothing valid is
+  ticked (an empty title, a year outside 1888..2100) and above 500
+  ticked rows; from 100 on, a note estimates how long the import takes.
 
-1. If `rawFiles.length === 0` (browser fired `change` with empty list —
-   Firefox shape) → toast "No importable movie files found / The selected
-   folder appears to be empty or contains no files the browser can read."
-   and stay on Step 1.
-2. Maps each `File` to `{ relativePath: file.webkitRelativePath || file.name }`.
-3. Calls `analyzeDirectory(entries)` from the parser → `{ items, skipped }`.
-4. If `items.length === 0` (parser found no movie candidates — only
-   non-video / hidden files, or only `series-episode` rejects) → toast
-   "No importable movie files found / Choose video files named like
-   Title (Year), or Blu-ray/DVD folders that contain BDMV or VIDEO_TS
-   files." and stay on Step 1.
-5. Otherwise transitions to Step 2 with the parsed items + skipped report.
-6. Triggers `runPreview(items)` in the background — the read-only dry-run.
+Two things the code does that follow from the order of the steps:
 
-**Preview-loading state.** Until the dry-run completes, Step 2 hides the
-table and shows a centered progress block (`<PreviewProgress>`):
-"Scanning your library — N / Total files, X%". Action buttons are
-disabled. Reasons:
-- UX: half-badged / half-not table is confusing.
-- Perf: every preview event triggers a `setItems` (auto-uncheck for
-  already-in rows). With 200+ rows React would re-render the whole table
-  on each event. Hiding the table while preview streams keeps the UI
-  snappy regardless of folder size.
+- The preview runs once, on the parsed names. Editing a title or a year
+  afterwards does not run it again: a row the preview matched is
+  imported by the id the preview found, and an edit changes what is
+  looked up only for a row that has no such id.
+- The preview is best-effort. When its request fails, the table appears
+  with the parser's confidence in place of a match, and the import
+  resolves every row by itself.
 
-**Loaded state.** Table appears with one row per parsed item. Columns
-(left → right):
-- Checkbox — selected by default for high+medium confidence; unchecked
-  for low; **locked** for already-in-library rows (preview marked them).
-- Title — inline-editable input.
-- Year — inline-editable number input.
-- Destination — Nest/Wishlist Select. Replaced by `<LibraryBadge>` for
-  already-in rows (we never move existing rows on bulk-import; conflict
-  policy enforces). No "Type" column — folder import is movie-only.
-- Match — outcome pill: High (exact-year hit), Medium (±1 year), Low
-  (weak title match), Ambiguous (multiple candidates), No match.
-- Match details — secondary explanation when the match isn't clean:
-  "(year mismatch)", "(title mismatch)", "Matched from TV catalog: <name>"
-  for `tv fallback` rows, "Multiple matches — select one" for ambiguous,
-  or em-dash for clean exact matches.
-- (rightmost) Reset (↺, only when user edited a field) + Trash 🗑 actions.
+### Step 3 - Import
 
-**"Edited" indicator.** When the user changes title/year/type from the
-parser-default, the field gets an amber ring. The Reset button restores
-all three to the parsed values; selection + destination are preserved
-(those are user-intent fields, not parsed values).
-
-**Skipped report.** Below the table, collapsible: "N files were not added
-to the import list" with per-reason counts. The full SkipReason union is
-defined in `lib/bulk-import-parser.ts`:
-- `not-video` — subtitles, NFOs, posters, etc.
-- `hidden` — `.DS_Store`, `Thumbs.db`, `desktop.ini`, dotfiles.
-- `series-episode` — file name carries an episode marker (S01E01, 1x01,
-  "Season N Episode N"). Folder import is movie-only — TV episodes are
-  rejected up-front, even when the filename also has a clean title + year.
-- `no-year` — movie filename or disc-root folder where the parser found
-  no 4-digit year.
-
-**Action bar (bottom).** "← Pick a different folder" · "Cancel" · "Import N items".
-Import disabled while preview-loading or selection is empty.
-
-### Step 3 — Import
-
-On Import click:
-1. The flow aborts the preview (frees TMDB calls) and POSTs to
-   `/api/movies/bulk-import` with the selected items.
-2. For each item, the resolved `tmdbId` from preview is forwarded so the
-   server skips its own TMDB search. Items the user re-checked after
-   preview marked them already-in-library still go through (server treats
-   them as `already-in-library` no-op; idempotent).
-3. SSE stream returns one event per item:
-   `{ index, status: 'added' | 'already-in-library' | 'no-match' | 'failed',
-   tmdbId?, matchedTitle?, matchedYear?, error? }`.
-4. UI shows a progress bar (`done / total`, %) plus a live log of each
-   row's outcome. The log uses `[scrollbar-gutter:stable]` so new entries
-   don't cause horizontal layout jumps when overflow first appears.
-5. Final `event: done` carries the summary `{ added, alreadyInLibrary, noMatch, failed }`.
-   Summary cells (4 columns: Added / Already in library / No match / Failed)
-   appear at the bottom in matching colours.
-6. "Done" button → `router.refresh()` so `/nest` and `/wishlist` see the
-   newly added items.
-
-**Cancellation.** Clicking Cancel mid-import shows a `confirm()`:
-"Import is still running. Cancel? Already-imported items stay in your
-library." Aborts the SSE fetch via `AbortController`. Already-written
-`UserMedia` rows stay (idempotent on retry).
+- The dialog stops a preview that is still running and sends the ticked
+  rows. A row carries the `tmdbId` the preview resolved, or the
+  candidate the user picked, so the server does not search again.
+- A progress bar and a live log show the outcome of every row; at the
+  end four counters - Added, Already in library, No match, Failed.
+  "Done" refreshes the server data, so `/nest` and `/wishlist` show
+  the new titles.
+- **Cancel while the import runs** asks first: "Import is still
+  running. Cancel? Already-imported items stay in your library." The
+  request is aborted; rows already written stay.
+- A request refused before the stream starts (a validation error, a
+  request limit) is shown as "Import failed" with the server's message.
 
 ---
 
-## Parser — `lib/bulk-import-parser.ts`
+## Parser - `lib/bulk-import-parser.ts`
 
-Pure functions, no I/O. Two main entry points:
+Pure functions, no I/O: `parseFilename(name)` → `{ title, year,
+confidence }` for one file or folder name, and
+`analyzeDirectory(entries)` → `{ items, skipped }` for a whole pick.
 
-- `parseFilename(name)` → `{ title, year, confidence }` for one filename
-  or folder name.
-- `analyzeDirectory(entries)` → `{ items: ImportItem[], skipped: SkippedFile[] }`
-  for a full directory walk.
+### Which files become candidates
 
-### Supported video extensions
+Each file is classified in this order; the first rule that fits wins:
 
-Whitelist (case-insensitive) — anything else gets `not-video` skip:
+1. **Inside a disc backup** (`BDMV` or `VIDEO_TS` on its path): the
+   folder above the marker is ONE movie. See "Disc backups".
+2. **`hidden`** - the name starts with a dot (`.DS_Store`).
+3. **`not-video`** - the extension is not on the whitelist
+   (case-insensitive): `.mkv .mp4 .avi .mov .m4v .wmv .ts .webm .mpg
+   .mpeg .flv`. Subtitles, NFO files, posters.
+4. **`series-episode`** - the name carries an episode marker.
+5. **`no-year`** - no 4-digit year can be read from the FILE name. The
+   parent folder is never used for a plain video file: `The Dark Knight
+   (2008)/movie.mkv` is skipped, not imported as that film.
+6. Otherwise the file is a movie candidate.
 
-```
-.mkv  .mp4  .avi  .mov  .m4v  .wmv  .ts  .webm  .mpg  .mpeg  .flv
-```
-
-Disc-backup container files (`.m2ts`, `.vob`, `.ifo`, `.bup`, `.clpi`,
-`.mpls`, `.bdmv`) are NOT in the whitelist but are silently swallowed
-when found inside a `BDMV`/`VIDEO_TS` parent — they don't pollute the
-skipped report. See "Disc backups" below.
-
-### Supported filename patterns — movies
-
-All five separator variants between Title and Year are recognised. The
-year can sit in `( )` or `[ ]` or just follow the title with any of
-`space`, `.`, `_`, `-` between them.
-
-| Pattern | Example | Result |
-|---|---|---|
-| `Title (Year).ext` | `The Dark Knight (2008).mkv` | `{title: "The Dark Knight", year: 2008}` |
-| `Title [Year].ext` | `Pulp Fiction [1994].mp4` | `{title: "Pulp Fiction", year: 1994}` |
-| `Title.Year.ext` | `Memento.2000.avi` | `{title: "Memento", year: 2000}` |
-| `Title_Year.ext` | `memento_2000.mp4` | `{title: "Memento", year: 2000}` |
-| `Title-Year.ext` | `the-matrix-1999.mkv` | `{title: "The Matrix", year: 1999}` |
-| `Title Year.ext` | `Inception 2010.mp4` | `{title: "Inception", year: 2010}` |
-| Mixed separators + tech tags | `Inception.2010.1080p.BluRay.x265.mkv` | `{title: "Inception", year: 2010, confidence: high}` (tags stripped) |
-| Generic filename in named folder | `The Dark Knight (2008)/movie.mkv` | `{title: "The Dark Knight", year: 2008}` (folder fallback for stems `movie`/`film`/`video`/`main`/`index`; confidence demoted high → medium) |
+Reasons 2 to 5 (and a disc folder without a year) are what the skipped
+report counts. The dialog's labels: "Hidden / system file", "Not a video
+file", "TV episode files are not supported", "Missing year - rename to
+"Title (Year).ext" to include".
 
 ### Episode-marker rejection (movie-only contract)
 
-Folder import is **movie-only** — every emitted `ImportItem` has
-`mediaType: 'movie'` (the literal type pin in `lib/bulk-import-parser.ts`).
-The parser does not detect episodes, walk season folders, or consolidate
-box sets. Files whose names carry an episode marker are rejected up
-front via `isEpisodeLikeFilename(name)` and routed to the
-`'series-episode'` skipped bucket — even when the filename also has a
-clean title + year (`Show.2022.S01E01.WEB-DL.mkv`).
+The parser does not detect series, walk season folders or consolidate
+box sets. A file whose name carries an episode marker is rejected even
+when the name also has a clean title and year
+(`Show.2022.S01E01.WEB-DL.mkv`).
 
 | Pattern detected as TV episode (rejected) | Example |
 |---|---|
@@ -237,296 +154,314 @@ parseable as movies): `1920x1080` (resolution), `2049 (2017)` (sequel
 year), `01. Captain America (2011)` (track-number prefix), `300.2006`
 (numeric title).
 
-### Supported filename patterns — disc backups
+### Title and year from a name
+
+The year can sit in `( )` or `[ ]`, or just follow the title after a
+space, `.`, `_` or `-`.
+
+| Pattern | Example | Result |
+|---|---|---|
+| `Title (Year).ext` | `The Dark Knight (2008).mkv` | `The Dark Knight`, 2008 |
+| `Title [Year].ext` | `Pulp Fiction [1994].mp4` | `Pulp Fiction`, 1994 |
+| `Title.Year`, `Title_Year`, `Title-Year`, `Title Year` | `Memento.2000.avi`, `memento_2000.mp4`, `the-matrix-1999.mkv`, `Inception 2010.mp4` | `Memento`, 2000; `The Matrix`, 1999; `Inception`, 2010 |
+| Mixed separators + tech tags | `Inception.2010.1080p.BluRay.x265.mkv` | `Inception`, 2010 (tags stripped) |
+
+- **Separators** `.`, `_`, `-`, `+` become spaces. A bracketed group
+  without a 4-digit number (`[RARBG]`, `(Extended)`) is dropped as a
+  release tag; a bracket with a year is kept.
+- **Tech tags are stripped before the year is looked for**, twice: once
+  before the separators are normalised (so `WEB-DL` and `H.264` are
+  still whole) and once after (tags that the bracket removal exposed).
+
+  ```
+  Quality:    2160p, 1080p, 720p, 480p, 4k, uhd
+  Source:     bluray, blu-ray, brrip, bdrip, webrip, web-dl, web-dlrip,
+              dlrip, hdrip, dvdrip, hdtv, pdtv, dvdscr
+  Codec:      x264, x265, h264, h265, hevc, avc
+  Audio:      aac, ac3, dts, dts-hd, truehd, mp3, flac
+  Edition:    repack, proper, extended, remastered, unrated,
+              directors.cut, final
+  Color:      10bit, 8bit, hdr, hdr10, sdr, dv, imax
+  Streamer:   amzn, nf, hulu, dsnp, atvp
+  Group:      rarbg, yify, yts.<tld>, ettv, evo, galaxy
+  AI/upscale: upscale, ai-upscale
+  ```
+
+  `max` (a streaming tag) is left out on purpose: it would cut "Mad
+  Max" and "Max Payne".
+- **The title is title-cased**; small words stay lowercase in the
+  middle, and a word with a digit is kept as written.
+
+### Several years in one name
+
+Only 4-digit numbers inside the valid range count as years. A year is
+"trailing" when no word follows it.
+
+| Shape | Example | Result |
+|---|---|---|
+| One trailing year | `Memento 2000` | that year; **high** |
+| One year, unknown words after it | `Coyote Ugly 2000 Web Dlrip 265` | the year, the text before it as the title; **medium** |
+| Two or more trailing years | `the_primal_vision_1990_2001`, `Some Doc 1985 (2010)`, `thing 1990 1995 2000` | the EARLIEST is the release year (the later ones are usually a re-release, a restoration or an encoder's year); all of them leave the title; **medium** |
+| A year inside the title + a trailing year | `2001 A Space Odyssey (1968)` | the trailing year (the latest, when there are several - then **medium**); the inner one stays in the title; **high** |
+| A number above the range | `Blade.Runner.2049.2017.mkv` | `2049` is not a year, so it stays in the title; 2017; **high** |
+
+Two rare shapes: several years that are all followed by words - the
+latest is taken as a guess, **medium**; a single year that is the first
+token, with words after it - no year at all.
+
+### Disc backups
 
 | Pattern | Example | Result |
 |---|---|---|
 | Blu-ray, single year | `The Dark Knight (2008)/BDMV/STREAM/00000.m2ts` (+ siblings) | 1 movie row |
-| Blu-ray, year range | `Some Title 2008-2013/BDMV/STREAM/00000.m2ts` | 1 **movie** row at the earliest year (multi-year rule, medium confidence) |
+| Blu-ray, year range | `Some Title 2008-2013/BDMV/STREAM/00000.m2ts` | 1 movie row at the earliest year (the several-years rule, medium confidence) |
 | DVD | `Inception (2010)/VIDEO_TS/VTS_01_1.VOB` (+ `.IFO`, `.BUP`) | 1 movie row |
-| Multi-disc box set | `Box (2008)/Disc 1/BDMV/...` + `Disc 2/BDMV/...` | _per-disc_ — each `Disc N/BDMV` produces its own row, OR `'no-year'` skip if the disc folder lacks a year. Box-set parent rollup was removed with the movie-only contract. |
-| Disc at picker root | `Movie (2010)/BDMV/STREAM/...` (user picked the movie folder) | 1 movie row |
-| Disc with no year in folder name | `Some Folder/BDMV/...` | _skipped_ with reason `no-year` |
-| Mixed extras (CERTIFICATE/, AACS/, AUX_DATA/) | sibling folders of `BDMV` | silently dropped (sibling-of-marker) |
+| Multi-disc box set | `Box (2008)/Disc 1/BDMV/...` + `Disc 2/BDMV/...` | per disc: each `Disc N` folder is its own row, or a `no-year` skip when its name has no year. The box-set folder above is not used |
+| Disc at picker root | `Movie (2010)/BDMV/STREAM/...` (the user picked the movie folder) | 1 movie row |
+| Disc with no year in folder name | `Some Folder/BDMV/...` | skipped, `no-year` |
+| Extras beside the marker | `CERTIFICATE/`, `AACS/`, `AUX_DATA/` | dropped silently |
 
-### Tech tags stripped before year extraction
-
-```
-Quality:    1080p, 2160p, 720p, 480p, 4k, uhd
-Source:     bluray, brrip, bdrip, webrip, web-dlrip, web-dl, dlrip,
-            hdrip, dvdrip, hdtv, pdtv, dvdscr
-Codec:      x264, x265, h264, h265, hevc, avc
-Audio:      aac, ac3, dts, dts-hd, truehd, mp3, flac
-Edition:    repack, proper, extended, remastered, unrated, directors-cut, final
-Color:      10bit, 8bit, hdr, hdr10, sdr, dv, imax
-Streamer:   amzn, nf, hulu, dsnp, atvp
-Group:      rarbg, yify, yts.<tld>, ettv, evo, galaxy
-AI/upscale: upscale, ai-upscale
-```
-
-Stripped twice — once before separator normalisation (catches multi-char
-tokens like `WEB-DL` while `-` is still a separator), once after
-(catches tags revealed by bracket removal).
-
-### Multi-year handling
-
-Two or more 4-digit numbers in the valid year range:
-
-| Shape | Example | Result |
-|---|---|---|
-| Two trailing years (no middle) | `the_primal_vision_1990_2001`, `Show 1985-1991` | Earlier wins as release year (`1990`, `1985`); both stripped from title; **medium** confidence |
-| Three+ trailing years | `thing 1990 1995 2000.mp4` | Earliest wins (`1990`); medium confidence |
-| Middle in-range year + trailing release year | `Some Doc 1985 (2010).mp4` | Picks the earlier (`1985`) per the multi-trailing rule; medium confidence |
-| Out-of-range year stays in title | `Blade.Runner.2049.2017.mkv` | `2049` is past `currentYear+1` so it's ignored; `2017` is the year; title becomes `Blade Runner 2049`; **high** confidence |
+Only here is a FOLDER name the source of the title. Every file inside a
+disc backup - the `.m2ts`, `.vob`, `.ifo`, `.bup`, `.clpi`, `.mpls`
+files too - is swallowed without an entry in the skipped report, so one
+Blu-ray does not flood it.
 
 ### Confidence bands
 
 | Band | Default checked | Meaning |
 |---|---|---|
-| `high` | yes | Single trailing year, no garbage tail. Parser is sure. |
-| `medium` | yes | Multi-year, garbage tail, or year-range disc folder. Worth a glance. |
-| `low` | no | No year detected. Movie filenames without a year land in the `'no-year'` skipped bucket (not in `items`); the `low` band is reserved for the rare path where parsing succeeds with year=null. |
+| `high` | yes | A single trailing year, no unknown tail. The parser is sure |
+| `medium` | yes | Several years, an unknown tail, or a year-range disc folder. Worth a glance |
+| `low` | no | No year. Such a name does not reach the list today (it is skipped as `no-year`), so the band is a reserve |
 
 ### Year requirement (rationale)
 
 Movie candidates require a 4-digit year. Without one, same-name remakes
-silently match the wrong version (e.g. "The Thing 1982" vs "The Thing
-2011"). Locking the year at the input layer makes mismatches
-user-detectable up front, before TMDB is even called.
+silently match the wrong version ("The Thing" of 1982 and of 2011).
+Fixing the year at the input makes a mismatch visible to the user
+before TMDb is even asked. Stray videos without a year (screen
+recordings, helper clips) would also bury the real candidates.
 
-Year range: `[1888, currentYear + 1]`. Lower bound is the earliest film
-ever (Roundhay Garden Scene). Upper bound is computed at call time
-(`getYearMax()` is a function, not a const, so long-running self-hosted
-deployments stay honest as the calendar rolls forward).
+Year range of the parser: `[1888, currentYear + 1]`. The lower bound is
+the earliest film (Roundhay Garden Scene). The upper bound is computed
+at call time, so an instance that runs for years stays right; one year
+ahead covers early copies of films due next year, and a wider buffer
+would let numbers in titles pass as years. (The two routes accept
+1888..2100 for a year typed by the user.)
 
 ### Dedup
 
-After all classification, items are dedup'd by
-`(mediaType, normalizedTitle, year)`. `Inception (2010).mkv` plus
-`Inception (2010)/BDMV/...` (`.mkv` remux + the original Blu-ray
-backup of the same film) collapses to one row. The highest-confidence
-row wins.
-
----
-
-## Preview pass — `POST /api/movies/bulk-import/preview`
-
-Read-only dry-run. Auth + same-origin + rate-limit (limit `bulk-import-preview`,
-3/60s — separate from import so a preview doesn't lock out the actual
-import). Body: `{ items: [{ title, year }] }`. Movie-only flow:
-`mediaType` is no longer part of the request shape — server hardcodes
-`'movie'` everywhere it's read; any stray `mediaType` field on the wire
-is ignored.
-
-Per-item flow (concurrency 5):
-
-1. **DB-first lookup** — `findMovieByTitleYear(title, year)` against
-   `MediaItem` (`mediaType='movie'` AND year ∈ `{y-1, y, y+1}` OR
-   `releaseDate` startsWith one of those). In-memory exact-title match
-   via `areMovieTitlesEquivalent` (canonical normalize: lowercase + NFD
-   diacritics strip + leading article strip + non-letter/digit/space →
-   space + collapse). Year-distance scoring with ±1 tolerance. Two or
-   more equally-ranked candidates → `status: 'ambiguous'` with up to
-   5 candidates for the user to pick. On match, skip TMDB entirely.
-
-2. **TMDB cache lookup** — `getMovieSearchCache(title, year)` reads the
-   `TmdbSearchCache` row keyed by `movie:{normalizedTitle}:{year}`. Hits
-   short-circuit further TMDB calls. TTLs: matched 90d, ambiguous 30d,
-   title-mismatch 30d, **tv-fallback 30d**, no-match 14d.
-
-3. **TMDB Pass 1 — year-filtered.** `searchMovieByTitle(title, year)`
-   with `primary_release_year=year`. Lenient quality threshold:
-   `vote_count >= 1` and `popularity >= 0.5`. Splits hits into
-   exact-title (via `areMovieTitlesEquivalent`) and loose. **Exact-title
-   wins outright over popularity** — fixed the case where "Pinocchio
-   (2022)" silently picked the more-popular del Toro version over the
-   exact-title Disney remake. 2+ exact candidates with similar popularity
-   (runner-up ≥ 50% of leader) → `'ambiguous'`. No exact hits → loose
-   leader wins with `matchConfidence: 'low'` + `matchReason: 'title mismatch'`.
-
-4. **TMDB Pass 2 — no-year fallback with ±1 post-filter.** Runs only
-   when Pass 1 returned zero hits passing the threshold.
-   `searchMovieByTitle(title)` (no year), strict threshold
-   (`vote_count >= 10`, `popularity >= 1`), then `release_date` year ∈
-   `{y-1, y, y+1}` post-filter. Same exact-vs-loose split as Pass 1.
-
-5. **TMDB Pass 3 — TV fallback.** Runs only when Pass 1 + Pass 2
-   produced zero usable hits. `searchTvByTitle(title, year)` with strict
-   gate: candidate's `name` must canonical-equivalence match the query
-   AND `first_air_date` year ∈ `{y-1, y, y+1}`. Sorted by year-distance
-   then popularity, top result wins with `matchConfidence: 'medium'` +
-   `matchReason: 'tv fallback'`. The `id` is a TMDB **TV** id; the dialog
-   surfaces "Matched from TV catalog: <name>" so the user understands
-   the match came from a different catalog. Bulk-import is movie-only
-   end-to-end — actual ingest of a TV-fallback row will fail at
-   `getOrCreateMediaItem(tvId, 'movie')`; the preview tag prevents the
-   user from being stranded on an opaque "no-match".
-
-6. **Library status** — when a row resolves to `'matched'` (DB or any
-   TMDB pass), read `MediaItem` (no-create); if present, read `UserMedia`
-   for the user → `alreadyIn: 'nest' | 'wishlist' | null`.
-
-Response: SSE stream per item:
-```
-{
-  index, status: 'matched' | 'no-match' | 'failed' | 'ambiguous',
-  tmdbId?, matchedTitle?, matchedYear?,
-  matchConfidence?: 'high' | 'medium' | 'low',
-  matchReason?: 'year mismatch' | 'title mismatch' | 'ambiguous' | 'tv fallback',
-  alreadyIn?: 'nest' | 'wishlist' | null,
-  candidates?: [{ tmdbId, title, year }]   // only when status='ambiguous'
-}
-```
-plus final `event: done` with bucketed summary
-`{ matched, alreadyInNest, alreadyInWishlist, noMatch, ambiguous, failed }`.
-
-The dialog uses `alreadyIn` to (a) lock the row's editable fields,
-(b) replace the destination Select with `<LibraryBadge>`,
-(c) auto-uncheck the row, (d) cache the resolved `tmdbId` for the import
-pass.
-
----
-
-## Import pass — `POST /api/movies/bulk-import`
-
-Same gating: auth, same-origin, rate-limit (limit `bulk-import`, 1/60s).
-Both endpoints answer 503 instead of 429 when the limit could not be
-checked - nothing is imported or looked up then
-(`AUTH_AND_SECURITY.md → Rate limiting`).
-Body: `{ items: [{ title, year?, destination, tmdbId?, matchedTitle?, matchedYear? }] }`.
-Movie-only: server hardcodes `mediaType: 'movie'` everywhere it's read;
-any stray `mediaType` on the wire is ignored.
-
-**Validation:**
-- `title` non-empty string.
-- `destination` ∈ `{ 'nest', 'wishlist' }`.
-- `year` required (4 digits, in `[1888, 2100]`) — UNLESS `tmdbId` is
-  supplied (preview already resolved the exact title).
-- `tmdbId` if present must be a positive integer.
-- `matchedTitle` (optional) — informational, displayed in the per-row
-  progress log. Non-empty string when present.
-- `matchedYear` (optional) — informational. 4-digit integer when present.
-- `items.length` ≤ 500. Soft warning at 100, hard error at 501.
-
-Per-item flow (concurrency 5):
-1. **Resolve tmdbId** in priority order:
-   a. Pre-resolved `item.tmdbId` from preview — used as-is.
-   b. DB-first: `findMovieByTitleYear(title, year)` against the local
-      catalog (±1 year tolerance); on hit, skip TMDB entirely.
-   c. TMDB fallback: `findTmdbMovieMatch(title, year)` — same helper
-      preview uses, including Pass 1 / Pass 2 / Pass 3 (TV fallback)
-      and the cache layer. Preview / import never disagree about which
-      tmdbId a row resolves to.
-2. **Catalog row** — `getOrCreateMediaItem(tmdbId, 'movie')`. Re-uses the
-   canonical helper from `lib/media-item-service.ts` so ingestion stays
-   single-path with manual adds. **TV-fallback caveat:** when the
-   resolved `tmdbId` is a TMDB TV id (because Pass 3 fired in preview),
-   this helper fetches `/movie/{tvId}` and TMDB returns 404. The error
-   surfaces as per-row `'failed'` with friendly copy — the preview
-   "Matched from TV catalog" hint warns the user before they hit Import.
-3. **Existing UserMedia?** — `prisma.userMedia.findUnique({userId, mediaItemId})`.
-   If present → `status: 'already-in-library'`. **No move.** Conflict
-   policy: bulk-import never overrides a manual placement, regardless of
-   the requested destination.
-4. **Insert** — `prisma.userMedia.create({ inWatchList: true, inWishList: dest === 'wishlist' })`.
-   On `P2002` race (two items in the same chunk resolved to the same
-   tmdbId) → reclassify as `already-in-library`.
-
-**SSE response.** Same shape as preview but per-item statuses are
-`'added' | 'already-in-library' | 'no-match' | 'failed'`. Final `done`
-event carries `{ added, alreadyInLibrary, noMatch, failed }`.
-
-**Sanitised errors.** Raw exceptions (Prisma `Unique constraint failed
-on the fields: ...`, TMDB stack traces) never reach the
-client. `friendlyErrorMessage(err)` maps them:
-- `Prisma.PrismaClientKnownRequestError` → "Database error while saving the row."
-- `TMDb request failed: ...` → "TMDB lookup failed."
-- Network errors → "Network error reaching TMDB."
-- Anything else → "Unexpected error during import."
-
-The full error is logged server-side via `console.error`.
-
-**Cleanup on disconnect.** SSE `cancel()` sets a flag that stops further
-`send()` calls. In-flight per-item Promises run to completion (we can't
-cancel them), but their writes become no-ops. Already-written
-`UserMedia` rows stay — bulk-import is idempotent so a retry doesn't
-duplicate.
+After classification the items are deduplicated by `(title without case
+and diacritics, year)`. `Inception (2010).mkv` plus
+`Inception (2010)/BDMV/...` - a remux and the original disc of the same
+film - collapse to one row; the higher confidence wins.
 
 ---
 
 ## TMDB matching policy
 
-**Quality thresholds:**
-- Pass 1 (year-filtered) — lenient: `vote_count >= 1`, `popularity >= 0.5`.
-  The year filter does most of the disambiguation; the threshold filters
-  obvious noise (1-star vanity uploads, mis-categorised entries) without
-  rejecting legitimate niche titles like documentaries or foreign-language
-  films. Earlier strict thresholds (`vote_count >= 10`) were rejecting
-  real matches like "The Real Peaky Blinders" (BBC documentary).
-- Pass 2 (no-year fallback) — strict: `vote_count >= 10`, `popularity >= 1`.
-  Without the year filter, the strict threshold prevents accidental
-  matches against low-quality same-name entries.
-- Pass 3 (TV fallback) — same lenient pair as Pass 1
-  (`vote_count >= 1`, `popularity >= 0.5`); the title-equivalence gate
-  + ±1 year filter does the disambiguation.
+A row is resolved to a TMDb id in this order, the same for the preview
+and for the import, so the two never disagree about a row:
 
-**Three-pass cascade** (`findTmdbMovieMatch` in `lib/media-item-service.ts`):
-- **Pass 1** — `searchMovieByTitle(title, year)` with
-  `primary_release_year`. Hits split exact-title vs loose; exact-title
-  wins outright over popularity. 2+ exact candidates with similar
-  popularity (runner-up ≥ 50% of leader, controlled by
-  `AMBIGUITY_POPULARITY_RATIO`) → `'ambiguous'`. No exact hits → loose
-  leader with `matchConfidence: 'low'` + `matchReason: 'title mismatch'`.
-- **Pass 2** — only when Pass 1 returned zero hits passing the threshold.
-  `searchMovieByTitle(title)` (no year), strict threshold, then ±1 year
-  post-filter on `release_date`. Same exact-vs-loose split.
-- **Pass 3 (TV fallback)** — only when Pass 1 + Pass 2 both produced
-  zero usable hits. `searchTvByTitle(title, year)` with strict gates:
-  `areMovieTitlesEquivalent(title, hit.name)` AND ±1 year on
-  `first_air_date`. Top survivor wins with `matchConfidence: 'medium'`
-  + `matchReason: 'tv fallback'`. Movie-first contract: TV search is
-  never called when any movie pass produces a hit.
+1. **The local catalog** - `findMovieByTitleYear`. A hit costs no TMDb
+   call.
+2. **The search cache** - a remembered outcome of step 3
+   (`TmdbSearchCache`).
+3. **TMDb** - `findTmdbMovieMatch`: up to three passes, one search
+   each; one on the happy path.
 
-**Title equivalence — `areMovieTitlesEquivalent(a, b)`** (exported from
-`lib/media-item-service.ts`). Returns true iff both inputs collapse to
-the same `normalizeTitleForMatch` value. Used as the single source of
-truth for "do these two titles refer to the same thing?" decisions
-across DB-first filter, Pass 1 / Pass 2 / Pass 3 exact-title gates.
-Equivalent: `Langoliers` ↔ `The Langoliers`, `Hitler the Rise of Evil`
-↔ `Hitler: The Rise of Evil`, `Matrix` ↔ `The Matrix`. Not equivalent:
-`Alien` ↔ `Aliens`, `Iron Man` ↔ `Iron Man 2`, `Breaking Bad` ↔
-`El Camino: A Breaking Bad Movie`.
+Years are accepted within ±1 everywhere, so a festival year against a
+theatrical one, or an off-by-one in a file name, does not end in "no
+match".
 
-**Best-of selection within a pass.** Within the exact-title bucket,
-sort by year-distance ascending (typically 0), then popularity desc as
-tiebreak. Within the loose-prefix bucket, popularity desc only.
+### Title equivalence - `areMovieTitlesEquivalent(a, b)`
 
-## TMDB search cache — `TmdbSearchCache`
+The single rule for "do these two titles name the same thing": both
+collapse to the same value after lowercasing, removing diacritics, a
+leading article (`the`, `a`, `an`) and punctuation. An empty result
+never matches.
 
-Memoizes `findTmdbMovieMatch` outcomes by `movie:{normalizedTitle}:{year}`.
-DB-first `MediaItem` lookup runs FIRST and is unrelated to this cache —
-the cache only saves redundant TMDB search calls when the catalog has no
-row for the title.
+- Equivalent: `Langoliers` ↔ `The Langoliers`, `Hitler the Rise of
+  Evil` ↔ `Hitler: The Rise of Evil`, `Matrix` ↔ `The Matrix`.
+- Not equivalent: `Alien` ↔ `Aliens`, `Iron Man` ↔ `Iron Man 2`,
+  `Breaking Bad` ↔ `El Camino: A Breaking Bad Movie`.
 
-| status | Set when | TTL |
-|---|---|---|
-| `matched` | Pass 1 / Pass 2 produced a usable movie match | 90 days; 30 days when the match is flagged as a title mismatch |
-| `matched-tv` | Pass 3 (TV fallback) resolved | 30 days |
-| `ambiguous` | 2+ tied candidates (any pass) | 30 days |
-| `no-match` | All three passes produced nothing | 14 days |
+### The local catalog first
 
-Schema is `String` columns (no enum migration required to add new status
-values). On read, the `status` is consulted only to detect `'no-match'`
-(which serializes as helper return value `null`); for other statuses,
-the helper trusts `resultJson` and the `matchReason` field carries the
-type signal (`'tv fallback'`).
+Movies of the catalog whose year (the `year` column or the start of
+`releaseDate`) is the asked year ±1, and whose `title` or
+`originalTitle` is equivalent to the asked title. A substring match is
+not reliable enough to reuse a row. The closest year wins: an exact
+year is **high**, ±1 is **medium**. A candidate without a readable year
+is dropped, or a same-titled remake could match. Two or more candidates
+at the same distance cannot be told apart → **ambiguous**, with up to 5
+candidates for the user.
 
-Inspect or invalidate a single row via
-`scripts/maintenance/inspect-tmdb-search-cache.ts`:
-```
-npx tsx scripts/maintenance/inspect-tmdb-search-cache.ts --title "Inception" --year 2010
-npx tsx scripts/maintenance/inspect-tmdb-search-cache.ts --title "Inception" --year 2010 --delete
-```
+A row marked as removed from TMDb is not filtered out here. The rule
+for such a match is in `DATABASE.md` ("Soft-delete"): TMDb is asked,
+and the mark goes only when TMDb has the title again. The code does
+less today: the import route clears the mark of any title it resolves
+- also of one it then answers as already in the library - without
+asking.
+
+### TMDB Pass 1 - with the year
+
+`searchMovieByTitle(title, year)` (`primary_release_year`). Lenient
+quality floor - `vote_count >= 1`, `popularity >= 0.5`: the year filter
+does most of the work, and the floor only removes obvious noise without
+rejecting documentaries and foreign-language films.
+
+- **An exact title wins outright over popularity.** Otherwise
+  "Pinocchio (2022)" picks the more popular del Toro film over the
+  Disney remake that carries exactly that title. The result is **high**.
+- Two or more exact titles with similar popularity (the runner-up has at
+  least 50 % of the leader's, `AMBIGUITY_POPULARITY_RATIO`) →
+  **ambiguous**. Otherwise the exact title nearest in year wins, then
+  the more popular one.
+- No exact title: the most popular hit is taken as **low** with the
+  reason `title mismatch` - or **ambiguous** when several hits share the
+  leader's title with similar popularity.
+
+### TMDB Pass 2 - without the year
+
+Only when Pass 1 had no hit above its floor. `searchMovieByTitle(title)`
+without a year, a strict floor - `vote_count >= 10`, `popularity >= 1`,
+because popularity is the only ranking signal left - and then only
+results whose `release_date` year is within ±1.
+
+- Exact titles first, by year distance, then popularity: **high** for
+  the exact year, **medium** for ±1; **ambiguous** when two or more
+  stand at the same distance with similar popularity.
+- No exact title: a title that starts with the query, or the other way
+  round ("Iron Man 2" for "Iron Man"), is taken as **low** with
+  `title mismatch` - of several, the nearest in year, then the most
+  popular.
+
+### TMDB Pass 3 - TV fallback
+
+Only when the movie passes produced nothing usable: the TV search is
+never called when a movie pass has a hit. `searchTvByTitle(title, year)`
+with the lenient floor of Pass 1 and two gates: the `name` is equivalent
+to the query AND the `first_air_date` year is within ±1. The closest
+year, then the most popular, wins as **medium** with the reason
+`tv fallback`. It resolves miniseries and shows that are named like a
+movie folder ("The Langoliers (1995)" exists on TMDb only as TV).
+
+The id of such a match is a TMDb **TV** id, while the import treats
+every id as a movie id. The reason for showing it at all is the hint
+"Matched from TV catalog: <name>": the user sees where the match came
+from instead of an opaque "No match", and can add the series through
+Search.
+
+### Search cache
+
+Every outcome of the three passes is remembered per (normalized title,
+year): a match, a TV-fallback match, an ambiguous result and "no match"
+(statuses `matched`, `matched-tv`, `ambiguous`, `no-match`). The
+catalog lookup runs BEFORE the cache and is unrelated to it; the cache
+only saves repeated TMDb searches for titles the catalog does not have.
+Key, lifetime per outcome and how one row is removed by hand:
+`DATABASE.md` ("`TmdbSearchCache`").
+
+---
+
+## Preview pass - `POST /api/movies/bulk-import/preview`
+
+A read-only dry run: it creates no `MediaItem` and no `UserMedia`; the
+only thing it stores is an outcome in the search cache.
+
+- **Body:** `{ items: [{ title, year }] }`, 1..500 items; `title`
+  non-empty after trimming, `year` an integer 1888..2100 and required.
+- **Per item:** resolve (see "TMDB matching policy"); for a match, read
+  the catalog row for `(tmdbId, 'movie')` and the caller's library row →
+  `alreadyIn`.
+- **The answer** is an event stream, one `data:` event per item as it
+  finishes - within a group of 5 not necessarily in the order of the
+  request, `index` says which:
+
+  ```
+  {
+    index, status: 'matched' | 'no-match' | 'ambiguous' | 'failed',
+    tmdbId?, matchedTitle?, matchedYear?,
+    matchConfidence?: 'high' | 'medium' | 'low',
+    matchReason?: 'year mismatch' | 'title mismatch' | 'ambiguous' | 'tv fallback',
+    alreadyIn?: 'nest' | 'wishlist' | null,
+    candidates?: [{ tmdbId, title, year }],   // only when 'ambiguous'
+    error?                                    // only when 'failed'
+  }
+  ```
+
+  then `event: done` with `{ matched, alreadyInNest, alreadyInWishlist,
+  noMatch, ambiguous, failed }`. `matched` counts every matched row;
+  the two "already in" numbers are the part of them that is in the
+  library.
+- `matchReason` is `year mismatch` for a **medium** match whose year
+  differs from the asked one; a reason the matcher gave (`title
+  mismatch`, `tv fallback`) comes first. An ambiguous row carries
+  `matchConfidence: 'low'` and `matchReason: 'ambiguous'`.
+
+---
+
+## Import pass - `POST /api/movies/bulk-import`
+
+- **Body:** `{ items: [{ title, destination, year?, tmdbId?,
+  matchedTitle?, matchedYear? }] }`, 1..500 items. `title` non-empty;
+  `destination` is `'nest'` or `'wishlist'`; `year` an integer
+  1888..2100, required UNLESS `tmdbId` (a positive integer) is given;
+  `matchedTitle` (a non-empty string) is shown in the progress log;
+  `matchedYear` (an integer 1888..2100) is informational. Neither
+  decides identity.
+- **Per item:**
+  1. **Resolve the id.** A given `tmdbId` is used as it is. Without one
+     the title is resolved exactly like in the preview; nothing found is
+     `no-match`. An ambiguous result is `failed` with "Multiple
+     possible matches - open preview to pick one." - the import never
+     guesses.
+  2. **The catalog row** comes from `getOrCreateMediaItem(tmdbId,
+     'movie')`, the same path as a manual add.
+  3. **Already in the library** → `already-in-library`; the row of the
+     library is not changed. See "Conflict policy".
+  4. **Otherwise the row is created** with `inWatchList: true`,
+     `inWishList` by the destination and `bucketEnteredAt` now. Two
+     items of one import that resolve to the same film: the first is
+     `added`, the second `already-in-library`.
+- **The answer** is an event stream, one `data:` event per item:
+  `{ index, status: 'added' | 'already-in-library' | 'no-match' |
+  'failed', tmdbId?, matchedTitle?, matchedYear?, error? }`, then
+  `event: done` with `{ added, alreadyInLibrary, noMatch, failed }`.
+
+**Sanitised errors.** A raw exception (a Prisma message with field
+names, a TMDb stack trace) never reaches the client from the import
+route: `friendlyErrorMessage` turns it into one of a few short
+sentences ("Database error while saving the row. ...", "TMDB lookup
+failed. ...", "Network error reaching TMDB.", "Unexpected error during
+import."), and the full error is logged on the server.
+
+**When the client goes away.** No further group of 5 is started. Items
+already started run to their end and what they wrote stays; nothing
+more is sent. The import is idempotent, so a retry adds no duplicates.
+
+### Both routes
+
+Session, same origin, then a request limit per user, then the body.
+Refusals before the stream are JSON: 400 for a malformed body (`Too
+many items: max 500, got N`, `Invalid item at index N`, ...), 401,
+403, 429, and 503 when the limit could not be checked - nothing is
+looked up or imported then (`API_FLOW.md`, "API error contract";
+the cache headers of the stream: "Cache headers" there).
+
+---
+
+## Conflict policy (already-in-library)
+
+When a user imports a title that is already in their library, the
+import answers `already-in-library` and **does not move it** between
+Nest and Planned, whatever destination was asked.
+
+Why: a bulk import is meant to add new things, not to silently undo a
+placement the user made by hand. The dialog reinforces it - the preview
+locks such a row and unticks it. Whoever wants to change the placement
+does it on `/nest` or `/wishlist`.
 
 ---
 
@@ -534,81 +469,27 @@ npx tsx scripts/maintenance/inspect-tmdb-search-cache.ts --title "Inception" --y
 
 | Limit | Value | Where |
 |---|---|---|
-| Items per import | 500 | `MAX_ITEMS` in both endpoints + client-side check |
-| Concurrency (TMDB) | 5 | `CONCURRENCY` in both endpoints |
-| Soft warning threshold | 100 | `SOFT_WARNING_THRESHOLD` in dialog |
-| Rate-limit (import) | 1 / 60s / user | limit `bulk-import`, counted per user id |
-| Rate-limit (preview) | 3 / 60s / user | limit `bulk-import-preview`, counted per user id (deliberately separate so preview doesn't burn import budget) |
-
----
-
-## Conflict policy (already-in-library)
-
-When a user re-imports a title that's already in their library, the
-endpoint returns `status: 'already-in-library'` and **does not move it**
-between Nest and Wishlist regardless of the requested destination.
-
-Why: bulk-import is meant to add new things, not silently undo a manual
-placement decision the user made earlier. The dialog reinforces this by
-locking the row's editable fields and auto-unchecking it during preview
-— if the user really wants to change placement, they do it manually on
-`/nest` or `/wishlist`.
+| Items per import | 500 | `MAX_ITEMS` in both routes, `HARD_CAP` in the dialog. It counts rows after the parser's dedup - the number the user sees |
+| Items processed at once | 5 | `CONCURRENCY` in both routes |
+| Soft warning | 100 selected | `SOFT_WARNING_THRESHOLD` in the dialog |
+| Request limit, import | 1 / 60 s / user | limit `bulk-import` |
+| Request limit, preview | 3 / 60 s / user | limit `bulk-import-preview` - separate on purpose, so a preview does not use up the import |
+| Candidates of an ambiguous row | 5 | `AMBIGUITY_CANDIDATE_LIMIT` |
 
 ---
 
 ## What's not supported (yet)
 
-- **CSV / JSON import** — Transfer page has the tabs but they render a
-  "coming soon" placeholder.
-- **Export** — same — tabs in place, behaviour TBD.
-- **`m2ts` / `vob` files outside disc-backup structures** — would need
-  a per-file extension whitelist expansion. Currently only the
-  `BDMV/VIDEO_TS` folder pattern is recognised.
-- **Bare-numbered episodes** (`E01.mkv`, `01.mkv`) — episode pattern
-  requires both `S` and `E` markers. Without them, files are treated
-  as movies.
-- **Box-sets without disc structure** (e.g., a folder with raw
-  `Show 2008/Season 1/Episode 01.mkv` files where filenames lack
-  `S01E01` markers) — parser sees individual movies because there's no
-  episode signal in filenames.
-
----
-
-## Tests
-
-Each rule has one owner:
-
-- `__tests__/unit/bulk-import-parser.test.ts` - a file name to a title
-  and a year: year extraction, several years, episode markers, disc
-  backups, dedup, files without a year, generic file names.
-- `__tests__/unit/title-equivalence.test.ts` - `areMovieTitlesEquivalent`:
-  articles, colons, diacritics, case; substrings, sequels and longer
-  titles do not match.
-- `__tests__/unit/bulk-import-matcher.test.ts` - the matching itself,
-  called directly: `findTmdbMovieMatch` (Pass 1, Pass 2, the TV
-  fallback and its gates, the floors, the exact-title preference, the
-  title-mismatch flag, ambiguity, the search cache with its statuses
-  and lifetimes, a failure of TMDb) and `findMovieByTitleYear` (what
-  it decides on top of the rows the database returns). Only the TMDb
-  search and the database are replaced.
-- `__tests__/integration/bulk-import-preview.test.ts` - the preview
-  route: gating, the read-only contract, `alreadyIn`, and how each kind
-  of match is turned into a row of the stream.
-- `__tests__/integration/bulk-import.test.ts` - the import route:
-  gating (401 / 403 / 429), validation, added / already in library /
-  no match / failed, never moving a title between Nest and Planned, an
-  ambiguous match never guessed, the pre-resolved `tmdbId`, sanitised
-  error messages.
-
-(Originally the matching rules were tested only through the two routes,
-most of them twice; the matchers got their own test file on 2026-12-18
-and the route files kept what belongs to a route.)
-
-Run all of the fast group: `npm test`. Targeted suites:
-```
-npx vitest run __tests__/unit/bulk-import-parser.test.ts
-npx vitest run __tests__/unit/title-equivalence.test.ts
-npx vitest run __tests__/unit/bulk-import-matcher.test.ts
-npx vitest run __tests__/integration/bulk-import-preview.test.ts
-npx vitest run __tests__/integration/bulk-import.test.ts
-```
+- **The page itself** is not reachable in the interface (see the top).
+- **CSV / JSON import and Export** - the Transfer page has the tabs;
+  they show a "coming soon" panel.
+- **TV series.** Episode files are skipped; a series is added through
+  Search.
+- **`.m2ts` / `.vob` files outside a disc-backup structure** - only the
+  `BDMV` / `VIDEO_TS` folder pattern is recognised.
+- **Bare-numbered episodes** (`E01.mkv`, `01.mkv`) - the episode pattern
+  needs both markers, so such files are treated as movies (and are
+  skipped when they have no year).
+- **Box sets without a disc structure and without episode markers**
+  (`Show 2008/Season 1/Episode 01.mkv`) - the parser sees single files
+  and judges each by its own name.

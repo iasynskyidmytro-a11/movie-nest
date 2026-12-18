@@ -11,7 +11,7 @@ import type { CastCredit, CrewCredit } from '@/components/people/people-types';
 //                  tvWeight     = ratio * episodeBoost
 //
 // TMDb `popularity` is deliberately excluded: it is recency/airing-skewed and
-// surfaces talk-show cameos over iconic films (docs/plans/KNOWN_FOR_SECTION.md).
+// surfaces talk-show cameos over iconic films (docs/project-context/FEATURES.md, § 8a).
 //
 // The ratio crushes a guest in a 400-episode show (`Family Guy / RDJ`,
 // ≈ 0.0025) and drops a recurring role (`Ally McBeal / RDJ`, ≈ 0.23); a true

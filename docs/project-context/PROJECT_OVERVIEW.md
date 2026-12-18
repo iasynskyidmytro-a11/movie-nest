@@ -1,305 +1,121 @@
-# Movie Nest — Project Overview
+# Movie Nest - architecture overview
 
-> The architecture of the application. The rules of the work and the table
-> that says which document covers which subsystem are in `AGENTS.md`; the
-> rules of the code are in `AI_DEVELOPMENT_GUIDELINES.md`.
+> A map of the system: the layers, what each one is responsible for, and
+> how the subsystems reach each other. What the product does is in
+> `README.md` and `FEATURES.md`; what the data means is in `DATABASE.md`;
+> the reasons behind the decisions are in
+> `docs/ARCHITECTURE_DECISIONS.md`.
 
-## What it is
-
-**Movie Nest** is a personal movie & TV-series library app. A
-logged-in user searches the TMDB catalogue, saves titles to their **Nest**
-(owned/watched library) or **Wishlist** (planned-to-watch), filters and slices
-their Nest, and explores actors/directors via a People page.
-
-A personal "digital shelf" for films — TMDB is the source of metadata,
-PostgreSQL stores only per-user state + the shared catalog cache.
-
-## Problem it solves
-
-Off-the-shelf trackers (Letterboxd, Trakt) are social-first and over-feature.
-Movie Nest is single-user, ad-free, locally-hostable, optimized for "what's actually
-in my Nest / what should I watch tonight."
-
-## Main features
-
-- **Library** — Nest (owned/watched), Wishlist (planned; labelled
-  **Planned** in the UI, `wishlist` in code/routes/DB), Watchlist flag for re-watch
-- **Discover** — search TMDB by title+year, add to Nest or Wishlist
-- **Random Pick** — picks one title from the current filtered view
-- **Filters** — type, director/writer, star, genre, year (faceted)
-- **Title details** — tagline, credits, budget/revenue, trailer in-page
-- **Bulk edit** — multi-select Edit Watchlist (draft membership →
-  Save applies diff) and Bulk Move between Nest ↔ Wishlist
-  (selection-as-action), both with keyboard navigation
-- **Top** — All-Time and per-year (movies) / per-decade (TV) rankings,
-  in Top 10 (poster grid) or Top 100 (vertical list) layouts. Page heading
-  is a media-type toggle (Movies | Series). Movies sort by rating or
-  revenue (1920→present on the page; the snapshots go back to 1874); TV sorts by rating only across decades
-  (1950s→2020s). Per-year/decade mode is DB-first via the
-  `TopMovieRanking` snapshot table; All-Time mode is derived directly
-  from `MediaItem`. No runtime TMDB calls in the happy path.
-- **People** — search/browse persons, see filmography with library status
-- **Account** — passwordless sign-in (emailed code / link, or Google),
-  deletion confirmed by an emailed link
-
-See [FEATURES.md](FEATURES.md) for user/technical flows of each.
-
-## Tech stack
-
-| Layer | Choice |
-|---|---|
-| Framework | Next.js 16 (App Router, server components, Turbopack in development and for `next build`), started through the app's own HTTP server `server.js` - `npm run dev`, `npm start`; never `next start` (`AUTH_AND_SECURITY.md → Client address`). React 19: `react` and `react-dom` 19.3.1 are installed (types, tests, tooling); the App Router itself runs on the React 19.3 canary built into Next.js. (Originally React 18.2, until 2026-12-06 - `KNOWN_ISSUES.md → React 19 is installed`) |
-| Language | TypeScript 5.2 |
-| Auth | NextAuth 4 (JWT strategy; emailed code / link + Google OAuth, no passwords) |
-| Database | PostgreSQL via Prisma 6 |
-| Styling | Tailwind 3, Radix UI primitives |
-| External API | TMDB (`api.themoviedb.org/3`) |
-| Mail | nodemailer (SMTP) |
-| Rate limit | Memory (dev) or the application's own PostgreSQL (prod - required there) |
-| Testing | Vitest + Testing Library |
-
-Recently migrated from SQLite → PostgreSQL (commit `7845219`, April 2026). See
-[DATABASE.md](DATABASE.md) for current schema.
-
-## High-level architecture
+## The layers
 
 ```
- ┌─────────────────────────┐         ┌─────────────────┐
- │ Browser (React client)  │ ──────► │ Next.js routes  │
- └─────────────────────────┘         │ /app/* + /api/* │
-                                     └────────┬────────┘
-                                              │
-                       ┌──────────────────────┼──────────────────────┐
-                       ▼                      ▼                      ▼
-                 ┌───────────┐         ┌────────────┐         ┌───────────┐
-                 │ NextAuth  │         │ Prisma     │         │ TMDB API  │
-                 │ (JWT)     │         │ (Postgres) │         │ (Bearer)  │
-                 └───────────┘         └────────────┘         └───────────┘
-                                              │
-                                       ┌──────┴──────┐
-                                       │ User        │ ← per-user identity
-                                       │ Account     │ ← OAuth links
-                                       │ MediaItem   │ ← shared catalog
-                                       │ UserMedia   │ ← per-user Nest/Wishlist
-                                       │ Person      │ ← shared people catalog
-                                       │ PersonCredit│ ← cached filmography
-                                       └─────────────┘
+Browser (React client components)
+   │
+server.js    the app's own HTTP server
+   │
+proxy.ts     redirects; 401 for an API call without a session cookie
+   │
+app/         pages (server components)  and  API routes (app/api/*)
+   │
+lib/         services: catalog, sign-in and sessions, request limits, mail
+   │
+PostgreSQL (Prisma)      TMDb API      SMTP server
+   ▲
+scripts/     offline jobs: ranking snapshots, catalog refresh, backfills
 ```
 
-Key architectural choices:
-
-- **Shared catalog, per-user state.** `MediaItem` is global (one row per
-  TMDB title); `UserMedia` is the per-user join row that carries
-  `inWatchList`/`inWishList`. Two users adding the same film share metadata.
-- **JWT sessions with a server-side registry.** The cookie is a NextAuth
-  JWT; every sign-in also has a row in `UserSession`, and every
-  `getServerSession()` asks that registry - so a session can be ended on
-  the server and expires there (`AUTH_AND_SECURITY.md → Session
-  architecture`). The proxy only decodes the cookie (`getToken()`); it
-  decides redirects, never access to data. (Originally "JWT sessions, no
-  Session table"; the registry came with stage 2 of the security work.)
-- **Lazy TMDB caching with TTL.** Person details refresh after 90 days;
-  credits after 30 days for popular people (TMDb popularity >= 5) and
-  90 days for the rest (originally 30 days for everyone; two tiers since
-  2026-05-10). See `lib/person-cache.ts`.
-- **Same-origin enforcement** for state-changing routes via
-  `lib/request-security.ts` + `NEXT_PUBLIC_APP_URL`.
-- **Resilient TMDB layer.** `lib/tmdb.ts` wraps every outbound call with
-  429-aware retry, exponential backoff with jitter (kills thundering
-  herd), and a process-wide `p-limit` semaphore at
-  `TMDB_MAX_CONCURRENCY` (default 4). Transient TMDB issues never
-  surface as user-facing errors. See
-  `docs/plans/PERFORMANCE_TMDB_SCALING.md → STEP 1`.
-- **DB-first search.** `/api/search` queries the local `MediaItem`
-  catalog via a `pg_trgm`/`unaccent` GIN index
-  (`lib/media-search.ts`) before falling back to TMDB. Most popular
-  searches resolve in <10 ms with zero TMDB calls.
-- **Layered error UI.** Three React error boundaries:
-  `app/(app)/error.tsx` (authenticated routes — keeps nav usable),
-  `app/(public)/error.tsx` (login flow — recovery sends to `/login`),
-  `app/global-error.tsx` (catastrophic root-layout failure —
-  inline-styled, theme-aware via `prefers-color-scheme`). All show
-  Next.js's `error.digest` as a user-visible "Error code" for
-  future support / Sentry correlation.
-
-## Data ownership and write authority
-
-| Table | Kind | Sole writer |
+| Layer | Responsible for | Never |
 |---|---|---|
-| `User` | user-owned | NextAuth adapter (first Google sign-in) / `lib/auth/email-signin.ts` (first sign-in by emailed code); `app/api/account/*` (nickname, region, deletion) |
-| `Account` | user-owned | NextAuth adapter + `lib/auth.ts` (Google `signIn` callback) + `lib/auth/google-pending.ts` |
-| `UserSession` | user-owned | `lib/auth/sessions.ts` |
-| `UserMedia` | user-owned | `app/api/movies/*` |
-| `UserMovieCollection` | user-owned | `app/api/collections/[id]/poster-override` |
-| `MediaItem` | shared catalog | `lib/media-item-service.ts` |
-| `MovieCollection` | shared catalog | `lib/movie-collection-service.ts` |
-| `Person` | shared catalog | `lib/person-cache.ts` |
-| `PersonCredit` | shared catalog | `lib/person-cache.ts` + `lib/media-item-service.ts → syncPeopleCreditsForMediaItem` |
-| `TopMovieRanking` | shared catalog | `lib/ranking-service.ts` (run by the ranking scripts) |
-| `TmdbSearchCache` | shared cache | `lib/media-item-service.ts` |
+| `server.js` | Starts Next.js and gives it the network address of every connection, which the request limits need. The app is started through it only (`npm run dev`, `npm start`); `next start` serves nothing in production | - |
+| `proxy.ts` | Redirects between the public and the signed-in part; `401` for an API request without a session cookie. It only decodes the cookie (`getToken()`) | Decides access to data - every page and every handler asks the session registry itself |
+| Pages (`app/(app)`, `app/(public)`) | Server components: `requireUserId()` first, then reads through Prisma | Write to the database |
+| API routes (`app/api`) | Orchestration: session, same origin, request limit, validation. They write the user-owned rows | Create or change a shared catalog row themselves |
+| Services (`lib/`) | Everything that has rules: catalog ingestion and its caches, sign-in and sessions, request limits, mail, the TMDb client | Put per-user state into a shared catalog row |
+| Client components | Call the API and keep the state of the interface | Use Prisma |
+| Scripts (`scripts/`) | Offline work through the same services: ranking snapshots, catalog refresh, backfills | - |
 
-The sign-in and request-limit tables (`EmailSignIn`, `RateLimitCounter`)
-are described in `DATABASE.md`.
+## Shared catalog, per-user state
 
-Two rules drop out of this table:
+PostgreSQL holds a shared catalog and each user's own state, nothing
+else: TMDb is the source of the metadata. `MediaItem` is global (one row
+per TMDb title); `UserMedia` is the per-user row that carries
+`inWatchList` / `inWishList`. Two users adding the same film share its
+metadata. People, filmographies, franchises and ranking snapshots are
+shared in the same way.
 
-- **Shared catalog tables never store per-user state.** Per-user
-  data lives only in the user-owned tables (`UserMedia`,
-  `UserMovieCollection`). (Originally only `UserMedia`; the per-user
-  franchise poster added the second table.)
-- **User-owned tables never store catalog metadata.**
-
-Deleting a user removes their `UserMedia`, `UserMovieCollection`,
-`Account` and `UserSession` rows (cascade); shared metadata persists
-for everyone else.
-
-Detailed write-path notes per entity live in
-`DATABASE.md → Write authority`. Hard invariants are listed in
-`AI_DEVELOPMENT_GUIDELINES.md`.
-
-## Catalog ingestion pipeline
-
-Single canonical write path:
+Single canonical write path for a title:
 
 ```
-TMDB
-  ↓
-lib/media-item-service.ts (getOrCreateMediaItem)
-  ↓
-MediaItem               (shared catalog row)
-  ↓
-UserMedia               (per-user edge — only on POST /api/movies)
-  ↓
-Dashboard / Discover / People  (read paths)
+TMDb → lib/media-item-service.ts (getOrCreateMediaItem) → MediaItem
+                                                            ↓
+                                    UserMedia (only on an add to the library)
 ```
 
-Routes never call TMDB directly and never construct `MediaItem`
-manually. `Person` / `PersonCredit` follow the same shape through
-`lib/person-cache.ts`.
+Routes never construct a `MediaItem` themselves; `Person` and
+`PersonCredit` follow the same shape through `lib/person-cache.ts`.
+Which module may write which table, and what deleting a user removes:
+`DATABASE.md`, "Write authority".
+
+## Sessions and sign-in
+
+The session cookie is a NextAuth JWT; every sign-in also has a row in
+`UserSession`, and every `getServerSession()` asks that registry - so a
+session can be ended on the server and expires there. Sign-in is by an
+emailed code or link, or by Google; there are no passwords. State-changing
+routes enforce the same origin (`lib/request-security.ts`,
+`NEXT_PUBLIC_APP_URL`). The flow: `docs/authentication-explained.md`.
+
+## TMDb
+
+- **One client.** `lib/tmdb.ts` wraps every outbound call with a
+  429-aware retry, exponential backoff with jitter and a process-wide
+  semaphore (`TMDB_MAX_CONCURRENCY`, default 4), so a transient TMDb
+  problem does not reach the user as an error.
+- **One process.** That semaphore, the sharing of requests already in
+  flight and the in-memory caches (trending, the people leaderboard, the
+  home page preview) assume one long-lived instance - the reason for the
+  hosting decision in `docs/ARCHITECTURE_DECISIONS.md`.
+- **Database first.** What was read from TMDb is stored and refreshed by
+  a rule per field, and the search asks the local catalog before TMDb:
+  `DATABASE.md`, "Cache TTL policy" and "The catalog as a search corpus".
 
 ## Ranking snapshot architecture
 
-The Top Movies feature is backed by a materialized snapshot table —
-not a runtime TMDB query. This is a deliberate choice with several
-benefits:
+The Top pages do not depend on TMDb to answer a request.
 
-- **No runtime TMDB dependency** for ranking lists. `/api/movies/top-by-year`
-  reads `TopMovieRanking` (snapshot rows) and joins `MediaItem`
-  (display fields) — both local Postgres queries.
-- **Faster response time** — two indexed SELECTs versus one TMDB
-  network round-trip (~200-500ms saved per request, more on TMDB cold
-  cache).
-- **Deterministic ordering** — same `(year, sort)` key returns the
-  same rank list across requests until the next rebuild. TMDB discover
-  results jitter day-over-day; the snapshot freezes them.
-- **Scalable** — the same shape supports Top 100 per year (current),
-  decade rankings (derived view, future), and all-time rankings
-  (derived from `MediaItem`, future) without re-architecting.
-- **Offline rebuild capability** — backfill and refresh run as
-  scheduled scripts, isolating TMDB rate-limit pressure to predictable
-  windows.
+- **By year (movies) and by decade (series)** are materialized: an
+  offline script collects the candidates from TMDb `/discover`, ingests
+  them through the catalog services and stores the order in
+  `TopMovieRanking`. A request reads the snapshot, joins `MediaItem`
+  for the display fields and adds the caller's library status. The order
+  is the same on every request until the next rebuild.
+- **A missing snapshot.** The per-year route falls back to TMDb
+  `/discover` for that request and logs it. The per-decade route answers
+  `404`: there a missing snapshot is a gap in the backfill.
+- **All-time lists** are not snapshots: they are computed from
+  `MediaItem` on every request.
+- **Rebuilding** is done by scripts (`npm run backfill:rankings`,
+  `backfill:tv-rankings`, `refresh:rankings`). Nothing schedules them
+  yet; lifecycle and refresh policy: `DATABASE.md`, "`TopMovieRanking`".
 
-### Pipeline
+## Request limits and mail
 
-```
-Offline (scripts):
-  TMDB /discover/movie  →  buildYearSnapshot(year, sort)
-                           ↓
-                           getOrCreateMediaItem / enrichExistingMediaItem
-                           ↓
-                           DELETE+INSERT TopMovieRanking (atomic per year/sort)
+Request limits are counted in memory in development and in the
+application's own PostgreSQL in production, where that store is
+required; a limit that cannot be checked refuses the request. Mail
+(the sign-in code, the account-deletion link) leaves through SMTP in
+`lib/mailer.ts` and never without TLS.
 
-Runtime (request):
-  /api/movies/top-by-year  →  getTopMoviesByYear(year, sort)
-                              ↓
-                              TopMovieRanking + MediaItem (batch JOIN)
-                              ↓
-                              + getLibraryStatusByTmdbIds
-                              ↓
-                              Response (TMDB never called)
-```
+## The interface
 
-### Maintenance scripts
-
-- `scripts/backfill-top-movie-rankings.ts` — full historical sweep
-  (1870→current × {rating, revenue}). One-shot, run on initial
-  deployment or after major TMDB data shifts. Supports `--resume`,
-  `--rebuild`, `--dry-run`.
-- `scripts/update-current-year-snapshots.ts` — focused refresh for
-  current year (and optionally previous year). Designed for monthly
-  cron.
-
-### Refresh schedule
-
-- **Monthly** (current year): `npm run refresh:rankings` — keeps
-  current-year rankings fresh as new releases enter and votes
-  accumulate. Recommended cron: `0 3 1 * *`.
-- **Yearly** (previous year boundary): `npm run refresh:rankings -- --include-previous-year`
-  on January 1 — catches late-December releases that finished
-  accumulating votes/revenue after the December monthly run.
-  Recommended cron: `0 4 1 1 *`.
-- **Historical years (older)**: frozen. No automatic refresh.
-
-Architectural intent recorded in
-`docs/ARCHITECTURE_DECISIONS.md` → "DB-first ranking pipeline".
-
-## Agent documentation structure
-
-Documentation is split across two directories:
-
-- **Architecture docs** — `docs/project-context/*` (this file lives here)
-- **Agent workflows** — `docs/agent-operations/*`
-
-Agents must consult architecture docs before reading agent-operation docs.
-Architecture defines the system; the agent-operation layer defines how to
-work *within* it.
-
-## Agent operations layer
-
-Procedural documentation for agents lives in
-`docs/agent-operations/` — see its `README.md` for the index.
-
-Architectural decisions and intent live in
-`docs/ARCHITECTURE_DECISIONS.md`. Consult it before proposing
-structural refactors.
-
-## How to navigate this documentation
-
-| Topic | File |
-|---|---|
-| Architecture, stack, this overview | `PROJECT_OVERVIEW.md` (you are here) |
-| Prisma models, relations, indexes, unique keys | `DATABASE.md` |
-| Sign-in (emailed code, Google), sessions, account lifecycle | `AUTH_AND_SECURITY.md` |
-| Public/protected routes, middleware, redirects | `ROUTING.md` |
-| Every page, what it loads, what it does | `PAGES.md` |
-| API endpoints, payloads, auth, errors | `API_FLOW.md` |
-| Major features with user + technical flows | `FEATURES.md` |
-| Bulk import from folder (Transfer page deep dive) | `BULK_IMPORT.md` |
-| TODOs, fragile areas, things to verify | `KNOWN_ISSUES.md` |
-
-## Which file to open for a given task
-
-| Task | Start here |
-|---|---|
-| "Add a new page or route" | `ROUTING.md` → `PAGES.md` |
-| "Touch the schema / a Prisma model" | `DATABASE.md` |
-| "Modify auth / login / OAuth / session" | `AUTH_AND_SECURITY.md` |
-| "Add or change an API endpoint" | `API_FLOW.md` |
-| "Wire up a feature end-to-end" | `FEATURES.md` |
-| "Investigate a bug / fragile area" | `KNOWN_ISSUES.md` |
-| "Onboard a new contributor or AI" | this file |
-
-## Repo entry points
-
-- App routes: `app/`
-- Reusable UI: `components/`
-- Server-side helpers: `lib/`
-- Prisma schema + migrations: `prisma/`
-- Maintenance scripts: `scripts/`
-- Tests: `__tests__/`
-- Email templates: `emails/`
-
-Top-level config: `next.config.js`, `proxy.ts`, `tsconfig.json`,
-`tailwind.config.ts`, `vitest.config.ts`, `instrumentation.ts`,
-`docker-compose.yml`. The HTTP server the app is started with:
-`server.js`.
+- **Library status** of a title is kept in one client store and
+  published to every surface that shows it:
+  `docs/architecture/media-status-architecture.md`.
+- **A title, a franchise, a ranking and a list of similar titles** open
+  in one dialog with a stack of levels:
+  `docs/architecture/deep-dive-navigation.md`.
+- **Three error boundaries**: `app/(app)/error.tsx` (signed-in routes,
+  keeps the navigation usable), `app/(public)/error.tsx` (the sign-in
+  flow, recovery leads to `/login`) and `app/global-error.tsx` (a failure
+  of the root layout; styled inline). Each shows Next.js's `error.digest`
+  as an "Error code".

@@ -1,8 +1,6 @@
 # Authentication in Movie Nest - how it really works
 
-> **Note.** This document originally described sign-in with an email and a password. Passwords were removed on 2026-11-23: since then a person signs in with a one-time code or link sent by email, or with Google, and the text below describes that system. The detailed reference is `docs/project-context/AUTH_AND_SECURITY.md`.
-
-This document explains the project's authentication system in plain language, for a reader who is new to the project. Everything described is taken from the current code, not from general theory.
+This document explains how sign-in and sessions work in the project, in plain language, for a reader who is new to it. Everything described is taken from the current code, not from general theory. The detailed security reference is an internal document and is not part of this repository.
 
 ---
 
@@ -267,7 +265,7 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 ## 10. Which security mechanisms are implemented
 
-**Two checks for every protected request.** `proxy.ts` stops requests without a session cookie (`401` for an API, a redirect to `/login?callbackUrl=...` for a page). Then the page or the API route checks the session itself through the registry: every API route outside `/api/auth` and `/api/email-signin` answers `401` without a session on its own, not only through the proxy.
+**Two checks for every protected request.** `proxy.ts` stops requests without a session cookie (`401` for an API, a redirect to `/login?callbackUrl=...` for a page). Then the page or the API route checks the session itself through the registry: every API route outside `/api/auth` and `/api/email-signin` answers `401` without a session on its own, not only through the proxy. The first check is cheap and keeps visitors without a cookie out; only the second one can know that a session has ended. A page is checked by its layout and again by itself (section 12).
 
 **Same-origin check.** The app's own routes described here that change something (the sign-in email request, the session routes, account deletion) compare the `Origin` header with `NEXT_PUBLIC_APP_URL` and answer `403` for another site (`lib/request-security.ts`). NextAuth's own POST actions - starting a sign-in, redeeming a code or link, signing out - require NextAuth's CSRF token instead.
 
@@ -309,6 +307,34 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 ---
 
-## 12. A short summary in plain words
+## 12. Where a request is sent
+
+`proxy.ts` runs first, on every page and API request. It knows three lists: `PUBLIC_API_ROUTES` (API routes that need no session cookie: `/api/auth/*`, `/api/email-signin/*`), `authOnlyPublicPaths` (`/`, `/login` and what lies under it - pages a signed-in visitor is sent away from) and `allPublicPaths` (`/`, `/login`, `/terms`, `/privacy`, `/session-expired` - everything a visitor without a cookie may open). Everything else needs a session cookie. For `/api/*` the proxy also answers the browser's preflight requests and names `NEXT_PUBLIC_APP_URL` as the one allowed origin.
+
+| What happens | Who decides | Where it leads |
+|---|---|---|
+| A sign-in succeeds | the sign-in form | `callbackUrl` if it is a path on this site, else `/auth/redirect` |
+| `/auth/redirect` | the page | `/nest`, always |
+| A visitor with a session cookie opens `/`, `/login` or `/login/link` | the proxy | `/auth/redirect` |
+| A visitor without a session cookie opens a protected page | the proxy | `/login?callbackUrl=<the page>` - back to the page after the sign-in. This is also how the emailed deletion link works for someone who is not signed in |
+| A request without a session cookie reaches a protected API route | the proxy | `401`, no redirect |
+| A session cookie is present but the server did not accept it | the `(app)` layout and `requireUserId()` | `/session-expired` (section 7): ended → the cookie is removed, then `/login`; could not be checked → a `503` page, the cookie is kept; still valid → back into the app |
+| A request answers `401` in Settings → Security | the page (`leaveThroughSessionExpired()`) | `/session-expired`, which decides as above |
+| "Continue with Google" in a browser that carries a session cookie | the `signIn` callback | `/session-expired`; nothing is linked or signed in (section 4) |
+| A first Google sign-in on an address Google does not host | the `signIn` callback | `/login?email=...&googleLink=...` - the address is confirmed with the emailed code first (section 5) |
+| Google did not confirm the email, or NextAuth refused the sign-in | NextAuth | `/login?error=<name>`; the page shows a message and removes the parameter |
+| Log out | `lib/log-out.ts`, after the server ended the session | `/`. Not confirmed (`503`, no answer): no redirect, nothing cleared |
+| Sign out from all devices | `lib/log-out.ts`, after the server ended every session | `/login`. Not confirmed: no redirect, nothing cleared |
+| The account is deleted | the confirmation page, after the success answer | `/?deleted=true`, by a full page load; the answer has already removed the cookie |
+| `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`, `/login/code` | `next.config.js → redirects()`, before the proxy | `/login`, query string kept. These pages no longer exist |
+| `/transfer` | the proxy | `/nest` - the import page is not offered in the interface yet |
+
+**Why a cookie that was not accepted goes through `/session-expired` and not straight to `/login`.** The proxy only decodes the cookie. A cookie of a session that has ended still decodes, so the proxy would treat the visitor as signed in and send them away from `/login` - back into the app, which refuses them again. `/session-expired` is the one place that removes such a cookie, and the proxy lets it through whatever the cookie is.
+
+**Why a page checks the session although its layout already did.** Next.js does not render a layout again on a navigation inside the app. A session that ended after the layout's check would otherwise still be served every page reached by a link. So every page under `app/(app)` calls `requireUserId()` as its first statement, whether or not it needs the user id, and a test fails for a page without it (`__tests__/integration/app-pages-session-guard.test.ts`).
+
+---
+
+## 13. A short summary in plain words
 
 Sign-in in the project is built on **NextAuth** and has no passwords. A person proves control of their mailbox with a **6-digit code or a link** from an email - both redeem the same single-use row, live 10 minutes and are stored only as hashes - or signs in with **Google**. A Google account is linked on its first use; for an address Google does not host, the address is confirmed with the emailed code first. Every sign-in creates one row in the **session registry**, and its id travels inside an **encrypted cookie**. The cookie alone is not enough: every server-side read of the session asks the registry, so a session ends as soon as its row is deleted - by **Log out**, by signing it out in Settings or with **"Sign out from all devices"**, by **account deletion** - or when its **30 days** (14 days without activity) are over. `proxy.ts` is only a first filter. Request limits are counted in **PostgreSQL**, and when anything cannot be checked the answer is "no access", never "let through".

@@ -4,7 +4,7 @@ import { transformPosters, type SlimPoster } from '@/lib/media-item-service';
 import { Prisma, type MovieCollection } from '@prisma/client';
 
 // Slim part shape stored in `MovieCollection.partsJson` (design:
-// docs/plans/COLLECTIONS.md, docs/plans/FRANCHISES_PAGE.md).
+// docs/project-context/DATABASE.md, "`MovieCollection` and `UserMovieCollection`").
 export type MovieCollectionPart = {
   tmdbId:      number;
   title:       string;
@@ -103,8 +103,8 @@ export type MappedCollectionRow = {
 
 // Sum of `vote_count` over RELEASED parts only, from RAW TMDb parts (the
 // slim partsJson shape drops voteCount). Released-only is deliberate, while
-// `weightedRating` covers all parts (see "Franchise score" in
-// docs/plans/FRANCHISES_PAGE.md).
+// `weightedRating` covers all parts (see the comment of `totalVoteCount` in
+// prisma/schema.prisma).
 //
 // Returns null when no part is released yet. Returns 0 (not null) when
 // released parts have no usable votes: the franchise-score SQL then gives

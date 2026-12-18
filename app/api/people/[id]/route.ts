@@ -251,7 +251,7 @@ async function attachLibraryStatus(
     const key = `${m.mediaType}:${m.tmdbId}`;
     if (m.tmdbDeletedAt) {
       // Soft-deleted on TMDb: hidden from the filmography entirely, before
-      // any library-status work (see CATALOG_MODEL.md).
+      // any library-status work (see DATABASE.md, "Soft-delete").
       deletedKeys.add(key);
       continue;
     }

@@ -19,7 +19,7 @@ export interface MoviePeople {
 // Slim TMDb-collection reference stored on MediaItem.collectionJson: only the
 // indicator for the MediaDetails Franchise row (id, name, optional artwork);
 // the parts live behind GET /api/collections/[id]. Movies only: TV rows always
-// have null. See docs/plans/COLLECTIONS.md.
+// have null. See docs/project-context/FEATURES.md, § 9.
 export interface CollectionJson {
   id: number;
   name: string;
@@ -104,8 +104,8 @@ export interface MovieFromSearch {
   bucketEnteredAt?: string | null;
 
   // ISO timestamp set when TMDb has removed this title; cleared back to
-  // null on the next successful refresh. See `docs/plans/STALE_REFRESH_VIA_TMDB_CHANGES.md`
-  // for filtering / badge rules.
+  // null on the next successful refresh. See `docs/project-context/DATABASE.md`,
+  // "Soft-delete", for the filtering rules.
   tmdbDeletedAt?: string | null;
 }
 

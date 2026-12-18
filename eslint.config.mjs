@@ -10,8 +10,9 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 // On 2026-11-23 six of those rules reported 54 findings in 18 files, all in
 // long-standing, working code. They were reviewed, not rewritten: making the
 // code pass is a refactoring of its own and belongs to the decision to adopt
-// the compiler. The full list and the review are in
-// docs/project-context/KNOWN_ISSUES.md ("React Compiler is not used").
+// the compiler. Every rule that is off or narrowed is listed below with the
+// number of its findings and what they are; when the compiler is adopted,
+// they are switched back on one at a time.
 //
 // Untouched and on: rules-of-hooks, exhaustive-deps, set-state-in-render and
 // the rest of the preset.
@@ -61,7 +62,7 @@ const eslintConfig = defineConfig([
   {
     // A component declared inside another component's render (it is
     // remounted on every render). 1 finding: ViewToggle - a real, minor
-    // defect, recorded in KNOWN_ISSUES.md.
+    // defect: it is created anew on each render of the component around it.
     files: ["components/movie-search.tsx"],
     rules: { "react-hooks/static-components": "off" },
   },

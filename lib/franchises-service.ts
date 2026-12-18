@@ -81,7 +81,7 @@ export type ListFranchisesForSidebarResult = {
 // identifiers ever reach Prisma.raw; the sort param is checked against this
 // map first. `weightedRating` maps to the derived `"franchiseScore"` (fame ×
 // quality); the UI still labels it "Rating".
-// See docs/plans/FRANCHISES_PAGE.md → "Right pane → Franchise score".
+// The formula: the comment of `totalVoteCount` in prisma/schema.prisma.
 const SORT_COLUMN: Record<FranchiseSortKey, string> = {
   weightedRating: '"franchiseScore"',
   releaseDate:    '"newestReleaseDate"',

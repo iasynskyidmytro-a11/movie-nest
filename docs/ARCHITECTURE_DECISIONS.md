@@ -1,461 +1,334 @@
 # Architecture decisions
 
-This file records high-level architectural decisions and their rationale.
-
-Agents must consult this document before proposing structural refactors.
+The decisions that shape the system, with the reason for each and what
+follows from it. A structural change that goes against one of them is a
+new decision, to be made first. How the pieces fit together:
+`docs/project-context/PROJECT_OVERVIEW.md`.
 
 ---
 
 ## Shared catalog model
 
-**Decision**
+**Decision.** `MediaItem`, `Person`, `PersonCredit`, `MovieCollection`
+and the ranking snapshots are shared by all users. Per-user state lives
+only in user-owned tables: `UserMedia`, and `UserMovieCollection` for a
+per-user franchise poster.
 
-`MediaItem`, `Person`, and `PersonCredit` are shared global cache tables.
+**Why.** No metadata is duplicated per user, TMDb is asked once per
+title, and what one user's action fetched serves everybody.
 
-**Rationale**
-
-- avoids metadata duplication across users
-- reduces TMDB API usage
-- enables enrichment reuse
-- keeps the ingestion pipeline centralized
-
-**Implication**
-
-Per-user state must live only in user-owned tables: `UserMedia`, and
-`UserMovieCollection` for a per-user franchise poster. (Originally only
-`UserMedia`.)
-
----
-
-## Stateless session architecture
-
-**Decision**
-
-Authentication uses the JWT strategy without a `Session` table.
-
-**Rationale**
-
-- simplifies infrastructure
-- removes server-side session storage
-- matches NextAuth stateless best practices
-
-**Implication**
-
-- on its own a JWT stays valid until it expires. (Added on 2026-11-26: every
-  session also has a row in a registry, `UserSession`, which the
-  `session` callback asks on every read - so a session can be ended on
-  the server, expires 30 days after the sign-in and after 14 days idle.
-  The strategy is still JWT; NextAuth's database sessions do not work
-  with the Credentials provider behind the emailed code. See
-  `AUTH_AND_SECURITY.md → Session architecture`.)
-- middleware enforces access boundaries
-
----
+**Implications.** A catalog row never carries a per-user field. Rules
+and write authority: `docs/project-context/DATABASE.md`.
 
 ## Service-layer ingestion authority
 
-**Decision**
+**Decision.** `MediaItem` rows are created only by
+`lib/media-item-service.ts`; `Person` and `PersonCredit` rows only by
+`lib/person-cache.ts` and the people sync of the media service.
 
-- `MediaItem` rows may only be created via `lib/media-item-service.ts`.
-- `Person` and `PersonCredit` rows may only be created via
-  `lib/person-cache.ts`.
+**Why.** One writer keeps the cache consistent, prevents duplicate
+catalog rows and keeps enrichment in one place.
 
-**Rationale**
-
-- ensures cache consistency
-- prevents duplicate catalog rows
-- centralizes enrichment logic
-
-**Implication**
-
-API routes must never construct catalog rows directly.
-
----
+**Implications.** API routes, pages and components never construct or
+update a catalog row.
 
 ## Composite identity for MediaItem
 
-**Decision**
+**Decision.** A title is `(tmdbId, mediaType)`.
 
-`MediaItem` identity = `(tmdbId, mediaType)`.
+**Why.** TMDb uses the same numeric ids for movies and for series.
 
-**Rationale**
-
-TMDB allows identical numeric ids across movies and TV.
-
-**Implication**
-
-Queries must always include `mediaType`.
-
----
+**Implications.** Every query names `mediaType`; nothing is keyed by
+`tmdbId` alone.
 
 ## Synthetic library ids on the wire
 
-**Decision**
+**Decision.** The client sees and sends library ids of the form
+`tmdb-{mediaType}-{tmdbId}` (`lib/library-id.ts`), not the id of the
+`UserMedia` row.
 
-The client sees and sends **synthetic library ids** of the form
-`tmdb-{mediaType}-{tmdbId}` (`lib/library-id.ts → buildLibraryId`),
-NOT raw `UserMedia.id` (a cuid).
+**Why.**
 
-**Rationale**
+- Stable and readable in the browser's tools.
+- It carries the composite identity, so a movie and a series cannot be
+  confused.
+- It survives a delete and a re-add of the row: the client's identity of
+  a title stays the same.
 
-- Stable and human-debuggable in DevTools.
-- Composite (tmdbId, mediaType) collisions impossible (one of a kind).
-- Survives `UserMedia` row deletion + recreation (e.g. delete-and-readd
-  flow): the client-side identity stays the same.
+**Implications.** Every route that takes ids from the client translates
+them to rows before any database filter; a forgotten translation matches
+nothing and the route silently does nothing. The bulk routes split the
+ids by media type and resolve each group with one `tmdbId IN (...)`
+lookup - one predicate per id is planned badly by PostgreSQL.
 
-**Implication**
+## Opening a title is not adding it
 
-- Server endpoints that accept ids from the client (single-row PATCH
-  / DELETE / GET, plus bulk endpoints) MUST translate library id →
-  `UserMedia.id` before any DB-level filter.
-  - Single-row uses `parseLibraryId` + `findFirst` on the
-    `mediaItem` relation.
-  - Bulk endpoints (`/api/movies/watchlist/sync`,
-    `/api/movies/move/bulk`) split the parsed ids by `mediaType` and use
-    `findMany` with at most two `mediaItem: { mediaType, tmdbId: { in } }`
-    branches, then `updateMany` keyed by the resolved `UserMedia.id`s.
-    (Originally a flat `OR` with one predicate per id; corrected
-    2026-05-02 because Postgres planned it poorly - a 500-id sync took
-    ~5 s.)
-- Forgetting the translation makes endpoints silent no-ops
-  (matches 0 rows). This is a recurring gotcha — see `KNOWN_ISSUES.md
-  → "Library-id translation in bulk endpoints"`.
+**Decision.** Opening a title may create its `MediaItem`; it never
+creates a `UserMedia` row. Only the library routes create `UserMedia`.
 
----
+**Why.** Browsing the catalog and changing one's library are different
+acts: a library must not change because something was looked at, and the
+catalog should still fill up from what is looked at.
 
-## Documentation-driven architecture
+**Implications.** `GET /api/media/[mediaType]/[tmdbId]` may create a
+catalog row; `POST /api/movies` and the folder import create library
+rows.
 
-**Decision**
+## TMDb cache lifecycle
 
-Architecture and behavior are defined by the documentation layers:
+**Decision.** What is read from TMDb is stored, and each kind of data is
+refreshed by a rule of its own:
 
-- `docs/project-context/`
-- `docs/agent-operations/`
+- the core fields of a title - only by the refresh scripts, never by a
+  read;
+- the pieces that only some titles ever need - posters, frames,
+  recommendations, "where to watch", a franchise, a person - when they
+  are read and past their time limit;
+- a title, person or franchise that TMDb has removed is marked, never
+  deleted, and comes back when TMDb has it again.
 
-`schema.prisma` remains the source of truth if conflicts arise.
+**Why.**
 
-**Rationale**
+- A read of the library must not depend on TMDb or wait for it: the
+  core fields are what every list shows.
+- The pieces are opened for a small part of the catalog only, so
+  fetching them for every title would spend the TMDb budget on data
+  nobody looks at; and "where to watch" changes weekly, so a backfill
+  would be stale before it is used.
+- TMDb's terms forbid keeping their data for more than six months, so
+  every stored field needs a way to be refreshed within that time.
+- A hard delete would cascade into users' libraries.
+- Asking TMDb's `/changes` for what changed is the refresh TMDb's own
+  staff recommended for this use. It names only what TMDb touched
+  lately, so a second, rare sweep over the rows it did not name is
+  needed as well.
 
-- ensures agents operate safely
-- prevents architectural drift
+**Implications.** A route does not fetch from TMDb what the database
+already holds within its time limit. TMDb's terms for the API itself:
+non-commercial use is free as long as the attribution requirements are
+met, and commercial use requires a licence agreed with TMDb
+(https://developer.themoviedb.org/docs/faq). Movie Nest is
+non-commercial and shows the attribution. The limits and their owners:
+`DATABASE.md`, "Cache TTL policy".
 
----
+## TMDb client: retries and one concurrency cap
 
-## TMDB cache lifecycle policy
+**Decision.** Every TMDb request goes through `lib/tmdb.ts`, which
+retries a refused or failed request with a growing, jittered wait and
+lets only a few requests be in flight at once in the whole process
+(`TMDB_MAX_CONCURRENCY`, default 4).
 
-**Decision**
+**Why.**
 
-`MediaItem` metadata is cached persistently and not refreshed
-automatically during normal read paths.
+- All users share one TMDb budget. Without a cap a few people searching
+  at once, or a folder import beside any other activity, run into
+  TMDb's refusals, and those surface as errors.
+- The jitter keeps requests that were refused together from waking at
+  the same instant and saturating TMDb again.
+- More API keys are not the way to more throughput: TMDb limits by the
+  source address, and spreading one application over many keys breaks
+  its terms.
 
-**Rationale**
+**Implications.** No code calls TMDb around this module. The cap is per
+process (see "Single-process runtime assumption"). Demand is lowered by
+asking the database first, not by raising the cap.
 
-- prevents unnecessary TMDB API usage
-- ensures deterministic read performance
-- keeps the enrichment pipeline centralized
+## Database-first search with a trigram index
 
-**Implication**
+**Decision.** `/api/search` asks the local catalog first, through a
+`pg_trgm` index with `unaccent`, and goes to TMDb only when the catalog
+has too few hits.
 
-- metadata refresh must occur only through enrichment helpers or
-  explicit maintenance scripts
-- API routes must not re-fetch TMDB data if `MediaItem` already exists
+**Why.**
 
----
+- Search is the most frequent action and the one that would otherwise
+  cost a TMDb request for every query.
+- Trigram matching over full-text search: titles are typed partially
+  and with mistakes, and full-text search matches whole word stems
+  only. Stemming, its strength, adds little for titles.
+- `unaccent` makes the match independent of diacritics inside the
+  index, so it stays fast on the whole catalog.
 
-## Preview-mode vs library-mode mutation boundary
+**Implications.** The database needs the `pg_trgm` and `unaccent`
+extensions (`DATABASE.md`). Every catalog row is searchable as soon as
+it exists; there is no separate search store to keep in step. If TMDb
+fails, the search answers with the local hits instead of an error.
 
-**Decision**
+## Ranking snapshots
 
-Preview endpoints may create `MediaItem` rows but must never create
-`UserMedia` edges.
+**Decision.** The tops by year (movies) and by decade (series) are
+materialized in `TopMovieRanking` and rebuilt only by offline scripts.
+Requests read the snapshot. The all-time tops are not materialized: they
+are computed from `MediaItem` on request.
 
-Library endpoints create `UserMedia` edges.
+**Why.**
 
-**Rationale**
+- A request does not wait for TMDb, and a TMDb outage does not take the
+  Top page down.
+- The order of a top is the same on every request until the next
+  rebuild; TMDb's own lists shift from day to day.
+- The TMDb requests of a rebuild happen in a window we choose.
+- An all-time top is one global order with nothing to key a snapshot
+  by; materializing it would copy `MediaItem` without making it more
+  stable.
 
-- separates catalog discovery from user personalization
-- prevents accidental library mutations during browsing
-- keeps the ingestion pipeline predictable
+**Implications.**
 
-**Implication**
+- Request handlers never write `TopMovieRanking`.
+- One exception to "no TMDb on request": a year without a snapshot is
+  answered from TMDb for that request, and logged. A decade without a
+  snapshot is `404` - a gap in the backfill, not something to cover up.
+- The table stores places only; the display fields come from a join
+  with `MediaItem` on `(tmdbId, mediaType)`, a soft reference with no
+  foreign key. The builder ingests every title before it writes a place.
 
-- `GET /api/media/[mediaType]/[tmdbId]` may create `MediaItem`
-- `POST /api/movies` creates `UserMedia`
-- preview flows must remain read-only with respect to user ownership state
+## Series tops reuse `TopMovieRanking`, by decade
 
----
+**Decision.** Series tops live in the same table as movie tops, told
+apart by `mediaType`, and are grouped by **decade**: for a series row
+`year` holds the first year of the decade.
 
-## DB-first ranking pipeline
+**Why.**
 
-**Decision**
+- A second table would duplicate the schema, the builder and every
+  reader.
+- A long-running series belongs to one premiere year only, so tops by
+  year would show it once and leave the following years without it.
+  Decades are how series are thought of ("80s sitcoms"), and eight
+  decades are easier to move through than ninety years.
+- One TMDb query covers a decade.
 
-Ranking lists are materialized in `TopMovieRanking` (a snapshot table
-keyed by `(year, sort, rank, tmdbId, mediaType)`) and rebuilt only by
-an offline backfill pipeline. Runtime endpoints read this table; they
-never call TMDB to derive a ranking list.
+**Implications.**
 
-**Rationale**
+- The same number means two things (1990: a movie year and the 1990s),
+  so every query and every rebuild names `mediaType` - a series rebuild
+  must never wipe the movie snapshot of the same number.
+- Series are ranked by rating only: TMDb has no revenue for them.
+- The table's name is historical. A rename is worth doing only together
+  with another migration of the table.
 
-- deterministic latency for ranking endpoints (no upstream dependency)
-- offline-tolerant runtime (TMDB outage does not affect `/top-movies`)
-- preparation for decade rankings (derived from year snapshots)
-- foundation for all-time rankings (now implemented — see below)
-- isolates TMDB rate-limit pressure to scheduled backfill windows
+## Sessions: a JWT cookie with a server-side registry
 
-**Implications**
+**Decision.** The session cookie is a NextAuth JWT, and every sign-in
+also has a row in `UserSession`. The registry decides: every read of the
+session asks it, so a session can be ended on the server, expires 30
+days after the sign-in and after 14 days without activity.
 
-- ranking snapshots are rebuilt via backfill scripts only — runtime
-  routes must not write to `TopMovieRanking`
-- runtime endpoints (`/api/movies/top-by-year`, `/api/movies/top-all-time`,
-  and future decade endpoints) must not call TMDB discover at runtime
-- `TopMovieRanking` stores ranking metadata only — display fields
-  (title, poster, rating, revenue) come from a JOIN with `MediaItem`
-  on `(tmdbId, mediaType)` at read time
-- soft reference (no FK) mirrors the `PersonCredit.mediaId` pattern;
-  ingestion ordering in the backfill pipeline guarantees that
-  referenced `MediaItem` rows exist before ranking rows are inserted
-- **All-time rankings** intentionally bypass `TopMovieRanking` and
-  derive directly from `MediaItem` via
-  `lib/ranking-service.ts → getTopMoviesAllTime`. Reasoning: an
-  all-time list is naturally a single global ordering with no `(year,
-  sort, rank)` snapshot key — materializing it would duplicate
-  `MediaItem` data without adding determinism (deterministic SQL sort
-  with explicit tiebreakers already produces stable output)
+**Why.**
 
----
+- A JWT alone stays valid until it expires: a stolen cookie, a lost
+  device or "sign out everywhere" could not be acted on.
+- NextAuth's own database sessions are not an option: they do not work
+  with the Credentials provider behind the emailed code.
+- A registry of our own keeps one small table and one module
+  (`lib/auth/sessions.ts`) instead of a second session system.
 
-## TV rankings reuse `TopMovieRanking` with decade buckets
+**Implications.**
 
-**Decision**
+- `getServerSession` / `requireUserId()` is the only way to learn who
+  is signed in. The proxy only decodes the cookie: it decides
+  redirects, never access to data.
+- A registry that cannot be asked is not a sign-out: the request is
+  answered "temporarily unavailable" and the cookie stays.
+- The flow: `docs/authentication-explained.md`.
 
-TV ranking snapshots reuse the existing `TopMovieRanking` table
-(keyed via the existing `mediaType` column = `'tv'`) rather than a
-separate `TopTVRanking` table. Time-bucket navigation for TV uses
-**decades** (1950s..2020s) instead of per-year, stored in the existing
-`year` column with mixed semantics: `year` = release year for movies,
-`year` = decade-start year for TV (e.g., `1980` = the 1980s).
+## Layout groups for public and protected pages
 
-**Rationale**
+**Decision.** `app/(public)/` holds the pages for everybody,
+`app/(app)/` the signed-in part. The layout of `(app)` checks the
+session and draws the header and footer; every page under it checks the
+session again through `requireUserId()`.
 
-- Schema already had `mediaType` as a column with the comment
-  "future-proof for tv" — the placeholder was intentional, the work to
-  light it up is small. A new `TopTVRanking` table would duplicate the
-  schema, the ingestion pipeline, and every read service.
-- Per-year TV navigation surfaces awkwardly long-running serials only
-  by their premiere year (e.g., Game of Thrones 2011-2019 appears only
-  in 2011, leaving 2012-2019 buckets without it). Decade buckets are
-  closer to how viewers actually mentally group TV ("80s sitcoms",
-  "90s drama") and reduce navigation noise (8 decades vs 90 years).
-- TMDB's `/discover/tv` accepts a `first_air_date.gte`/`.lte` range,
-  so a decade is one query — no aggregation cost.
-- Using the existing `year` column for both meanings avoids a schema
-  migration to add `bucket` or `period`. The trade-off (mixed
-  semantics on one column) is documented in the schema comment and
-  every code path is mediaType-aware anyway.
+**Why.**
 
-**Implications**
+- Where a page lies decides its protection and its chrome. A list of
+  protected paths kept by hand had to be remembered for every new page.
+- Layout groups add no segment to the address, so no link changed.
+- The second check is not redundant: a layout is not rendered again on
+  a navigation inside the app, so a page reached that way would
+  otherwise be served to a session that has ended since.
 
-- TV is **rating-only** — TMDB has no revenue data for series, so
-  `(mediaType='tv', sort='revenue')` is rejected by
-  `assertSortCompatibleWithMediaType` in `lib/ranking-service.ts`
-- TV `(year, sort, rank)` collisions with movies at the same numeric
-  year required widening the unique constraint to include `mediaType`
-  — see migration `20260430223915_widen_top_movie_ranking_unique_with_mediatype`
-- The `deleteMany` in the snapshot rebuild transaction must scope by
-  `mediaType` so a TV rebuild never wipes a coexisting movie snapshot
-  at the same numeric year
-- The `TopMovieRanking` name is now misleading. A future rename to
-  `TopMediaRanking` is plausible but not urgent — bundle it into the
-  next schema-modifying migration that touches the table for another
-  reason
-- The `SUPPORTED_DECADES` allowlist excludes 1940s — TMDB has no TV
-  meeting `vote_count.gte=200` from that decade. UI hides the option;
-  endpoint rejects it with `400`
-- TV all-time uses a per-mediaType vote-count floor (1000 for TV vs
-  5000 for movies; movies used 10000 until 2026-12-02) — proportional
-  to the smaller TV corpus
-- The endpoints `/api/series/top-by-decade` and
-  `/api/series/top-all-time` follow the movie endpoint contract but
-  do not accept a `sort` query (rating-only is implicit). No TMDB
-  fallback path on `/top-by-decade` — a snapshot miss returns 404
-  with a hint to run `npm run backfill:tv-rankings`
-
----
-
-## Layout groups for public/protected separation
-
-**Decision**
-
-The `app/` route tree is split into two Next.js layout groups:
-`app/(public)/` for unauthenticated routes and `app/(app)/` for
-protected routes. Authentication enforcement at the page layer starts
-with a `getServerSession` check in `app/(app)/layout.tsx` - and, since
-stage 2 of the security work, every page under `app/(app)` repeats it
-through `requireUserId()`, because a layout is not rendered again on a
-navigation inside the app. (Originally: one check, in the layout only.) The chrome decision (Header/Footer/background
-overlay) is determined by file-system position, not by a path
-allowlist in a client component.
-
-**Rationale**
-
-- Per-page `getServerSession` + `redirect("/login")` was duplicated in
-  every protected page (8 files). Adding a new protected page required
-  remembering the boilerplate.
-- Chrome was selected by `components/app-layout.tsx` using a hardcoded
-  `APP_ROUTES = ['/nest', '/wishlist', ...]` allowlist evaluated client-side
-  via `usePathname()`. New protected route → must remember to extend
-  the list. Plus the theme-aware overlay needed a `mounted` hydration
-  gate, producing a brief flash window.
-- Layout groups don't add URL segments, so the migration was
-  URL-stable: every existing path kept its address; no redirects or
-  external link breakage.
-- Middleware (`proxy.ts`) remains the perimeter and the source of
-  truth for routing protection per `AGENTS.md`. The layout guard is
-  defense-in-depth for edge cases where a token passes the middleware
-  signature check but `getServerSession`'s full callback chain
-  produces a session without `user.id` (corrupted token, deleted user
-  record, etc.).
-
-**Implications**
-
-- Adding a new protected page = drop a `page.tsx` under
-  `app/(app)/<route>/`. It automatically inherits the auth guard +
-  Header + Footer + background overlay. No allowlist edits required.
-- Adding a new public page = drop a `page.tsx` under `app/(public)/`.
-  It bypasses the auth guard and renders bare children (page-managed
-  chrome).
-- Every page under `app/(app)` calls `requireUserId()`
-  (`lib/auth/require-user.ts`) first; the ones that need the user id
-  (`nest`, `wishlist`, `franchises`, `settings`) use what it returns.
-  (Originally those called `getServerSession(authOptions)` themselves
-  and used `session!.user.id`, and the pages that read no session data
-  - `discover`, `guide`, `people`, `top-movies` - had no auth code at
-  all, relying on the layout. A layout is not rendered again on a
-  navigation inside the app, so such a page was served to a revoked
-  session.)
-- The chrome component is `components/app-shell.tsx` (lifted from the
-  removed `components/app-layout.tsx`) — preserves Header, Footer,
-  theme-aware background gradient with `mounted` hydration gate.
-- Middleware's `/login?callbackUrl=<original>` redirect for anonymous
-  access is unchanged; the layout guard's redirect (originally
-  `redirect("/login")`, now `redirect("/session-expired")`; no
-  callbackUrl either way) is acceptable because middleware always intercepts
-  anonymous requests first. Layout-level redirect only fires on rare
-  edge cases where the user-visible URL preservation is not worth the
-  extra coupling between middleware and layout.
-
----
+**Implications.** A new protected page is a `page.tsx` under
+`app/(app)/` that calls `requireUserId()` first. The proxy stays the
+perimeter for requests without a cookie.
 
 ## Single-process runtime assumption
 
-**Decision**
+**Decision.** The app runs as **one long-lived Node process**, and
+several mechanisms depend on that. They share in-process memory and are
+NOT safe across multiple instances or a serverless fan-out:
 
-The app runs as **one long-lived Node process**, and several
-correctness/perf mechanisms depend on that. They share in-process
-memory and are NOT safe across multiple instances or a serverless
-fan-out:
+- the process-wide TMDb concurrency cap (`lib/tmdb.ts`);
+- the map that collapses concurrent refreshes of one person into one
+  fetch (`lib/person-cache.ts`);
+- the in-memory caches: the people leaderboard, trending, the home page
+  preview.
 
-- Process-wide TMDb concurrency semaphore (`pLimit(TMDB_MAX_CONCURRENCY)`
-  in `lib/tmdb.ts`) — caps in-flight TMDb calls across all callers.
-- In-flight request de-duplication map (`inFlight` in
-  `lib/person-cache.ts`) — collapses concurrent refreshes of the same
-  person into one fetch.
-- In-memory caches (e.g. the people-leaderboard 1h TTL cache) and the
-  client-session `MediaStatusStore` (per-tab, in-memory).
+**Why.** The TMDb budget is shared by everything the process does, and
+one semaphore is the simplest correct throttle. Sharing a fetch and
+caching in memory only help when the callers share a heap.
 
-**Rationale**
+**Implications.**
 
-- The TMDb rate-limit budget is per-process; a single shared semaphore
-  is the simplest correct throttle. Two instances would each run their
-  own semaphore and could jointly exceed the limit.
-- Request dedup and in-memory caches only help when callers share the
-  same heap.
-
-**Implications**
-
-- **Horizontal scaling is NOT free.** Running >1 instance silently
-  weakens the TMDb throttle and breaks cross-call dedup. Before scaling
-  out, move these to a shared backend (e.g. Redis-backed limiter +
-  dedup) or accept per-instance budgets.
-- This assumption is a primary driver of the hosting choice — see
-  "Hosting: Railway over Vercel" below.
-- Any new "process-global" state (counter, cache, lock) inherits the
-  same single-instance constraint; document it here if added.
-
----
+- **Scaling out is not free.** A second instance silently weakens the
+  TMDb throttle and the sharing of fetches. Before it, these move to a
+  shared backend, or per-instance budgets are accepted.
+- Any new process-global state - a counter, a cache, a lock - inherits
+  the constraint and is added to the list above.
+- The request limiter is NOT part of this: its counters are shared (the
+  next decision).
 
 ## Request limits are counted in PostgreSQL
 
-**Decision** (the owner, 2026-12-05)
+**Decision.** The counters of the request limiter live in the
+application's own PostgreSQL: table `RateLimitCounter`,
+`lib/rate-limit-postgres.ts`. Production accepts no other store. Redis
+is not used.
 
-The counters of the request limiter (sign-in emails, code entry, and
-the other limited requests) live in the application's own PostgreSQL:
-table `RateLimitCounter`, `lib/rate-limit-postgres.ts`. Production
-accepts no other store. Redis is not used.
-
-**Rationale**
+**Why.**
 
 - PostgreSQL is already there, and the expected load on sign-in is
   small.
 - No second service to run, secure, update and pay for.
 - No new point of failure: sign-in by email, the session registry and
-  account deletion need PostgreSQL anyway. With Redis and the rule "a
-  limit that cannot be checked refuses the request", a Redis outage
-  alone would have switched sign-in by email off.
+  account deletion need PostgreSQL anyway. With a separate store and
+  the rule "a limit that cannot be checked refuses the request", an
+  outage of that store alone would switch sign-in by email off.
 - One atomic statement per decision counts exactly across instances,
-  with the database's clock as the one source of time (measured on
-  PostgreSQL 16 before the code was written).
-- The Redis store that existed would have had to be rewritten anyway:
-  it let every request through on failure and could not name a waiting
-  time. (It stayed in the code, refused by production, until
-  2026-12-18, when it was removed together with the `ioredis`
-  dependency and the `REDIS_URL` setting.)
+  with the database's clock as the one source of time.
 
-**Implications**
+**Implications.**
 
 - The limiter shares the database and its connection pool with
-  everything else: a flood on the limited routes is load on the same
+  everything else: a flood on the limited routes is load on the
   database the sessions need. A refusal of a closed key is one index
   lookup; a new key is one insert.
 - If PostgreSQL is gone, sessions cannot be checked either - the
   limiter adds no outage of its own, and hides none.
-- The table grows with the number of different keys: the client
-  address must be trustworthy before this faces the internet (the next
-  decision).
-- The migration `add_rate_limit_counters` must be applied before the
-  code starts wherever `RATE_LIMIT_STORE=postgres` is set.
-- The limiter is NOT part of the single-process assumption above: its
-  counters are shared. Only its cleanup timer is per process, and
-  several of them do no harm.
+- The table grows with the number of different keys, so the caller's
+  address must be trustworthy (the next decision).
+- The table must exist before the code starts wherever the PostgreSQL
+  store is selected.
 - Do not bring Redis back for this without a new decision.
-
-Details: `project-context/AUTH_AND_SECURITY.md → Rate limiting`.
-
----
 
 ## The app runs behind its own HTTP server
 
-**Decision** (the owner, 2026-12-05)
-
-Movie Nest is started through `server.js`, a Next.js custom server:
-`npm run dev` is `node server.js --dev`, `npm start` is `node
-server.js`. The file owns the HTTP server and writes the address of
-each connection onto the request before Next.js sees it. Whose word
+**Decision.** Movie Nest is started through `server.js`, a Next.js
+custom server: `npm run dev` is `node server.js --dev`, `npm start` is
+`node server.js`. The file owns the HTTP server and writes the address
+of each connection onto the request before Next.js sees it. Whose word
 about a client's address is believed beyond that is a setting with
 three values (`CLIENT_IP_TRUST`: `none`, `proxy-address`,
 `entry-secret`), read in one module, `lib/client-ip.ts`.
 
-**Rationale**
+**Why.**
 
 - Code inside Next.js sees only headers, and every header can be sent
-  by the client; Next.js fills `x-forwarded-for` in only when it is
-  absent. The address of the connection is the one fact a client
+  by the client. The address of the connection is the one fact a client
   cannot choose, and only the owner of the HTTP server has it.
-- A custom server is the supported way to get there:
-  `http.createServer`, `req.socket.remoteAddress`,
-  `next().getRequestHandler()`. Ruled out by the owner: patching the
-  internals of Node.js or Next.js, and Node's experimental diagnostics
-  channel.
+- A custom server is the supported way to get there. Ruled out:
+  patching the internals of Node.js or Next.js, and Node's experimental
+  diagnostics channel.
 - No new infrastructure service: the same process, one more file.
 - One command for development and production, so that what is tried
   locally is what runs.
@@ -465,7 +338,7 @@ three values (`CLIENT_IP_TRUST`: `none`, `proxy-address`,
   proves itself with a secret, and a request without the secret gets
   no address - not a fallback to the connection's.
 
-**Implications**
+**Implications.**
 
 - `next start` is not a way to run production: such a server serves
   nothing. `next dev` works except for what is limited per address.
@@ -473,56 +346,66 @@ three values (`CLIENT_IP_TRUST`: `none`, `proxy-address`,
   a custom server. A deployment ships `node_modules` and runs `node
   server.js`.
 - `server.js` stays small and on public APIs; a test reads it to keep
-  it so. It is plain JavaScript outside the build: the one thing it
-  shares with the app, the header's name, is kept equal by a test.
+  it so.
 - A request whose address cannot be established is refused where a
   limit counts per address, and nowhere else. Sessions and Google
   sign-in do not depend on the address.
 - The address is used for the limits only: never logged, stored or
   attached to a session.
-- The mode is chosen to match the hosting's entry point. Cloudflare
-  in front would be an entry point of the `entry-secret` kind.
 - `request.url` is still the server's own address; public links come
   from `appBaseUrl()`, and redirects inside the site are relative.
 
-Details: `project-context/AUTH_AND_SECURITY.md → Client address`.
-
----
-
 ## Hosting: Railway over Vercel
 
-**Decision**
+**Decision.** Railway - a long-lived container - is the planned
+production platform, chosen over serverless functions (Vercel). No
+production deployment exists yet.
 
-Production is hosted on **Railway** (long-lived container), not Vercel
-(serverless). A CDN (**Cloudflare**) is placed in front for edge
-caching.
+**Why.**
 
-> Rationale below was scattered across plan docs
-> (`docs/plans/IMPORT_BACKGROUND_JOBS.md`,
-> `docs/plans/PERFORMANCE_TMDB_SCALING.md`,
-> `docs/plans/STALE_REFRESH_VIA_TMDB_CHANGES.md`); this ADR
-> consolidates it.
+- **Long-running work exceeds serverless time limits.** A folder import
+  on a cold catalog and a refresh sweep over the whole catalog run for
+  minutes to tens of minutes; a persistent process has no per-request
+  hard stop.
+- **Scheduled jobs on the same platform**, with the same environment as
+  the web service, for the catalog refresh and the ranking snapshots.
+- **The single-process assumption** needs one shared heap, which one
+  container provides and a serverless fan-out does not.
 
-**Rationale**
+**Implications.**
 
-- **Long-running work exceeds serverless timeouts.** Bulk import
-  (500-item folders on cold TMDb cache) and the stale-refresh sweep
-  (~16K rows, ~25–40 min, ~48K TMDb calls) run far past Vercel's
-  function limits (60s default / 5min pro). A persistent process has no
-  per-request hard kill.
-- **Built-in cron.** Railway Scheduled Jobs run the `/changes` refresh,
-  ranking snapshots, and (future) people refresh, sharing env vars with
-  the web service. See `PRE_PRODUCTION_CHECKLIST § 1.2–1.5`.
-- **Single-process assumption** (see ADR above) — the TMDb semaphore,
-  in-flight dedup, and in-memory caches require one shared heap, which
-  Railway's single instance provides and a serverless fan-out does not.
+- The platform has no edge cache built in, and none is part of the
+  architecture: every answer comes from the app.
+- Scaling out conflicts with the single-process assumption: scale up
+  first, or move the throttling to a shared backend.
+- No scheduled job is wired yet; setting them up is part of going live.
 
-**Implications**
+## Account deletion is final
 
-- **No built-in edge cache** (unlike Vercel). Cross-user response
-  caching requires Cloudflare in front of the Railway public domain
-  (free tier suffices) — see `docs/plans/PERFORMANCE_TMDB_SCALING.md`.
-- Scaling out conflicts with the single-process assumption (above);
-  vertical scale first, or refactor to shared-backend throttling.
-- Scheduled jobs are a **go-live task**, not wired in dev — see
-  `PRE_PRODUCTION_CHECKLIST § 1.2–1.5`.
+**Decision.** Deleting an account is a hard delete with no recovery
+period: the account row goes, and the library, the Google link and
+every session go with it. No "soft delete" is planned.
+
+**Why.**
+
+- **As little personal data as possible is kept.** When a person asks
+  for their account to be deleted, it is deleted - not kept for a
+  recovery period.
+- **No additional state of an account.** A recovery period would add an
+  account that is neither alive nor gone, which every way of signing in
+  has to refuse.
+- **No recovery mechanism and no background cleanup**: no restore link
+  that stays valid for weeks, no scheduled job that completes a
+  deletion and has to be watched.
+- **Less to secure.** Each of those is one more thing that can be
+  attacked or can fail.
+
+**Implications.**
+
+- The person is told before the deletion and after it that it cannot be
+  undone: on the confirmation page, in the notice email, in the Privacy
+  Policy and the Terms.
+- Deletion is deliberately hard to do by accident: it is confirmed
+  through an emailed link and then a button (`FEATURES.md` § 10).
+- The only way back is a database backup, and a restore brings back
+  everything else of that moment as well.
