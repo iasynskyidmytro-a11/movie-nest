@@ -111,3 +111,5 @@ export interface MovieFromSearch {
 
 export type FilterType = 'all' | 'movies' | 'series' | 'watchlist' | 'watched' | 'recent';
 export type RecentWindow = '24h' | '7d' | '30d';
+// What Random Pick chooses from: the Watchlist titles of the list, or all of it.
+export type PickerMode = 'watchlist' | 'filtered';

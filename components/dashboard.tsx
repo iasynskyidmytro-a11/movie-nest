@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { MediaList } from "@/components/media-list";
 import { MediaDetails } from "@/components/media-details";
 import { CountersBar } from "@/components/counters-bar";
-import { FilterType, MovieFromSearch, RecentWindow } from "@/types/movie";
+import { FilterType, MovieFromSearch, PickerMode, RecentWindow } from "@/types/movie";
 import { toast } from "@/hooks/use-toast";
 import { UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
 import { matchesSearch } from "@/lib/search-normalization";
@@ -946,9 +946,11 @@ export function Dashboard({ media, mode }: DashboardProps) {
     const [genreFilter, setGenreFilter] = useState<string | null>(null);
     const [yearFilter, setYearFilter] = useState<number | null>(null);
     const [franchiseFilter, setFranchiseFilter] = useState<number | null>(null);
+    const [pickerMode, setPickerMode] = useState<PickerMode>("watchlist");
 
-    // The view - open title, position, sort, filters and search - persists in
-    // sessionStorage, so it survives leaving /nest or /wishlist within the tab.
+    // The view - open title, position, sort, filters, search and the mode of
+    // Random Pick - persists in sessionStorage, so it survives leaving /nest or
+    // /wishlist within the tab.
     // Restored in an effect (not a lazy useState init) so SSR and the first
     // client render match, and in a layout effect so nothing else is painted
     // first; until then the right pane is an empty frame.
@@ -970,6 +972,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     yearFilter?: number | null;
                     franchiseFilter?: number | null;
                     searchTerm?: string;
+                    pickerMode?: PickerMode;
                 };
                 // Null too: the user left with nothing open. A title that has
                 // left the library since is replaced by its neighbour, as if
@@ -999,6 +1002,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 if (typeof saved.yearFilter === 'number')      setYearFilter(saved.yearFilter);
                 if (typeof saved.franchiseFilter === 'number') setFranchiseFilter(saved.franchiseFilter);
                 if (typeof saved.searchTerm === 'string')     setSearchTerm(saved.searchTerm);
+                if (saved.pickerMode === 'watchlist' || saved.pickerMode === 'filtered') setPickerMode(saved.pickerMode);
             }
         } catch {
             // ignore parse / quota errors
@@ -1180,12 +1184,13 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     yearFilter,
                     franchiseFilter,
                     searchTerm,
+                    pickerMode,
                 }),
             );
         } catch {
             // ignore quota errors
         }
-    }, [hasHydrated, isLibraryEmpty, selectedId, listIndex, position, sortAsc, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, STORAGE_KEY]);
+    }, [hasHydrated, isLibraryEmpty, selectedId, listIndex, position, sortAsc, selectedFilter, recentWindow, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter, searchTerm, pickerMode, STORAGE_KEY]);
 
     // Auto-clear filter if its value is no longer in available options. An
     // empty library offers none, which says nothing about the filters.
@@ -1274,6 +1279,8 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     startOver(null);
                 }}
                 onPick={pickTitle}
+                pickerMode={pickerMode}
+                onPickerModeChange={setPickerMode}
 
                 availablePersons={availablePersons}
                 directorFilter={directorFilter}

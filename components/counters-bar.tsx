@@ -3,7 +3,7 @@
 import { useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Container } from "@/components/ui/container";
-import { MovieFromSearch, FilterType, RecentWindow } from "@/types/movie";
+import { MovieFromSearch, FilterType, PickerMode, RecentWindow } from "@/types/movie";
 import { matchesSearch } from "@/lib/search-normalization";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +56,8 @@ interface CountersBarProps {
     // Opens the picked title. What it returns takes that back, for a pick the
     // server has refused.
     onPick: (id: string) => () => void;
+    pickerMode: PickerMode;
+    onPickerModeChange: (mode: PickerMode) => void;
     selectedFilter: FilterType;
     onFilterChange: (filter: FilterType) => void;
     recentWindow: RecentWindow;
@@ -79,7 +81,7 @@ interface CountersBarProps {
     onUpdate?: (id: string, changes: Partial<MovieFromSearch>) => void;
 }
 
-export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFilterChange, recentWindow, onRecentWindowChange, availablePersons, directorFilter, onDirectorFilterChange, availableStars, starsFilter, onStarsFilterChange, availableGenres, genreFilter, onGenreFilterChange, availableYears, yearFilter, onYearFilterChange, availableFranchises, franchiseFilter, onFranchiseFilterChange, onResetAllFilters, onUpdate }: CountersBarProps) {
+export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPickerModeChange, selectedFilter, onFilterChange, recentWindow, onRecentWindowChange, availablePersons, directorFilter, onDirectorFilterChange, availableStars, starsFilter, onStarsFilterChange, availableGenres, genreFilter, onGenreFilterChange, availableYears, yearFilter, onYearFilterChange, availableFranchises, franchiseFilter, onFranchiseFilterChange, onResetAllFilters, onUpdate }: CountersBarProps) {
     const router = useRouter();
     const [isSelecting, setIsSelecting] = useState(false);
     const [personOpen, setPersonOpen] = useState(false);
@@ -98,7 +100,6 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
     const [yearSearch, setYearSearch] = useState("");
     const [franchiseOpen, setFranchiseOpen] = useState(false);
     const [franchiseSearch, setFranchiseSearch] = useState("");
-    const [pickerMode, setPickerMode] = useState<'watchlist' | 'filtered'>('watchlist');
     const shuffleBag = useRef<string[]>([]);
     const prevPoolKey = useRef<string>('');
 
@@ -888,13 +889,13 @@ export function CountersBar({ media, filteredMedia, onPick, selectedFilter, onFi
 
                             <div className="flex items-center rounded-md overflow-hidden border border-gray-300 dark:border-zinc-700 text-xs shrink-0">
                                 <button
-                                    onClick={() => setPickerMode('watchlist')}
+                                    onClick={() => onPickerModeChange('watchlist')}
                                     className={`px-2.5 py-1.5 transition-colors ${pickerMode === 'watchlist' ? 'bg-indigo-700 dark:bg-amber-400 text-white dark:text-black' : 'bg-white dark:bg-zinc-800 text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-700'}`}
                                 >
                                     Watchlist
                                 </button>
                                 <button
-                                    onClick={() => setPickerMode('filtered')}
+                                    onClick={() => onPickerModeChange('filtered')}
                                     className={`px-2.5 py-1.5 transition-colors border-l border-gray-300 dark:border-zinc-700 ${pickerMode === 'filtered' ? 'bg-indigo-700 dark:bg-amber-400 text-white dark:text-black' : 'bg-white dark:bg-zinc-800 text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-700'}`}
                                 >
                                     Filtered List
