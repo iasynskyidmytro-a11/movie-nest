@@ -79,18 +79,10 @@ the database.
 
 ---
 
-## Documentation update checklist
+## Documentation
 
-After completing any change:
-
-- [ ] schema changed? — see `DATABASE.md`
-- [ ] API behavior changed? — see `API_FLOW.md`
-- [ ] routing changed? — see `ROUTING.md`
-- [ ] ingestion pipeline changed? — see `PROJECT_OVERVIEW.md`
-- [ ] shared catalog logic changed? — see `CATALOG_MODEL.md`
-- [ ] architectural invariants changed? — see `ARCHITECTURE_DECISIONS.md`
-
-When in doubt, consult `DOCUMENTATION_SYNC_POLICY.md`.
+Which document a change can make untrue: `DOCUMENTATION_SYNC_POLICY.md`.
+When a document is updated: `AGENTS.md`, "Documentation".
 
 ---
 

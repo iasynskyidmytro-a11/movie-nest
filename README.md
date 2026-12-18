@@ -107,7 +107,8 @@ already in the library:
 ## Getting started
 
 You need Node.js 20.19 or newer, Docker (for the local PostgreSQL) and a
-TMDB v4 read access token.
+TMDB v4 read access token. `.nvmrc` holds the version the project is
+developed on.
 
 1. Install the dependencies (this also generates the Prisma client):
 
@@ -154,16 +155,20 @@ The full setup, including Google OAuth and mail, is in
 ## Checks
 
 ```bash
-npm run lint         # ESLint, zero errors and zero warnings
-npx tsc --noEmit     # type check of the application
+npm run check             # the next four, one after another
+npm run typecheck         # type check of the application
 npm run typecheck:tests   # type check of the tests (tsconfig.tests.json)
-npm test             # Vitest, the fast group; the other groups: docs/agent-operations/TESTING_STRATEGY.md
-npm run build        # production build
+npm run lint              # ESLint, zero errors and zero warnings
+npm test                  # Vitest, the fast group; the other groups: docs/agent-operations/TESTING_STRATEGY.md
+npm run build             # production build
 ```
 
 One group of tests runs against a real PostgreSQL database
 (`npm run test:postgres`). It needs a dedicated, marked test database
 (`lib/test-database-guard.ts`) and does not start without one.
+
+Which of these a change needs is decided by its risk:
+[`AGENTS.md`](AGENTS.md), "Checks".
 
 ## Project structure
 
@@ -195,9 +200,10 @@ proxy.ts      route protection (Next.js 16's name for middleware)
 ## How it is built
 
 The project is developed by one developer working with AI coding agents. The
-rules the agents follow are part of the repository: `CLAUDE.md`, `AGENTS.md`
-and
-[`docs/project-context/AI_DEVELOPMENT_GUIDELINES.md`](docs/project-context/AI_DEVELOPMENT_GUIDELINES.md).
+rules the agents follow are part of the repository:
+[`AGENTS.md`](AGENTS.md) holds the rules of the work, and
+[`docs/project-context/AI_DEVELOPMENT_GUIDELINES.md`](docs/project-context/AI_DEVELOPMENT_GUIDELINES.md)
+the rules of the code.
 
 ## Data and attribution
 

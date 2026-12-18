@@ -2,7 +2,7 @@
 
 > **Thin index, NOT a knowledge base.** Each line is a non-obvious,
 > cross-cutting fact that bites you if you miss it — plus a pointer to
-> the authoritative source. Per `CLAUDE.md` trust boundary, **the linked
+> the authoritative source. Per `AGENTS.md` ("Where to read"), **the linked
 > file/doc wins**; this page only helps you find it fast.
 >
 > **Rule for editing:** keep entries to one line + a link. If you feel
@@ -297,7 +297,7 @@
 
 - **Source files win over docs** — if a doc conflicts with `schema.prisma`
   / `proxy.ts` / `lib/*`, the source is truth; fix the doc and
-  surface the conflict. → `CLAUDE.md`
+  surface the conflict. → `AGENTS.md`
 - **Failure-path discipline (§15)** — every try/catch, external call, or
   state flag must design the 404 / failure / deletion branch explicitly.
   → `docs/project-context/AI_DEVELOPMENT_GUIDELINES.md §15`

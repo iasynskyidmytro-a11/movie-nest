@@ -117,7 +117,7 @@ call outside a component as a broken hook rule.
 and `vitest.config.ts` with `tsconfig.tests.json`. That file inherits
 every setting of `tsconfig.json` and changes one: `target` is `ES2022`,
 because the tests run in Node.js. The application's check
-(`npx tsc --noEmit -p .`) leaves the tests out, so the two are
+(`npm run typecheck`) leaves the tests out, so the two are
 independent: each can fail without the other.
 
 Vitest does not check types - a test with a type error still runs and
@@ -196,15 +196,17 @@ at the same moment).
   `app-pages-session-guard.test.ts` and `log-out-paths.test.ts`; a
   deliberate exception is added to the list at the top of the test,
   with the reason.
-- Before reporting work as done, all five must pass: `npx tsc --noEmit
-  -p .`, `npm run typecheck:tests` ("Type check of the tests" above),
-  `npm run lint` (zero errors and zero warnings - lint is not
-  part of the build), `npm test` and `npm run test:infra` (together
-  what a plain `npx vitest run` used to run), `npm run build`.
-- Sign-in changes: also run `scripts/verify-email-signin.ts` and
-  `scripts/verify-google-link.ts` (`npx tsx --tsconfig tsconfig.json
-  scripts/<name>.ts`). They run against the real local database and
-  cover what mocks cannot (concurrency, the Google linking paths).
+- This section says which tests must exist. Which checks a change needs
+  before it is reported as done is decided by risk: `AGENTS.md`,
+  "Checks".
+- `scripts/verify-*.ts` are scripts run by hand. No change requires
+  them and no check includes them. `verify-email-signin.ts` and
+  `verify-google-link.ts` write to the database the app is configured
+  for (throwaway `@example.invalid` rows, removed at the end). What the
+  first shows about redemptions and tries at the same moment is tested
+  by `__tests__/postgres/email-signin-postgres.test.ts`. What a Google
+  sign-in writes has no test on a real PostgreSQL:
+  `KNOWN_ISSUES.md → Testing gaps`.
 - Test data never contains a real or default-looking credential. Use
   an obviously fake value (`not-a-real-password`).
 

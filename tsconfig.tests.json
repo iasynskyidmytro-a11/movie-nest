@@ -1,7 +1,7 @@
 {
   // Type check of the test code: `npm run typecheck:tests`.
   //
-  // Separate from the application's check (`npx tsc --noEmit -p .`), which
+  // Separate from the application's check (`npm run typecheck`), which
   // leaves `__tests__/` and `vitest.config.ts` out. Every strictness setting
   // is inherited from `tsconfig.json`; nothing is relaxed here.
   "extends": "./tsconfig.json",

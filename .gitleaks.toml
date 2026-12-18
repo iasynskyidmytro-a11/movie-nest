@@ -1,0 +1,24 @@
+# Rules of the secret scan of this repository: the standard rules of
+# gitleaks. `/project-verify` scans with this file where the private rule
+# file of the Git hooks is not available.
+title = "movie-nest: public rules of the secret scan"
+
+[extend]
+useDefault = true
+
+# Two made-up values that the client address tests pass as a wrong entry
+# secret. The standard rules take them for keys. Each is accepted as that
+# exact value, for that one rule, in the three test files that hold it.
+[[allowlists]]
+description = "Made-up entry secrets in the client address tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexes = [
+  '''^a-guess-at-the-secret-0123456789-0123456789$''',
+  '''^with-a-comma-0123456789-0123456789$''',
+]
+paths = [
+  '''^__tests__/unit/client-ip\.test\.ts$''',
+  '''^__tests__/unit/client-ip-config\.test\.ts$''',
+  '''^__tests__/integration/email-signin-request-limits\.test\.ts$''',
+]

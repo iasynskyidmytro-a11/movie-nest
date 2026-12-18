@@ -1,18 +1,10 @@
 # Agent operations documentation
 
-> This directory defines safe modification procedures for agents.
+> Procedures and reference for changing this repository safely.
 
-## Read in this order
+Which document covers what is in the table of `AGENTS.md`, "Where to
+read". None of them has to be read in full before a change: read what the
+task touches.
 
-1. `REPO_NAVIGATION_MAP.md`
-2. `TASK_PLAYBOOK.md`
-3. `CATALOG_MODEL.md` — shared catalog rules + safe-change checklist
-4. `DOCUMENTATION_SYNC_POLICY.md`
-
-Before proposing structural refactors, read
+Before proposing a structural refactoring, read
 `docs/ARCHITECTURE_DECISIONS.md`.
-
-## Use on demand
-
-- `TESTING_STRATEGY.md` — when writing tests
-- `DEBUGGING_GUIDE.md` — when investigating failures

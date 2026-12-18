@@ -1,7 +1,9 @@
-# Project Instructions for Codex
+# Rules for AI coding agents
 
-This repository contains a production-oriented web application — a
-personal movie & TV-series library (Movie Nest).
+Movie Nest is a personal movie and TV-series library: a production-oriented
+web application. This file holds the rules of the work for every AI coding
+agent. The rules of the code are in the documents that "Where to read"
+names.
 
 ## This repository is public
 
@@ -16,9 +18,11 @@ tracked file or a commit message:
   open;
 - secrets of any kind, also old ones.
 
-They belong in `internal/` (below). A check runs before every commit and
-every push and refuses what it recognises; it is a net, not the rule -
-never work around it (`--no-verify`), fix what it found.
+They belong in `internal/` (below). Two local Git hooks check every commit
+and every push and refuse what they recognise. They are a net, not the
+rule: never work around them (`--no-verify`), fix what they found. They
+work only where they are installed (`internal/README.md` says how), and
+nothing checks independently of them until there is CI.
 
 ## Internal documents
 
@@ -27,39 +31,75 @@ one and not published. It holds the open issues register, the launch
 checklist, the detailed security reference, plans, audits and the notes
 about the development setup. Start with `internal/README.md`.
 
+A document is either public or internal. Nothing from `internal/` is copied
+into a tracked file, and neither side keeps a fuller copy of a document of
+the other.
+
 Older documents and code comments name those files without the folder:
 `AUTH_AND_SECURITY.md`, `OPEN_ISSUES_REGISTER.md`, `PRE_PRODUCTION_CHECKLIST.md`,
 `docs/plans/...`, the failure-path audits and `DATA_REFRESH_RUN_LOG.md` are
 under `internal/docs/`. If `internal/` is missing (a fresh clone), say so
 instead of guessing what those documents contain.
-## Documentation trust boundary
 
-Documentation describes intent. Source files describe truth. When
-they conflict, **source files win** and the doc must be updated:
+## How the work goes
 
-- `prisma/schema.prisma` — database
-- `proxy.ts` — routing protection
-- service-layer helpers in `lib/*` — business logic
+1. The agreed task is the scope. Change only what it needs: no refactoring
+   beside the task, no improvement nobody asked for, no extra feature. What
+   is noticed outside the task goes into the report and is not fixed
+   silently.
+2. Say what you doubt, or would do differently, before the first edit and
+   not after the work.
+3. A risky change is described first and waits for the owner's word:
+   - a schema migration, a destructive one above all;
+   - a change to `proxy.ts` or `lib/auth.ts`, to the session strategy or
+     the cookie settings;
+   - a public API route whose contract is removed or changed;
+   - a new dependency or runtime service;
+   - new infrastructure or security code of our own
+     (`AI_DEVELOPMENT_GUIDELINES.md` § 17: the plan answers its four
+     points);
+   - a large change, one that reaches many parts of the app. The number of
+     changed files is a hint, not a measure of risk by itself.
 
-Surface the conflict in your report.
+   What else needs the owner's confirmation before it changes is listed
+   where it belongs: `AI_DEVELOPMENT_GUIDELINES.md`, "Contract stability"
+   and § 6 to § 8.
+4. Never commit, push, amend, open a pull request or merge on your own:
+   the owner asks for each of them. A new file is staged by its path
+   (`git add <path>`, never `git add .`); staging is not a commit.
+5. "Done" means that the checks the change needs have passed ("Checks").
+   What was not checked is said plainly.
 
-## Reading order
+## Where to read
 
-Before writing any code, read in this order:
+Read what the task needs and no more.
 
-1. `docs/project-context/PROJECT_OVERVIEW.md` — architecture
-2. `docs/project-context/AI_DEVELOPMENT_GUIDELINES.md` — implementation rules
+- No document has to be read in full before every change. Find the
+  subsystem in the table and read the part that the task touches.
+- Search for the place before opening a whole file, and leave alone the
+  files that have nothing to do with the task.
+- A fact that the conversation or one of these documents has already
+  established is not researched again without a reason to doubt it.
+- When a document and the source disagree, the source wins:
+  `prisma/schema.prisma` for the database, `proxy.ts` for routing
+  protection, the helpers in `lib/*` for business logic. A contradiction
+  that belongs to the task is corrected in it; any other is named in the
+  report and left as it is.
 
-Both must be read before edits.
+`docs/project-context/AI_DEVELOPMENT_GUIDELINES.md` holds the rules of the
+code. Its hard invariants are short and come first: read them before a
+change that touches the database, sessions or the identity of a title, and
+then the section of the layer you change. Failure paths are designed, not
+assumed - for every `try/catch`, external call and state flag: § 15 there.
 
-## Topic docs (read on demand)
-
-| Subsystem touched by the task | Read this |
+| The task touches | Read |
 |---|---|
+| Architecture, the stack, the layers | `docs/project-context/PROJECT_OVERVIEW.md` |
 | Database / Prisma | `docs/project-context/DATABASE.md` |
 | Auth / sessions / OAuth | `docs/authentication-explained.md` (overview), `internal/docs/project-context/AUTH_AND_SECURITY.md` (the detailed reference) |
 | Security details, secrets and env files | `internal/docs/project-context/AUTH_AND_SECURITY.md` |
 | Local database in Docker: password, network exposure, backup / restore | `internal/docs/project-context/DATABASE_LOCAL.md` |
+| How the app is started (`server.js`), the caller's network address, trusted proxies | `internal/docs/project-context/AUTH_AND_SECURITY.md` ("Client address") |
 | Routing / middleware / redirects | `docs/project-context/ROUTING.md` |
 | Pages / UI logic | `docs/project-context/PAGES.md` |
 | API / server actions | `docs/project-context/API_FLOW.md` |
@@ -70,28 +110,156 @@ Both must be read before edits.
 | Architecture decisions | `docs/ARCHITECTURE_DECISIONS.md` |
 | Go-live / pre-prod blockers | `internal/docs/PRE_PRODUCTION_CHECKLIST.md` |
 | Future-improvement ideas (unscheduled) | `docs/FUTURE_IMPROVEMENTS.md` |
+| Everything still open (an index into the docs above) | `internal/docs/OPEN_ISSUES_REGISTER.md` |
+| Non-obvious invariants and gotchas, one line each with a pointer | `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md`; the local environment part: `internal/docs/agent-operations/INVARIANTS_LOCAL.md` |
+| Where things live | `docs/agent-operations/REPO_NAVIGATION_MAP.md` |
+| Step-by-step procedures: a new API route, a schema change, a new page | `docs/agent-operations/TASK_PLAYBOOK.md` |
+| Known failure modes | `docs/agent-operations/DEBUGGING_GUIDE.md` |
+| How tests are written, their groups and commands | `docs/agent-operations/TESTING_STRATEGY.md` |
+| Which document a change can make untrue | `docs/agent-operations/DOCUMENTATION_SYNC_POLICY.md` |
 
-## Agent operations
+## Checks
 
-- `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md` — non-obvious cross-cutting invariants + gotchas index (read first for fast orientation); the local environment part: `internal/docs/agent-operations/INVARIANTS_LOCAL.md`
-- `docs/agent-operations/REPO_NAVIGATION_MAP.md` — where things live
-- `docs/agent-operations/TASK_PLAYBOOK.md` — task procedures + execution flows
-- `docs/agent-operations/CATALOG_MODEL.md` — shared-catalog rules
-- `docs/agent-operations/DEBUGGING_GUIDE.md` — known failure modes
-- `docs/agent-operations/TESTING_STRATEGY.md` — test expectations
-- `docs/agent-operations/DOCUMENTATION_SYNC_POLICY.md` — when to update docs
+Checks are chosen by risk: run what the change can break. The table gives
+the least that is enough for a kind of change. It is not a list to go
+through in full for every task. A change that belongs to several kinds
+takes the risks of all of them.
 
-## Goal
+| Change | Checks |
+|---|---|
+| Documentation | no automated checks |
+| Cosmetic UI | the owner's visual verification |
+| Animation | manual verification of the behaviour |
+| Component behaviour | the relevant component tests |
+| Business logic | targeted tests, type check and lint |
+| State management | targeted tests; the fast group when justified |
+| API | the relevant route tests, type check and lint |
+| Database | the relevant tests on a real PostgreSQL |
+| Mail and TLS | the relevant infrastructure tests |
+| Authentication and security | extended verification, by risk |
+| Architectural changes, release preparation | full verification |
 
-Extend the project safely without breaking existing behavior, while
-keeping architecture consistent. All implementation rules
-(invariants, contract stability, mapper sync, auth safety,
-**failure-path design** — § 15, hygiene, reporting) live in
-`AI_DEVELOPMENT_GUIDELINES.md`.
+What the words mean:
 
-When implementing anything that involves a `try/catch`, an external API
-call, or a stateful flag (in-process, sessionStorage, DB column), the
-failure / 404 / "deleted upstream" branch must be designed explicitly,
-not assumed. Two real bugs were caught after-the-fact for missing this
-(2026-05-16); the rule lives in `AI_DEVELOPMENT_GUIDELINES.md § 15`
-with the full pattern and a final-checklist item.
+- Targeted tests: the test files of what changed, `npx vitest run <path>`.
+- Type check: `npm run typecheck` for the application, and
+  `npm run typecheck:tests` when a test, a test helper or a type that a
+  fixture is built from changed. Lint: `npm run lint`; a warning fails it.
+- The fast group: `npm test`. The infrastructure group:
+  `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
+  a throwaway database only.
+- The standard set: `npm run check` - both type checks, lint and the fast
+  group, one after another.
+- Extended verification: the standard set, `npm audit` and the secret
+  scan, and on top of them what the change can break - the PostgreSQL
+  group, the infrastructure group, the production build (`npm run build`).
+- Full verification: the standard set, `npm audit`, the secret scan, the
+  infrastructure group, the PostgreSQL group and the production build.
+- The secret scan: gitleaks over the Git history, the uncommitted change
+  and the new files, with the rules of the Git hooks - or with the public
+  `.gitleaks.toml` where those are not available.
+
+The groups, what they cost and which PostgreSQL file covers which code:
+`docs/agent-operations/TESTING_STRATEGY.md`, "Groups and commands" and
+"Tests against a real PostgreSQL".
+
+- The production build, the infrastructure group and the PostgreSQL group
+  are run by risk, never as a routine.
+- There is no CI yet, so nothing else runs the whole set. Before a risky
+  or large change (point 3 of "How the work goes") is pushed, extended
+  verification is required: `/project-verify extended`. Say in the report
+  when a change needs it and has not had it.
+- A check that is needed and cannot be run - no test database, no mail
+  server, no browser - is named in the report, and the change is not
+  called fully verified.
+- A full run and a review are not repeated without a substantial change
+  since the last one. After a small fix, only what the fix touches runs
+  again.
+- A check that fails is reported with what it printed. A test is not
+  skipped, weakened or removed to get a pass. An `it.todo` that the owner
+  agreed to, for behaviour that is owed (`TESTING_STRATEGY.md`, "What to
+  avoid"), is not a skipped test. A failure that was there before the
+  change is reported, not fixed along the way.
+
+Two commands in `.claude/skills/` are for the owner; an agent does not
+start them by itself.
+
+- `/project-verify` runs full verification, or extended verification of
+  the change that is about to be pushed (`/project-verify extended`), one
+  check after another, and reports the result of each. It changes nothing.
+- `/project-review` reads the uncommitted change against the agreed task,
+  this file and the rules of the code it touches, and says whether it is
+  ready to commit. It runs no checks and changes nothing.
+
+## Tests
+
+The principles are in `docs/agent-operations/TESTING_STRATEGY.md` and are
+not repeated here. What follows from them for a task:
+
+- Not every change needs a test of its own. A test is written where a
+  mistake would cost something and no existing test already fails on it.
+- A behaviour that matters is tested on its significant paths: the
+  positive one, the negative one, the edge cases, failure and recovery.
+- A manual check does not repeat what an automated test shows, unless
+  there is a reason for it.
+
+## Comments
+
+- The default is no comment. A comment is written when the reason cannot
+  be read from the code: why it is done this way, what breaks without it,
+  a limit of a library, a constraint of security, concurrency or data
+  consistency.
+- A comment does not repeat the code beside it and does not explain a
+  routine choice: layout, spacing, styling, JSX structure, ordinary
+  component behaviour.
+- A comment says what is true now. No dates, no history of changes, no
+  commit ids, no description of a finished task. When the history holds
+  the reason for the present design, the reason stays, in the present
+  tense.
+- No commented-out code, no TODO or FIXME, no temporary notes, no debug
+  logging left behind. `console.error` is for real failure paths.
+- A directive that suppresses a lint or type-check rule states its reason
+  beside it.
+- A comment that no longer fits the code is corrected or removed in the
+  same change. Comments in code the task does not touch are left alone.
+
+## Documentation
+
+- One fact has one home. Another document may point to it with a short
+  line; it does not repeat it. The table of "Where to read" is the map of
+  the homes.
+- A document says what cannot be read from the code, the tests or the Git
+  history: a requirement, a reason, a constraint, a limit, a step for a
+  person.
+- A significant architectural decision and its reason are kept in the
+  documentation, also when the reason is what the design replaced. The
+  history of ordinary changes is in Git.
+- A document is brought up to date in the task that makes it untrue;
+  `docs/agent-operations/DOCUMENTATION_SYNC_POLICY.md` says where to look.
+  A change that makes no document untrue needs no documentation.
+- No new document, report or note file without a practical need.
+- Project documentation, comments, instructions for agents, test names
+  and commit messages are in English.
+
+## Reports
+
+By default a report is short and has three parts:
+
+1. **Changes** - what was done, in a few lines. Not every changed file:
+   Git lists them. A file is named when the owner has to act on it - a
+   migration to apply, an environment variable, a setting in an outside
+   console.
+2. **Verification** - what was run and its result, and what was not run.
+3. **Outstanding issues and decisions** - what the owner has to know or
+   decide.
+
+Whatever its length, a report always names: a blocking problem; a risk
+that was not verified; a departure from the agreed task; an assumption
+made where the task was ambiguous; a change that touches authentication
+or security, or a contract of `AI_DEVELOPMENT_GUIDELINES.md`, "Contract
+stability".
+
+A report never holds a sensitive value: a secret, a token, a password, a
+connection string, a string or a rule of the private lists, personal data.
+A finding is named by its kind, its file and its line - also when the
+output of a tool is quoted.

@@ -310,7 +310,7 @@ allowlist in a client component.
   URL-stable: every existing path kept its address; no redirects or
   external link breakage.
 - Middleware (`proxy.ts`) remains the perimeter and the source of
-  truth for routing protection per `CLAUDE.md`. The layout guard is
+  truth for routing protection per `AGENTS.md`. The layout guard is
   defense-in-depth for edge cases where a token passes the middleware
   signature check but `getServerSession`'s full callback chain
   produces a session without `user.id` (corrupted token, deleted user

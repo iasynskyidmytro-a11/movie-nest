@@ -112,8 +112,9 @@ runBulkMutation({
 ```
 
 **Trade-offs:** abstraction is slightly speculative — only 2 callers
-exist. Per `CLAUDE.md` ("Don't introduce new abstractions unless you
-have at least three concrete call sites"), this is on the borderline.
+exist. Per `AI_DEVELOPMENT_GUIDELINES.md` § 5 ("Don't introduce new
+abstractions unless you have at least three concrete call sites"), this
+is on the borderline.
 Defer until a third bulk operation appears.
 
 **Estimated savings:** ~120 lines if pulled up, but only marginal

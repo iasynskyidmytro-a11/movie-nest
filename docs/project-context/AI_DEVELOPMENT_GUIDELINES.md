@@ -1,10 +1,15 @@
 # AI Development Guidelines
 
-> Read **before** making any changes to this repo. These rules sit on top of
-> whatever the user's prompt asks for. When in doubt, follow the most
-> conservative interpretation.
-
-> Instructions are in English.
+> The rules of the code: invariants, contracts, layers, the database,
+> authentication and security, TMDb, failure paths, new infrastructure.
+> They sit on top of whatever the task asks for. When in doubt, follow the
+> most conservative interpretation.
+>
+> The rules of the work - scope, checks, tests, comments, documentation,
+> reports, commits - are in `AGENTS.md` and are not repeated here.
+>
+> Section numbers are stable, because documents and code comments cite
+> them (§ 8, § 15, § 17). The numbers 2 and 10 to 14 are not used.
 
 ---
 
@@ -87,17 +92,6 @@ No synonyms ("collection", "library entry", "catalog item").
     auth-adjacent work.
   - `lib/search-normalization.ts` for diacritics-insensitive search.
   - `hooks/`, `components/ui/*`, Radix primitives for UI building blocks.
-- **If documentation contradicts implementation, source files win**
-  (`schema.prisma`, `proxy.ts`, service-layer helpers). Surface
-  the conflict and update the doc.
-
-## 2. Keep changes small and focused
-
-- **Minimal diff.** Touch only what the task requires.
-- **No unrelated refactors.** Mention drift in the report; don't fix
-  it silently.
-- **Don't introduce new abstractions** unless you have at least three
-  concrete call sites.
 
 ## 3. Layer ownership
 
@@ -205,6 +199,8 @@ triggers, redirect timing, placement defaults).
   Don't query `MediaItem` / `UserMedia` inside loops.
 - **Reuse before creating.** Search `lib/`, `hooks/`, `components/ui/`,
   and existing API routes for similar logic before adding helpers.
+- **Don't introduce new abstractions** unless you have at least three
+  concrete call sites.
 - **Don't create new folders / modules / architectural layers** without
   explanation. Place new files next to related code.
 
@@ -376,79 +372,6 @@ deletion safeguards without confirmation.
 
 ---
 
-## 10. Hygiene of what you leave behind
-
-- **No temporary comments, TODOs, debug logs, or dead code.** Use
-  `console.error` for genuine failure paths only.
-- **Default to writing no comments.** Add one only when the *why* is
-  non-obvious.
-- **No commented-out code.** Git remembers.
-- **No new ad-hoc `.md` files** unless the user asked.
-
-## 11. Tests
-
-- Add or update tests when functionality changes. Setup: Vitest +
-  Testing Library. See `__tests__/integration/` and `__tests__/unit/`.
-- Don't silently ignore failing tests; don't `skip` tests to make CI
-  green.
-- Schema changes require migration validation tests.
-- Every protected API route needs at least one unauth-401 test.
-- `scripts/verify-*.ts` are one-shot checks, not CI — read them as
-  documentation of past concerns.
-
-## 12. Verification before "done"
-
-- **Run available checks**: `npm run lint`, `npx tsc --noEmit`,
-  `npm run typecheck:tests` (the tests have a type check of their own),
-  `npm test`, `npm run build`. `npm test` is the fast group of tests;
-  the other two groups and when they are run:
-  `TESTING_STRATEGY.md → Groups and commands`. Lint is not part of the build: Next.js 16
-  does not lint during `next build` (the old
-  `eslint.ignoreDuringBuilds` option is gone), so run `npm run lint`
-  on its own. It must stay at zero errors and zero warnings.
-- **For UI / frontend changes**, exercise the feature in a browser.
-  Type checks verify code correctness, not UX correctness. If you
-  can't test the UI, say so explicitly.
-- **For DB changes**, regenerate the client (`npx prisma generate`)
-  and apply the migration (`npx prisma migrate dev --name <name>`).
-- **Pre-existing failures**: report them; don't spread the diff
-  trying to fix the world.
-
-## 13. Risky changes — explain first
-
-If a task requires any of these, **describe the plan in your reply
-before implementing**:
-
-- Schema migration (especially destructive)
-- Changes to `proxy.ts` or `lib/auth.ts`
-- Removing or modifying a public API route's contract
-- Switching session strategy or cookie config
-- Adding a new external dependency or runtime service
-- New infrastructure or security code of our own - anything that could
-  have been a library or a service (§ 17): the plan answers its four
-  points
-- Anything that reaches more than ~5 files
-
-Wait for confirmation. Then make the change in small, reviewable
-commits.
-
-## 14. Reporting back
-
-When you finish a task:
-
-1. **List every file** created / modified / deleted, grouped. Mention
-   files needing manual follow-up (migrations, env updates, OAuth
-   console changes).
-2. **State what was verified** vs what was not.
-3. **Call out pre-existing issues** found while working — don't
-   silently fix them, don't pretend they weren't there.
-4. **Mention assumptions** you made when the spec was ambiguous.
-5. **`git add` newly-created files** by specific path, not `git add .`.
-6. **Don't commit** unless the user asked. Don't push, force-push,
-   or open PRs without explicit instruction.
-
----
-
 ## 15. Failure paths & negative scenarios — design them, don't assume them
 
 Happy-path code is the easy half. The other half — **what happens when the
@@ -541,7 +464,8 @@ client's network address, scheduled jobs, storage, queues - anything
 that could have been a library or a service. Not ordinary feature
 code.
 
-**Four criteria. Each is answered in the plan (§ 13), before any code:**
+**Four criteria. Each is answered in the plan (`AGENTS.md`, "How the
+work goes", point 3), before any code:**
 
 1. **Compared with a maintained ready-made alternative.** Name the
    maintained library or service that could do the job and say
@@ -596,18 +520,14 @@ The project-specific status of this rule is kept in `internal/docs/project-conte
 
 ---
 
-## Quick checklist before declaring done
+## Checklist of the code rules before declaring done
 
-- [ ] Diff is minimal and focused
-- [ ] No `console.log`, `TODO`, `FIXME`, commented-out code, or
-      placeholders in shipped files
+Which checks a change needs and what its report holds: `AGENTS.md`.
+
 - [ ] Existing patterns / helpers reused
 - [ ] All three mappers (`formatMediaItem`, `formatUserMedia`,
       `formatUserMediaSlim` + `userMediaSlimSelect`) updated together
       if `MediaItem` shape changed
-- [ ] Tests added/updated; full suite green
-- [ ] `tsc --noEmit` clean, and `npm run typecheck:tests` when a test
-      or a type a fixture is built from changed
 - [ ] No new env vars without `lib/env.ts` entry + report mention
 - [ ] No schema change without migration + impact note
 - [ ] **Failure paths walked through (§ 15):** every try/catch's failure
@@ -623,4 +543,3 @@ The project-specific status of this rule is kept in `internal/docs/project-conte
 - [ ] No security check removed or weakened
 - [ ] New state-changing route includes `isSameOrigin` per § 8
 - [ ] No secrets in code, logs, tests, or comments
-- [ ] Report lists files touched + verifications + manual-review items

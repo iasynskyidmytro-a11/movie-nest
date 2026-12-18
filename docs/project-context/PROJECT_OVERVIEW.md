@@ -1,34 +1,8 @@
 # Movie Nest — Project Overview
 
-> Entry point for AI assistants. Read this first, then jump to topic-specific
-> docs in the same folder.
-
-## Documentation reading order
-
-Strict hierarchy — every agent must read in this order before writing code:
-
-```
-CLAUDE.md
-   ↓
-PROJECT_OVERVIEW.md          (this file — architecture)
-   ↓
-AI_DEVELOPMENT_GUIDELINES.md (implementation constraints)
-   ↓
-topic docs (read on demand):
-  DATABASE.md
-  AUTH_AND_SECURITY.md
-  ROUTING.md
-  PAGES.md
-  API_FLOW.md
-  FEATURES.md
-  BULK_IMPORT.md
-  KNOWN_ISSUES.md
-```
-
-`CLAUDE.md` is the harness entry point. `PROJECT_OVERVIEW.md` defines the
-architecture. `AI_DEVELOPMENT_GUIDELINES.md` defines what you may and may
-not do while implementing. Topic docs are pulled in only when the task
-touches that subsystem.
+> The architecture of the application. The rules of the work and the table
+> that says which document covers which subsystem are in `AGENTS.md`; the
+> rules of the code are in `AI_DEVELOPMENT_GUIDELINES.md`.
 
 ## What it is
 

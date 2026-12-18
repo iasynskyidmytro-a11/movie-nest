@@ -408,6 +408,13 @@ Plan/history: `docs/plans/FAILURE_PATH_FIXES_REGION_AND_PERSON.md`.
   `__tests__/` before relying on it): the `/api/movies/top-by-year`
   route itself (the ranking service has unit tests) and the people
   search routes.
+- **What a Google sign-in writes is not tested on a real PostgreSQL.**
+  The link to a new and to an existing account, the absence of stored
+  Google tokens and of a second account are tested with the database
+  replaced (`auth-options.test.ts`, `google-pending.test.ts`). On real
+  rows they are shown only by two scripts run by hand,
+  `scripts/verify-google-link.ts` and the Google part of
+  `scripts/verify-email-signin.ts`, which no check includes.
 - No committed end-to-end suite. UI changes rely on manual
   verification; the browser checks of 2026-11-22/23 were run from
   throwaway scripts. Rules for such checks:
