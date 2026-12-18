@@ -69,7 +69,7 @@ export default async function DeleteAccountConfirmPage({
 
     return (
         <div className="flex flex-col h-full overflow-y-auto">
-            <Container className="px-4 sm:px-6 lg:px-8 [@media(min-width:1024px)_and_(max-height:1080px)]:px-[400px] pt-8 pb-10 max-w-2xl">
+            <Container className="px-4 sm:px-6 lg:px-8 [@media(max-height:1080px)]:max-w-[954px] pt-8 pb-10 max-w-2xl">
 
                 <div className="flex items-center gap-3 mb-8">
                     <AlertTriangle className="w-7 h-7 text-red-500 dark:text-red-400" />

@@ -140,7 +140,7 @@ export function Header() {
             {session?.user && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="text-black dark:text-zinc-400 hover:text-indigo-700 hover:bg-transparent hover:scale-105 dark:hover:text-amber-400 dark:hover:bg-transparent transition-colors max-w-[300px] truncate">
+                  <Button variant="ghost" className="text-black dark:text-zinc-400 hover:text-indigo-700 hover:bg-transparent hover:scale-105 dark:hover:text-amber-400 dark:hover:bg-transparent transition-colors max-w-[18.75rem] truncate">
                     {truncatedName}
                   </Button>
                 </DropdownMenuTrigger>
@@ -188,7 +188,7 @@ export function Header() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: "spring", damping: 20 }}
-              className="fixed top-0 right-0 h-full w-full sm:w-[400px] bg-indigo-200 dark:bg-[#121212] z-40 p-6 pt-24"
+              className="fixed top-0 right-0 h-full w-full sm:w-[25rem] bg-indigo-200 dark:bg-[#121212] z-40 p-6 pt-24"
             >
 
               <nav className="flex flex-col gap-4">

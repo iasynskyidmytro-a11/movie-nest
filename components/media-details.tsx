@@ -94,15 +94,15 @@ const franchiseVisibleCache = new Map<number, boolean>();
 // Move buttons (previewActions) take the same halves. Sizes use flex-basis
 // because the actions container forces `width: 100%` on every button, and a
 // basis outranks a width where a width utility would lose.
-// On screens up to 1080px tall the root font is larger (globals.css), so
-// "Move to Planned" fits the 420px column only with a tighter padding and
-// icon gap there (measured with Inter: 118px of text, 134px of room).
+// On screens up to 1080px tall the column is narrower by more than the text
+// (globals.css), so "Move to Planned" fits it only with a tighter padding and
+// icon gap there.
 const ACTION_ROW_HALF = 'flex-1 min-w-0 [@media(max-height:1080px)]:px-2';
 const ACTION_ROW_ICON = 'grow-0 shrink-0 basis-10 px-0';
-// The first button of the row. In a poster column under 396px, where the labels
-// no longer fit side by side, it takes a line of its own and the rest share the
+// The first button of the row. In a poster column narrower than usual, where the
+// labels no longer fit side by side, it takes a line of its own and the rest share the
 // next one: the basis is then far over 100%, and otherwise 0.
-const ACTION_ROW_LEAD = 'basis-[max(0px,calc((396px_-_100%)*999))] max-w-full';
+const ACTION_ROW_LEAD = 'basis-[max(0px,calc((var(--poster-w)_-_24px_-_100%)*999))] max-w-full';
 const ACTION_ICON = 'w-4 h-4 mr-2 [@media(max-height:1080px)]:mr-1.5 shrink-0';
 
 // The chips under the header share one outlined chip, filled with the accent
@@ -675,8 +675,8 @@ export function MediaDetails({
           animate={{ opacity: 1, y: 0 }}
           className={
             compact
-              ? 'pt-[22px] px-[18px] pb-[18px]'
-              : `scrollbar-gutter-stable h-full ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
+              ? 'pt-[1.375rem] px-[1.125rem] pb-[1.125rem]'
+              : `scrollbar-gutter-stable h-full ${frames.textHidden ? 'overflow-hidden' : 'overflow-y-auto'} bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[1.125rem] rounded-2xl border border-gray-200 dark:border-zinc-800/50 ${backdropBg?.className ?? ''}`
           }
           // While the details are hidden the frame shows bare: the inline
           // background-image wins over the backdrop classes' scrims. The cast:
@@ -994,7 +994,7 @@ export function MediaDetails({
       {hasTrailer && (
         <Dialog open={trailerOpen} onOpenChange={setTrailerOpen}>
           <DialogContent
-            className="w-[min(85vw,calc(85vh*16/9))] max-w-none pt-10 px-0 pb-0 overflow-hidden bg-black border-zinc-800"
+            className="w-[min(85vw,calc(85vh*16/9))] [@media(max-height:1080px)]:w-[min(64vw,calc(64vh*16/9))] max-w-none pt-10 px-0 pb-0 overflow-hidden bg-black border-zinc-800"
             closeClassName="top-3 right-3 [&_svg]:h-5 [&_svg]:w-5"
           >
             <DialogTitle className="sr-only">{item!.title} - Trailer</DialogTitle>
@@ -1120,7 +1120,7 @@ function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(420px,42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
+        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(var(--poster-w),42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
           {title}
         </h2>
         {aside}
@@ -1248,11 +1248,11 @@ function WatchProvidersBlock({ data }: {
           <span className="truncate">Watch via TMDB</span>
         </a>
       </Button>
-      <p className="text-[13px] text-gray-500 dark:text-white text-center leading-snug">
+      <p className="text-[0.8125rem] text-gray-500 dark:text-white text-center leading-snug">
         Availability shown on TMDB may not reflect<br />
         current offers in your region.
       </p>
-      <p className="text-[12px] text-zinc-700 dark:text-white text-center leading-tight">
+      <p className="text-[0.75rem] text-zinc-700 dark:text-white text-center leading-tight">
         Powered by JustWatch · Source: TMDB
       </p>
     </div>

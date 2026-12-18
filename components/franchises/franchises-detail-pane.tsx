@@ -352,10 +352,10 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
   return (
     <div className={`${PANE_SURFACE} relative overflow-y-auto scrollbar-gutter-stable`}>
       {/* The frame: the backdrop fading into the pane (a plain tint without
-          one). 280px high with the focus at 15%: the picture is 16:9 and
+          one). 17.5rem high with the focus at 15%: the picture is 16:9 and
           the pane wide, so only a band shows, and faces are usually near
           the top - a shorter frame or a lower focus cuts the heads off. */}
-      <div className="relative h-[280px] shrink-0">
+      <div className="relative h-[17.5rem] shrink-0">
         {backdropUrl ? (
           // Raw <img> on purpose, like the other TMDB images in the app.
           // eslint-disable-next-line @next/next/no-img-element
@@ -378,7 +378,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
           disabled={!current}
           aria-label="Choose a different poster for this franchise"
           title="Choose a poster"
-          className="absolute left-6 -bottom-10 z-10 w-[140px] h-[210px] rounded-xl overflow-hidden bg-gray-200 dark:bg-zinc-900 shadow-[0_12px_30px_rgba(0,0,0,0.45)] ring-2 ring-transparent enabled:hover:ring-indigo-400 dark:enabled:hover:ring-amber-400 transition-all"
+          className="absolute left-6 -bottom-10 z-10 w-[8.75rem] h-[13.125rem] rounded-xl overflow-hidden bg-gray-200 dark:bg-zinc-900 shadow-[0_12px_30px_rgba(0,0,0,0.45)] ring-2 ring-transparent enabled:hover:ring-indigo-400 dark:enabled:hover:ring-amber-400 transition-all"
         >
           {posterUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -386,7 +386,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
           ) : null}
         </button>
 
-        <div className="absolute left-[186px] right-6 bottom-3.5 flex items-end justify-between gap-4">
+        <div className="absolute left-[11.625rem] right-6 bottom-3.5 flex items-end justify-between gap-4">
           <div className="min-w-0">
             <h2 className={`text-3xl font-extrabold italic leading-tight text-gray-900 dark:text-white break-words ${ON_FRAME_TEXT}`}>
               {name}
@@ -424,7 +424,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
       <div className="px-6 pb-6">
         {/* Overview beside the poster's lower part: two lines, "More" for
             the rest. */}
-        <div className="ml-[166px] min-h-[44px] pt-2.5">
+        <div className="ml-[10.375rem] min-h-[2.75rem] pt-2.5">
           {current?.overview ? (
             <p className={`text-sm text-gray-600 dark:text-zinc-400 ${overviewOpen ? '' : 'line-clamp-2'}`}>
               {current.overview}
@@ -498,7 +498,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
 
             {/* The timeline: a line at the left, the year and a status dot
                 on it for every film. */}
-            <div className="relative mt-2 pl-[112px] before:absolute before:left-[90px] before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-400 dark:before:bg-zinc-600">
+            <div className="relative mt-2 pl-[7rem] before:absolute before:left-[5.625rem] before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-400 dark:before:bg-zinc-600">
               {views.map((v, i) => (
                 <div key={v.tmdbId}>
                   {i > 0 && (
@@ -564,7 +564,7 @@ function ProgressRing({ value }: { value: number }) {
   const c = 2 * Math.PI * 19;
   const v = Math.max(0, Math.min(1, value));
   return (
-    <svg viewBox="0 0 46 46" className="w-[46px] h-[46px] shrink-0" aria-hidden>
+    <svg viewBox="0 0 46 46" className="w-[2.875rem] h-[2.875rem] shrink-0" aria-hidden>
       <circle cx="23" cy="23" r="19" fill="none" strokeWidth="5" className="stroke-gray-200 dark:stroke-zinc-700" />
       <circle
         cx="23" cy="23" r="19" fill="none" strokeWidth="5" strokeLinecap="round"
@@ -610,14 +610,14 @@ function TimelineItem({
   const smallButton = 'h-7 px-2.5 text-xs font-semibold rounded-lg';
 
   return (
-    <div className={`relative grid items-center gap-3 rounded-[10px] px-2.5 ${compact ? 'grid-cols-[30px_minmax(0,1fr)_auto] py-[3px]' : 'grid-cols-[40px_minmax(0,1fr)_auto] py-[5px]'} ${tint}`}>
-      <span className={`absolute -left-[112px] w-[72px] text-right font-extrabold tabular-nums text-gray-900 dark:text-white ${compact ? 'text-[13px]' : 'text-sm'}`}>
+    <div className={`relative grid items-center gap-3 rounded-[10px] px-2.5 ${compact ? 'grid-cols-[1.875rem_minmax(0,1fr)_auto] py-[0.1875rem]' : 'grid-cols-[2.5rem_minmax(0,1fr)_auto] py-[0.3125rem]'} ${tint}`}>
+      <span className={`absolute -left-[7rem] w-[4.5rem] text-right font-extrabold tabular-nums text-gray-900 dark:text-white ${compact ? 'text-[0.8125rem]' : 'text-sm'}`}>
         {yearOf(v)}
         {v.upcoming && (
-          <small className="block text-[11px] font-semibold text-indigo-700 dark:text-amber-400">{releaseCountdown(v.releaseDate)}</small>
+          <small className="block text-[0.6875rem] font-semibold text-indigo-700 dark:text-amber-400">{releaseCountdown(v.releaseDate)}</small>
         )}
       </span>
-      <span className="absolute -left-[29px] flex">
+      <span className="absolute -left-[1.8125rem] flex">
         <StatusDot kind={kind} />
       </span>
 
@@ -625,7 +625,7 @@ function TimelineItem({
         type="button"
         onClick={onOpen}
         aria-label={`View details for ${v.title}`}
-        className={`block rounded-[5px] overflow-hidden bg-gray-200 dark:bg-zinc-800 ${compact ? 'w-[30px] h-[45px]' : 'w-10 h-[60px]'} ${v.upcoming ? 'opacity-60' : ''}`}
+        className={`block rounded-[5px] overflow-hidden bg-gray-200 dark:bg-zinc-800 ${compact ? 'w-[1.875rem] h-[2.8125rem]' : 'w-10 h-[3.75rem]'} ${v.upcoming ? 'opacity-60' : ''}`}
       >
         {thumb ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -641,7 +641,7 @@ function TimelineItem({
         >
           {v.title}
         </button>
-        <span className={`text-[13px] ${compact ? 'whitespace-nowrap' : 'block'} ${v.upcoming ? 'text-gray-500 dark:text-zinc-400' : 'font-bold text-indigo-700 dark:text-yellow-300'}`}>
+        <span className={`text-[0.8125rem] ${compact ? 'whitespace-nowrap' : 'block'} ${v.upcoming ? 'text-gray-500 dark:text-zinc-400' : 'font-bold text-indigo-700 dark:text-yellow-300'}`}>
           {v.upcoming
             ? formatReleaseDate(v.releaseDate)
             : v.voteAverage != null ? `★ ${v.voteAverage.toFixed(1)}` : '-'}

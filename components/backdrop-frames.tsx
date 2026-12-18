@@ -481,10 +481,7 @@ export function FramesGallery({ open, onOpenChange, frames, title, canSave = fal
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        // Screens up to 1080px tall run the app at zoom 0.75 (globals.css), and
-        // the dialog with it: vw / vh are divided by 0.75 there, so the window
-        // takes the same share of the screen as on a taller one.
-        className="w-[min(90vw,calc((92vh-15rem)*16/9))] [@media(max-height:1080px)]:w-[min(calc(90vw/0.75),calc((92vh/0.75-15rem)*16/9))] max-w-none p-0 gap-0 overflow-hidden bg-white dark:bg-black border-gray-200 dark:border-zinc-800 text-gray-800 dark:text-zinc-200"
+        className="w-[min(90vw,calc((92vh-15rem)*16/9))] max-w-none p-0 gap-0 overflow-hidden bg-white dark:bg-black border-gray-200 dark:border-zinc-800 text-gray-800 dark:text-zinc-200"
         closeClassName="top-3 right-3 [&_svg]:h-5 [&_svg]:w-5"
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }

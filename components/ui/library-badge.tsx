@@ -19,7 +19,7 @@ type LibraryBadgeState = "in-nest" | "in-wishlist";
 type LibraryBadgeVariant = "corner" | "overlay" | "overlayCompact" | "inline" | "row" | "modal" | "card";
 
 const CORNER = {
-    base:     "inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md leading-none shadow-md backdrop-blur-sm cursor-default",
+    base:     "inline-flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md leading-none shadow-md backdrop-blur-sm cursor-default",
     icon:     "w-2.5 h-2.5 stroke-[3]",
     nest:     "bg-emerald-600 text-white border border-emerald-400/60",
     wishlist: "bg-sky-600 text-white border border-sky-400/60",
@@ -27,10 +27,9 @@ const CORNER = {
 
 interface PillStyle {
     // The outer box, as tall as the button whose place the label takes. In
-    // rem, like the buttons: windows up to 1080 px high raise the root font
-    // size (app/globals.css). Beside a button with a 1px border the slot gets
-    // a transparent one (content-box): those windows are also zoomed to 0.75
-    // and the border rounds up, so a fixed "+2px" would be half a pixel short.
+    // rem, like the buttons: windows up to 1080 px high have a smaller root
+    // font (app/globals.css). Beside a button with a 1px border the slot gets
+    // a transparent one (content-box).
     slot:     string;
     // Size and shape of the pill and of its words.
     pill:     string;
@@ -76,7 +75,7 @@ const PILLS: Record<Exclude<LibraryBadgeVariant, "corner">, PillStyle> = {
     },
     card: {
         slot:     "inline-flex items-center",
-        pill:     "rounded-full leading-none gap-1.5 px-3 py-1.5 text-[11px]",
+        pill:     "rounded-full leading-none gap-1.5 px-3 py-1.5 text-[0.6875rem]",
         icon:     "w-3 h-3",
         onPoster: false,
     },

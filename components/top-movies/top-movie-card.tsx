@@ -161,7 +161,7 @@ export function TopMovieCard({
       )}
 
       {upcoming && (
-        <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md leading-none shadow-md cursor-default bg-indigo-600 text-white dark:bg-amber-400 dark:text-black">
+        <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 text-[0.625rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md leading-none shadow-md cursor-default bg-indigo-600 text-white dark:bg-amber-400 dark:text-black">
           <CalendarClock className="w-2.5 h-2.5 stroke-[3]" />
           Coming
         </span>
@@ -187,7 +187,7 @@ export function TopMovieCard({
           {item.title}
         </h3>
         {/* Action stack */}
-        <div className="relative flex flex-col gap-2 w-[80%] max-w-[220px]">
+        <div className="relative flex flex-col gap-2 w-[80%] max-w-[13.75rem]">
           {/* Primary slot - the "In Nest" status label, or the Move/Add
               to Nest button. */}
           {showBadgeNest ? (

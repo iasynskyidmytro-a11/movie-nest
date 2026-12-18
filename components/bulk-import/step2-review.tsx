@@ -157,7 +157,7 @@ export function Step2Review({
             onValueChange={(v) => setMatchFilter(v as MatchFilter)}
             disabled={previewLoading}
           >
-            <SelectTrigger className="w-[160px] h-8 text-xs">
+            <SelectTrigger className="w-[10rem] h-8 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -208,25 +208,25 @@ export function Step2Review({
             <thead className="sticky top-0 z-10 text-xs uppercase tracking-wider text-gray-500 dark:text-zinc-500">
               <tr>
                 <th className="w-8 px-3 py-2 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800"></th>
-                <th className="text-left pl-2 pr-[43px] py-2 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800">Title</th>
+                <th className="text-left pl-2 pr-[2.6875rem] py-2 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800">Title</th>
                 {/* Year and the columns right of it (and their tbody cells)
                     are nudged 35px left with translateX: transforms don't
                     change column widths, so the table grid stays intact. */}
-                <th className="text-left pl-0 pr-2 py-2 w-20 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[35px]">Year</th>
-                <th className="text-left pl-0 pr-2 py-2 w-[127px] bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[35px]">Destination</th>
+                <th className="text-left pl-0 pr-2 py-2 w-20 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[2.1875rem]">Year</th>
+                <th className="text-left pl-0 pr-2 py-2 w-[7.9375rem] bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[2.1875rem]">Destination</th>
                 <th
-                  className="text-left px-2 py-2 w-24 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[35px]"
+                  className="text-left px-2 py-2 w-24 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[2.1875rem]"
                   title="Match outcome - 'High' for exact-year hit, 'Medium' for ±1 year, 'Low' for weak title match, 'Ambiguous' for multiple candidates, 'No match' for nothing found."
                 >
                   Match
                 </th>
                 <th
-                  className="text-left px-2 py-2 w-[200px] bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[35px]"
+                  className="text-left px-2 py-2 w-[12.5rem] bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[2.1875rem]"
                   title="Why this match isn't exact - year mismatch, title mismatch, or multiple candidates that need a manual pick."
                 >
                   Match details
                 </th>
-                <th className="w-16 px-3 py-2 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[35px]"></th>
+                <th className="w-16 px-3 py-2 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 -translate-x-[2.1875rem]"></th>
               </tr>
             </thead>
             <tbody>
@@ -334,7 +334,7 @@ function PreviewProgress({ done, total }: { done: number; total: number }) {
           />
         </div>
       </div>
-      <p className="text-[11px] text-gray-500 dark:text-zinc-500 max-w-md text-center">
+      <p className="text-[0.6875rem] text-gray-500 dark:text-zinc-500 max-w-md text-center">
         The table will appear once scanning is done - usually 5-30 seconds
         depending on folder size.
       </p>

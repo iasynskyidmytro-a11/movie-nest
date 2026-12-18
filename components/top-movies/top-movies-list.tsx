@@ -20,10 +20,10 @@ import type { SortKey, TopMovieItem } from './top-movie-card';
 // /nest's panes are 100vh - 14rem under a 4rem filter bar; here the bar and page
 // padding take 6.5rem + 2px (2rem padding, a 2.5rem + 2px toggle row, a 1rem
 // gap, 1rem bottom padding), and on screens up to 1080px tall 4.75rem + 2px
-// (0.75rem, the row, 0.5rem, 1rem). Those screens zoom the body to 0.75, so
-// 100vh is divided by 0.75 there, as globals.css does.
+// (0.75rem, the row, 0.5rem, 1rem) - not counted here, the poster never grows
+// there.
 export const TOP_PANE_HEIGHT =
-  '[--pane-h:calc(100vh_-_16.5rem_-_2px)] [@media(max-height:1080px)]:[--pane-h:calc(100vh_/_0.75_-_14.75rem_-_2px)]';
+  '[--pane-h:calc(100vh_-_16.5rem_-_2px)]';
 
 export function topItemKey(item: Pick<TopMovieItem, 'mediaType' | 'tmdbId'>): string {
   return `${item.mediaType}:${item.tmdbId}`;
@@ -123,7 +123,7 @@ function TopMoviesListRow({
         onClick={() => onSelect(item)}
         aria-current={open ? 'true' : undefined}
         title={item.title}
-        className={`${LIST_ROW} w-full py-[4.5px] text-left text-gray-800 dark:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 ${
+        className={`${LIST_ROW} w-full py-[calc(4.5*var(--design-px))] text-left text-gray-800 dark:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 ${
           open ? LIST_ROW_OPEN : inNest ? IN_NEST_TINT_STRONG : planned ? IN_WISHLIST_TINT_STRONG : LIST_ROW_HOVER
         }`}
       >

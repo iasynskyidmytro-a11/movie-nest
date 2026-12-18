@@ -164,22 +164,13 @@ export function ActiveSessions() {
                 list.style.maxHeight = "";
                 return;
             }
-            // Read as drawn, to a fraction of a pixel (`offsetTop` is whole
-            // pixels, and off by more than one where the page is drawn at a
-            // reduced scale - which this app is). A drawn distance is then
-            // brought back to the units a height is written in.
-            const drawn  = firstHidden.getBoundingClientRect().top - first.getBoundingClientRect().top;
-            const zoom   = (list as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom;
-            const width  = list.getBoundingClientRect().width;
-            const scale  = typeof zoom === "number" && zoom > 0
-                ? zoom
-                : list.offsetWidth > 0 && width > 0 ? width / list.offsetWidth : 1;
+            // To a fraction of a pixel (`offsetTop` is whole pixels).
+            const rows    = firstHidden.getBoundingClientRect().top - first.getBoundingClientRect().top;
             // The limit is set on the list's whole box, and the list has a
             // border of its own: the dividing line the block draws above it.
             // Without adding it the seventh row would lose that much.
             const style   = getComputedStyle(list);
             const borders = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
-            const rows    = drawn / scale;
             const height  = Math.round((rows + borders) * 100) / 100;
             list.style.maxHeight = rows > 0 ? `${height}px` : "";
         };

@@ -4,8 +4,9 @@ import { rowsThatFit } from "@/lib/list-position";
 // How many rows a page of the sidebar lists has - /nest and /wishlist
 // (MediaList), /franchises (FranchisesList).
 
-// The padding above and below a row in pixels, as in its class `py-[4.5px]`.
-const ROW_PADDING_PX = 4.5;
+// The padding above and below a row in `--design-px` (app/globals.css), as in its
+// class `py-[calc(4.5*var(--design-px))]`.
+const ROW_PADDING = 4.5;
 
 // How many rows the box of the list has room for; null when it cannot be read
 // (the list is hidden, or empty). Read from the box and the styles, none of
@@ -22,11 +23,12 @@ function readRowsThatFit(box: HTMLElement, bar: HTMLElement | null): number | nu
   const height     = parseFloat(getComputedStyle(box).height);
   const lineHeight = parseFloat(getComputedStyle(row).lineHeight);
   if (Number.isNaN(height) || Number.isNaN(lineHeight)) return null;
+  const designPx  = parseFloat(getComputedStyle(row).getPropertyValue('--design-px')) || 1;
   const barStyle  = bar && getComputedStyle(bar);
   const barHeight = barStyle ? parseFloat(barStyle.height) + (parseFloat(barStyle.marginBottom) || 0) : 0;
   return rowsThatFit(
     height + barHeight,
-    lineHeight + 2 * ROW_PADDING_PX,
+    lineHeight + 2 * ROW_PADDING * designPx,
     parseFloat(getComputedStyle(list).rowGap) || 0,
   );
 }

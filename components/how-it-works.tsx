@@ -54,7 +54,7 @@ function BrowserFrame({
                         {(["Nest", "Planned", "Search"] as const).map((nav) => (
                             <span key={nav} className={nav === activeNav ? "font-semibold text-indigo-700 dark:text-amber-400" : ""}>{nav}</span>
                         ))}
-                        <div className="w-6 h-6 rounded-full bg-indigo-200 dark:bg-zinc-700 flex items-center justify-center text-[10px] font-semibold text-indigo-700 dark:text-zinc-300">U</div>
+                        <div className="w-6 h-6 rounded-full bg-indigo-200 dark:bg-zinc-700 flex items-center justify-center text-[0.625rem] font-semibold text-indigo-700 dark:text-zinc-300">U</div>
                     </div>
                 ) : (
                     <div className="hidden sm:flex items-center gap-3 text-xs">
@@ -210,8 +210,8 @@ function MiniInfoRow({
         <div className="flex items-center gap-2 p-2 rounded-xl bg-indigo-50 dark:bg-zinc-800/30 border border-indigo-200 dark:border-zinc-700/30">
             <Icon className="h-3.5 w-3.5 text-indigo-700 dark:text-amber-400 shrink-0" />
             <div className="min-w-0 flex-1">
-                <p className="text-[9px] text-gray-500 dark:text-zinc-500 leading-none mb-0.5">{label}</p>
-                <p className={`text-[10px] font-medium leading-snug ${multiline ? "line-clamp-2" : "truncate"} ${accent ? "text-indigo-700 dark:text-yellow-300" : "text-gray-800 dark:text-zinc-200"}`}>
+                <p className="text-[0.5625rem] text-gray-500 dark:text-zinc-500 leading-none mb-0.5">{label}</p>
+                <p className={`text-[0.625rem] font-medium leading-snug ${multiline ? "line-clamp-2" : "truncate"} ${accent ? "text-indigo-700 dark:text-yellow-300" : "text-gray-800 dark:text-zinc-200"}`}>
                     {value}
                 </p>
             </div>
@@ -235,7 +235,7 @@ function MiniBtn({
         sky:     "border-sky-500 dark:border-sky-400 text-sky-600 dark:text-sky-400 bg-white dark:bg-transparent hover:bg-sky-50 dark:hover:bg-sky-400/10",
     }[variant];
     return (
-        <div className={`w-full flex items-center justify-center gap-1.5 text-[9px] font-medium py-1.5 px-2 rounded-lg border ${cls}`}>
+        <div className={`w-full flex items-center justify-center gap-1.5 text-[0.5625rem] font-medium py-1.5 px-2 rounded-lg border ${cls}`}>
             <Icon className="h-3 w-3 shrink-0" />{label}
         </div>
     );
@@ -266,10 +266,10 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
 
                     {/* Search + Sort row */}
                     <div className="flex gap-1.5 mb-2">
-                        <div className="flex-1 bg-gray-100 dark:bg-gray-900/90 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-[9px] text-gray-400 dark:text-white/30">
+                        <div className="flex-1 bg-gray-100 dark:bg-gray-900/90 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-[0.5625rem] text-gray-400 dark:text-white/30">
                             Search titles...
                         </div>
-                        <div className="text-[9px] px-2 py-1 bg-gray-100 dark:bg-gray-900/90 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-200 whitespace-nowrap">
+                        <div className="text-[0.5625rem] px-2 py-1 bg-gray-100 dark:bg-gray-900/90 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-200 whitespace-nowrap">
                             Rating ↓
                         </div>
                     </div>
@@ -285,10 +285,10 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                                         : "hover:bg-indigo-300 dark:hover:bg-gray-700/70"
                                 }`}
                             >
-                                <span className={`text-[10px] font-medium truncate flex-1 mr-2 ${i === selected ? "text-white" : "text-gray-900 dark:text-gray-200"}`}>
+                                <span className={`text-[0.625rem] font-medium truncate flex-1 mr-2 ${i === selected ? "text-white" : "text-gray-900 dark:text-gray-200"}`}>
                                     {m.title}
                                 </span>
-                                <span className={`text-[10px] font-bold shrink-0 ${i === selected ? "text-white" : "text-indigo-700 dark:text-yellow-300"}`}>
+                                <span className={`text-[0.625rem] font-bold shrink-0 ${i === selected ? "text-white" : "text-indigo-700 dark:text-yellow-300"}`}>
                                     {m.tmdbRating?.toFixed(1)}
                                 </span>
                             </li>
@@ -297,9 +297,9 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
 
                     {/* Pagination */}
                     <div className="flex justify-center items-center gap-2 mt-2 pt-1.5 border-t border-gray-200 dark:border-gray-700/50">
-                        <span className="text-[9px] text-gray-500 dark:text-gray-400">← Prev</span>
-                        <span className="text-[9px] text-gray-600 dark:text-gray-300">1 / 4</span>
-                        <span className="text-[9px] text-gray-500 dark:text-gray-400">Next →</span>
+                        <span className="text-[0.5625rem] text-gray-500 dark:text-gray-400">← Prev</span>
+                        <span className="text-[0.5625rem] text-gray-600 dark:text-gray-300">1 / 4</span>
+                        <span className="text-[0.5625rem] text-gray-500 dark:text-gray-400">Next →</span>
                     </div>
                 </div>
 
@@ -309,7 +309,7 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                     <h3 className="text-sm font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent leading-tight truncate mb-0.5">
                         {movie.title}
                     </h3>
-                    <p className="text-[9px] italic text-gray-500 dark:text-zinc-400 mb-2 truncate">
+                    <p className="text-[0.5625rem] italic text-gray-500 dark:text-zinc-400 mb-2 truncate">
                         &ldquo;{d.tagline}&rdquo;
                     </p>
 
@@ -350,7 +350,7 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                         </div>
 
                         {/* Poster + buttons */}
-                        <div className="shrink-0 flex flex-col gap-1.5 w-[200px]">
+                        <div className="shrink-0 flex flex-col gap-1.5 w-[12.5rem]">
                             <MiniBtn icon={Play}          label="Watch Trailer"    variant="orange" />
                             <div className="relative aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-200 dark:bg-zinc-800">
                                 {movie.posterPath && (
@@ -400,7 +400,7 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                             type="button"
                             onClick={() => setMediaType('movie')}
                             aria-pressed={!isTv}
-                            className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all
+                            className={`px-4 py-1 rounded-full text-[0.625rem] font-bold uppercase tracking-wider transition-all
                                 ${!isTv
                                     ? 'bg-indigo-700 dark:bg-amber-400 text-white dark:text-black shadow'
                                     : 'text-zinc-500 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400'}`}
@@ -411,7 +411,7 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                             type="button"
                             onClick={() => setMediaType('tv')}
                             aria-pressed={isTv}
-                            className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all
+                            className={`px-4 py-1 rounded-full text-[0.625rem] font-bold uppercase tracking-wider transition-all
                                 ${isTv
                                     ? 'bg-indigo-700 dark:bg-amber-400 text-white dark:text-black shadow'
                                     : 'text-zinc-500 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400'}`}
@@ -426,7 +426,7 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                     <FilterChip icon={Trophy} label="All-Time" />
                     <FilterChip icon={Clock}  label={isTv ? 'Decade' : 'Year'} active />
                     {/* Year/Decade navigator */}
-                    <span className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-zinc-100 dark:bg-zinc-900/60 text-[11px] font-bold text-indigo-700 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-zinc-100 dark:bg-zinc-900/60 text-[0.6875rem] font-bold text-indigo-700 dark:text-amber-400">
                         <ChevronLeft className="w-3.5 h-3.5" />
                         {isTv ? '1990s' : '2010'}
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -462,16 +462,16 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                                             className="absolute inset-0 w-full h-full object-cover"
                                         />
                                     )}
-                                    <span className="absolute top-1 left-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-black/75 text-white text-[9px] font-bold backdrop-blur-sm">
+                                    <span className="absolute top-1 left-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-black/75 text-white text-[0.5625rem] font-bold backdrop-blur-sm">
                                         {i + 1}
                                     </span>
-                                    <span className="absolute top-1 right-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[8px] font-bold bg-black/70 text-white">
+                                    <span className="absolute top-1 right-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[0.5rem] font-bold bg-black/70 text-white">
                                         <Star className="w-2 h-2 fill-current" />
                                         {m.tmdbRating?.toFixed(1)}
                                     </span>
                                 </div>
-                                <p className="text-[8px] font-medium text-zinc-700 dark:text-zinc-300 line-clamp-1">{m.title}</p>
-                                <p className="text-[7px] text-zinc-500 dark:text-zinc-400 leading-none">{m.year}</p>
+                                <p className="text-[0.5rem] font-medium text-zinc-700 dark:text-zinc-300 line-clamp-1">{m.title}</p>
+                                <p className="text-[0.4375rem] text-zinc-500 dark:text-zinc-400 leading-none">{m.year}</p>
                             </div>
                         ))}
                     </div>
@@ -484,7 +484,7 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
 function FilterChip({ icon: Icon, label, active }: { icon: typeof Film; label: string; active?: boolean }) {
     return (
         <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium border
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[0.6875rem] font-medium border
                 ${active
                     ? 'bg-indigo-100 dark:bg-amber-400/15 text-indigo-700 dark:text-amber-400 border-indigo-400 dark:border-amber-400/60'
                     : 'bg-zinc-100 dark:bg-zinc-900/60 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'}`}
@@ -526,7 +526,7 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                 {/* Compact search bar — anchors the page to /people */}
                 <div className="flex items-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 shrink-0">
                     <UserIcon className="w-3 h-3 text-zinc-400 shrink-0" />
-                    <span className="text-[9px] text-zinc-400 dark:text-zinc-500 flex-1 truncate">Search directors, actors, writers…</span>
+                    <span className="text-[0.5625rem] text-zinc-400 dark:text-zinc-500 flex-1 truncate">Search directors, actors, writers…</span>
                 </div>
 
                 {/* Person header */}
@@ -538,7 +538,7 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                         <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
                             James Cameron
                         </span>
-                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                        <span className="text-[0.625rem] text-zinc-500 dark:text-zinc-400">
                             Director · Writer · Producer · Born 1954
                         </span>
                     </div>
@@ -546,10 +546,10 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
 
                 {/* Tabs row — Filmography active */}
                 <div className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-700 shrink-0">
-                    <span className="px-3 py-1.5 text-[10px] font-medium text-zinc-500 dark:text-zinc-400 border-b-2 border-transparent">
+                    <span className="px-3 py-1.5 text-[0.625rem] font-medium text-zinc-500 dark:text-zinc-400 border-b-2 border-transparent">
                         Info
                     </span>
-                    <span className="px-3 py-1.5 text-[10px] font-bold text-indigo-700 dark:text-amber-400 border-b-2 border-indigo-700 dark:border-amber-400">
+                    <span className="px-3 py-1.5 text-[0.625rem] font-bold text-indigo-700 dark:text-amber-400 border-b-2 border-indigo-700 dark:border-amber-400">
                         Filmography · {grid.length}
                     </span>
                 </div>
@@ -564,7 +564,7 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                         <RolePill active={false}>Director <span className="opacity-60">(17)</span></RolePill>
                         <RolePill active>Writer <span className="opacity-80">(24)</span></RolePill>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold bg-indigo-100 dark:bg-amber-400/15 text-indigo-700 dark:text-amber-400 border border-indigo-400 dark:border-amber-400/60 shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[0.625rem] font-semibold bg-indigo-100 dark:bg-amber-400/15 text-indigo-700 dark:text-amber-400 border border-indigo-400 dark:border-amber-400/60 shrink-0">
                         <Star className="w-3 h-3 fill-current" />
                         Top Rated
                     </span>
@@ -587,7 +587,7 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
 function RolePill({ active, children }: { active?: boolean; children: React.ReactNode }) {
     return (
         <span
-            className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors
+            className={`px-2.5 py-1 rounded-md text-[0.625rem] font-semibold transition-colors
                 ${active
                     ? 'bg-indigo-700 dark:bg-amber-400 text-white dark:text-black shadow-sm'
                     : 'bg-zinc-100 dark:bg-zinc-800/60 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700'}`}
@@ -631,13 +631,13 @@ function FilmoMiniCard({
             <div className="flex-1 min-w-0 p-2 flex flex-col gap-1">
                 {/* Title + status badge */}
                 <div className="flex items-start gap-1.5">
-                    <h5 className="text-[10px] font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2 flex-1">
+                    <h5 className="text-[0.625rem] font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2 flex-1">
                         {film.title}
                     </h5>
                     {status === 'nest' && (
                         <span
                             title="In your Nest"
-                            className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wide bg-emerald-600 text-white border border-emerald-400/60 leading-none"
+                            className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-bold uppercase tracking-wide bg-emerald-600 text-white border border-emerald-400/60 leading-none"
                         >
                             <Check className="w-2 h-2 stroke-[3]" /> Nest
                         </span>
@@ -645,7 +645,7 @@ function FilmoMiniCard({
                     {status === 'wishlist' && (
                         <span
                             title="In your Planned list"
-                            className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wide bg-sky-600 text-white border border-sky-400/60 leading-none"
+                            className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-bold uppercase tracking-wide bg-sky-600 text-white border border-sky-400/60 leading-none"
                         >
                             <Check className="w-2 h-2 stroke-[3]" /> Planned
                         </span>
@@ -655,12 +655,12 @@ function FilmoMiniCard({
                 {/* Year + rating */}
                 <div className="flex items-center gap-2 leading-none">
                     {film.year && (
-                        <span className="text-[8px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                        <span className="text-[0.5rem] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                             {film.year}
                         </span>
                     )}
                     {film.tmdbRating != null && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-indigo-700 dark:text-amber-400">
+                        <span className="inline-flex items-center gap-0.5 text-[0.5625rem] font-bold text-indigo-700 dark:text-amber-400">
                             <Star className="w-2.5 h-2.5 fill-current" />
                             {film.tmdbRating.toFixed(1)}
                         </span>
@@ -670,16 +670,16 @@ function FilmoMiniCard({
                 {/* Action buttons — different for each state */}
                 <div className="flex items-center gap-1 mt-auto">
                     {status === 'wishlist' && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-semibold border border-emerald-500 dark:border-emerald-400/60 text-emerald-600 dark:text-emerald-400 bg-white dark:bg-transparent">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-semibold border border-emerald-500 dark:border-emerald-400/60 text-emerald-600 dark:text-emerald-400 bg-white dark:bg-transparent">
                             → Move to Nest
                         </span>
                     )}
                     {status === 'none' && (
                         <>
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-semibold border border-emerald-500 dark:border-emerald-400/60 bg-white dark:bg-transparent text-emerald-600 dark:text-emerald-400">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-semibold border border-emerald-500 dark:border-emerald-400/60 bg-white dark:bg-transparent text-emerald-600 dark:text-emerald-400">
                                 + Nest
                             </span>
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-semibold border border-sky-500 dark:border-sky-400/60 text-sky-600 dark:text-sky-400 bg-white dark:bg-transparent">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-semibold border border-sky-500 dark:border-sky-400/60 text-sky-600 dark:text-sky-400 bg-white dark:bg-transparent">
                                 + Planned
                             </span>
                         </>
@@ -806,7 +806,7 @@ export function HowItWorks({
                                     : "bg-zinc-100 dark:bg-zinc-800/60 border border-zinc-200 dark:border-white/8"
                             }`}>
                                 <Icon className={`h-6 w-6 transition-colors ${active === i ? "text-indigo-600 dark:text-amber-400" : "text-zinc-500 dark:text-zinc-400"}`} />
-                                <span className={`absolute -top-1.5 -right-1.5 text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center leading-none transition-colors ${
+                                <span className={`absolute -top-1.5 -right-1.5 text-[0.5625rem] font-bold rounded-full w-4 h-4 flex items-center justify-center leading-none transition-colors ${
                                     active === i ? "bg-indigo-600 dark:bg-amber-400 text-white dark:text-black" : "bg-zinc-300 dark:bg-zinc-600 text-zinc-600 dark:text-zinc-300"
                                 }`}>{step}</span>
                             </div>
@@ -830,7 +830,7 @@ export function HowItWorks({
             </div>
 
             {/* Description */}
-            <p className="text-sm text-amber-700 dark:text-amber-400 font-medium mt-5 mb-6 text-center min-h-[20px]">
+            <p className="text-sm text-amber-700 dark:text-amber-400 font-medium mt-5 mb-6 text-center min-h-[1.25rem]">
                 {steps[active].description}
             </p>
 

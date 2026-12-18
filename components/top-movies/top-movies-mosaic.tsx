@@ -42,16 +42,16 @@ const TITLE_SIZE: Record<TileSize, string> = {
 // ─── place marker ────────────────────────────────────────────────────────────
 // Wreath for #1-#3 by tile size (#3 is a 'wide' tile); ring for #4-#10.
 const WREATH_SIZE: Record<TileSize, string> = {
-  hero:   'h-20 w-20 lg:h-[100px] lg:w-[100px]',
-  tall:   'h-14 w-14 lg:h-[84px] lg:w-[84px]',
-  wide:   'h-14 w-14 lg:h-[70px] lg:w-[70px]',
+  hero:   'h-20 w-20 lg:h-[6.25rem] lg:w-[6.25rem]',
+  tall:   'h-14 w-14 lg:h-[5.25rem] lg:w-[5.25rem]',
+  wide:   'h-14 w-14 lg:h-[4.375rem] lg:w-[4.375rem]',
   poster: 'h-14 w-14',
 };
 const RING_SIZE: Record<TileSize, string> = {
-  hero:   'h-9 w-9 text-[17px]',
-  tall:   'h-9 w-9 text-[17px]',
-  wide:   'h-9 w-9 text-[17px] lg:h-11 lg:w-11 lg:text-xl',
-  poster: 'h-9 w-9 text-[17px]',
+  hero:   'h-9 w-9 text-[1.0625rem]',
+  tall:   'h-9 w-9 text-[1.0625rem]',
+  wide:   'h-9 w-9 text-[1.0625rem] lg:h-11 lg:w-11 lg:text-xl',
+  poster: 'h-9 w-9 text-[1.0625rem]',
 };
 // Leaf fill and edge per podium place.
 const WREATH_COLOR: Record<1 | 2 | 3, { leaf: string; edge: string }> = {
@@ -149,7 +149,7 @@ export function TopMoviesMosaic({ items, sort, loading, onOpenDetail }: TopMovie
   return (
     <ol
       aria-busy={loading}
-      className={`grid grid-cols-2 gap-3 lg:flex-1 lg:min-h-[600px] lg:grid-cols-12 lg:grid-rows-[1fr_1fr_1.516fr] transition-opacity duration-200 ${
+      className={`grid grid-cols-2 gap-3 lg:flex-1 lg:min-h-[calc(600*var(--design-px))] lg:grid-cols-12 lg:grid-rows-[1fr_1fr_1.516fr] transition-opacity duration-200 ${
         loading ? 'opacity-60' : 'opacity-100'
       }`}
     >

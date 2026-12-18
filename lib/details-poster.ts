@@ -5,10 +5,11 @@ import { buildPosterUrl } from '@/lib/tmdb';
 // state (components/dashboard-skeleton.tsx), so the poster lands where the grey
 // block was. Its height follows from the 2:3 frame.
 
-// The DeepDive window: one width.
-export const POSTER_COLUMN_FIXED = 'w-[420px]';
+// The DeepDive window: one width, `--poster-w` of app/globals.css - 420px, and
+// 315px in windows up to 1080px tall.
+export const POSTER_COLUMN_FIXED = 'w-[var(--poster-w)]';
 
-// /nest, /wishlist and the Top 100: 420px, but at most 42% of the row it shares
+// /nest, /wishlist and the Top 100: the same width, but at most 42% of the row it shares
 // with the text, so a narrow pane takes from both; and more than 420px where
 // the pane has room to spare. Then the smallest of three limits counts:
 //   497px                  1.4 times the first area - the owner's choice by
@@ -24,16 +25,13 @@ export const POSTER_COLUMN_FIXED = 'w-[420px]';
 // long descriptions begin to scroll. Measure again after changing what stands
 // above or under the poster, or in the cards.
 // Below 640px of window the poster stands under the text (media-details.tsx).
-// Percentages and a variable, not container units: WebKit counts `cqh` in other
-// pixels inside the zoomed body (app/globals.css).
 export const POSTER_COLUMN =
-  'w-[min(420px,100%)] sm:w-[max(min(420px,42%),min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';
+  'w-[min(var(--poster-w),100%)] sm:w-[max(min(var(--poster-w),42%),min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';
 
 // The same widths for the browser's choice of a file. `sizes` knows neither the
 // row nor the variable, so they are counted from the window: 1294px is what
 // stands beside the row plus 42rem, 61rem is 47rem plus the 14rem of
-// `--pane-h`. Screens up to 1080px tall draw 420px at
-// 0.75. A width that is a little off costs a heavier or a softer file, nothing
+// `--pane-h`. A width that is a little off costs a heavier or a softer file, nothing
 // else.
 export const POSTER_SIZES_FIXED = '(max-height: 1080px) 315px, 420px';
 export const POSTER_SIZES =

@@ -20,7 +20,7 @@ export default async function SettingsPage() {
 
     return (
         <div className="flex flex-col h-full overflow-y-auto">
-            <Container className="px-4 sm:px-6 lg:px-8 [@media(min-width:1024px)_and_(max-height:1080px)]:px-[400px] pt-8 pb-10 max-w-[55rem]">
+            <Container className="px-4 sm:px-6 lg:px-8 [@media(max-height:1080px)]:max-w-[954px] pt-8 pb-10 max-w-[55rem]">
 
                 <div className="flex items-center gap-3 mb-8">
                     <Settings className="w-7 h-7 text-indigo-700 dark:text-amber-400" />

@@ -93,7 +93,7 @@ export function Step2Row({
           }`}
         />
       </td>
-      <td className="pl-2 pr-[43px] py-1.5">
+      <td className="pl-2 pr-[2.6875rem] py-1.5">
         <Input
           value={item.title}
           onChange={(e) => onPatch({ title: e.target.value })}
@@ -127,7 +127,7 @@ export function Step2Row({
             </Select>
           )}
       </td>
-      <td className="pl-0 pr-2 py-1.5 -translate-x-[35px]">
+      <td className="pl-0 pr-2 py-1.5 -translate-x-[2.1875rem]">
         <Input
           type="number"
           value={item.year ?? ''}
@@ -142,7 +142,7 @@ export function Step2Row({
           className={`h-8 text-sm w-20 ${yearClass} ${isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
         />
       </td>
-      <td className="pl-0 pr-2 py-1.5 -translate-x-[35px]">
+      <td className="pl-0 pr-2 py-1.5 -translate-x-[2.1875rem]">
         {isLocked ? (
           // Already-in-library row: the library badge replaces the destination
           // select, since existing rows are never moved. `inline` (a notch
@@ -157,7 +157,7 @@ export function Step2Row({
             value={item.destination}
             onValueChange={(v) => onPatch({ destination: v as 'nest' | 'wishlist' })}
           >
-            <SelectTrigger className="h-8 text-xs w-[127px]">
+            <SelectTrigger className="h-8 text-xs w-[7.9375rem]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -167,27 +167,27 @@ export function Step2Row({
           </Select>
         )}
       </td>
-      <td className="px-2 py-1.5 -translate-x-[35px]">
+      <td className="px-2 py-1.5 -translate-x-[2.1875rem]">
         {/* `item.confidence` is the parser's confidence in title/year, NOT
             match quality, so a no-match row gets a neutral "No match" pill
             instead. Failed / loading rows keep the parser pill. */}
         {preview?.status === 'no-match' ? (
           <span
-            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-400"
+            className="inline-flex items-center px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-zinc-800 dark:text-zinc-400"
             title="No match found in the local catalog or on TMDB for this title + year"
           >
             No match
           </span>
         ) : preview?.status === 'ambiguous' ? (
           <span
-            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+            className="inline-flex items-center px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
             title="Multiple possible matches - pick one from the dropdown to import"
           >
             Ambiguous
           </span>
         ) : (
           <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${confidenceClass}`}
+            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase tracking-wider ${confidenceClass}`}
             title={
               preview?.status === 'matched' && preview.matchConfidence
                 ? "Match confidence - 'high' for exact-year hit, 'medium' for ±1 year, 'low' for looser"
@@ -198,7 +198,7 @@ export function Step2Row({
           </span>
         )}
       </td>
-      <td className="px-2 py-1.5 text-xs -translate-x-[35px]">
+      <td className="px-2 py-1.5 text-xs -translate-x-[2.1875rem]">
         {/* Why the row isn't a clean exact-year match, so the user can decide
             whether to import as-is. */}
         {(() => {
@@ -271,7 +271,7 @@ export function Step2Row({
           return <span className="text-gray-400 dark:text-zinc-600">-</span>;
         })()}
       </td>
-      <td className="px-3 py-1.5 -translate-x-[35px]">
+      <td className="px-3 py-1.5 -translate-x-[2.1875rem]">
         <div className="flex items-center justify-end gap-1.5">
           {/* Reset to detected, only after an edit. Restores title and year;
               selection and destination are user intent, so they stay. */}

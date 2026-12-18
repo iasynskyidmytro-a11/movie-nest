@@ -270,26 +270,26 @@ export function MovieSearch() {
             view-toggle absolutely positioned on the right so the search
             stays visually centered as if the toggle weren't there. */}
         <div className="relative flex items-center justify-center gap-2 w-full shrink-0">
-          <div className="relative w-[400px]">
+          <div className="relative w-[25rem]">
             <Input
                 placeholder="Add movie to nest via title..."
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                className="bg-white dark:bg-zinc-700 text-gray-900 dark:text-white border border-indigo-400/60 dark:border-yellow-300/60 pr-10 h-[40px] box-border placeholder:text-gray-400 dark:placeholder:text-zinc-400 focus-visible:ring-indigo-400/50 focus-visible:border-indigo-600 dark:focus-visible:ring-yellow-300/50 dark:focus-visible:border-yellow-300"
+                className="bg-white dark:bg-zinc-700 text-gray-900 dark:text-white border border-indigo-400/60 dark:border-yellow-300/60 pr-10 h-[2.5rem] box-border placeholder:text-gray-400 dark:placeholder:text-zinc-400 focus-visible:ring-indigo-400/50 focus-visible:border-indigo-600 dark:focus-visible:ring-yellow-300/50 dark:focus-visible:border-yellow-300"
             />
             {query && (
                 <button type="button" onClick={clearQuery} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-gray-900 dark:hover:text-yellow-300 text-sm transition-colors">✕</button>
             )}
           </div>
-          <div className="relative w-[150px]">
+          <div className="relative w-[9.375rem]">
             <Input
                 placeholder="Year..."
                 value={year}
                 onChange={e => setYear(e.target.value)}
                 onKeyDown={handleKeyDown}
                 disabled={!query.trim()}
-                className="bg-white dark:bg-zinc-700 text-gray-900 dark:text-white border border-indigo-400/60 dark:border-yellow-300/60 pr-10 h-[40px] box-border placeholder:text-gray-400 dark:placeholder:text-zinc-400 focus-visible:ring-indigo-400/50 focus-visible:border-indigo-600 dark:focus-visible:ring-yellow-300/50 dark:focus-visible:border-yellow-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="bg-white dark:bg-zinc-700 text-gray-900 dark:text-white border border-indigo-400/60 dark:border-yellow-300/60 pr-10 h-[2.5rem] box-border placeholder:text-gray-400 dark:placeholder:text-zinc-400 focus-visible:ring-indigo-400/50 focus-visible:border-indigo-600 dark:focus-visible:ring-yellow-300/50 dark:focus-visible:border-yellow-300 disabled:opacity-40 disabled:cursor-not-allowed"
             />
             {year && (
                 <button type="button" onClick={clearYear} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-gray-900 dark:hover:text-yellow-300 text-sm transition-colors">✕</button>
@@ -298,7 +298,7 @@ export function MovieSearch() {
           <Button
               onClick={handleSearchClick}
               disabled={isLoading || !query.trim()}
-              className="w-[130px] bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-400 disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-gray-100 dark:disabled:text-gray-400"
+              className="w-[8.125rem] bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-yellow-300 dark:text-black dark:hover:bg-yellow-400 disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-gray-100 dark:disabled:text-gray-400"
           >
             {isLoading ? 'Searching...' : 'Search'}
           </Button>

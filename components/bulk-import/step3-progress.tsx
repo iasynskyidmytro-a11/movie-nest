@@ -178,7 +178,7 @@ function SummaryCell({
       <div className={`text-2xl font-bold tabular-nums ${STATUS_COLOR_CLASS[status]}`}>
         {count}
       </div>
-      <div className={`text-[10px] uppercase tracking-wider ${STATUS_COLOR_CLASS[status]}`}>
+      <div className={`text-[0.625rem] uppercase tracking-wider ${STATUS_COLOR_CLASS[status]}`}>
         {label}
       </div>
     </div>

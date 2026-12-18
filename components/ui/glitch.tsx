@@ -18,7 +18,7 @@ export function Glitch({ children, fontSize, animated = true }: GlitchProps) {
       <span
           className={classNames.join(' ')}
           data-text={children as string}
-          style={{ fontSize: fontSize ? `${fontSize}px` : undefined }}
+          style={{ fontSize: fontSize ? `calc(${fontSize} * var(--design-px, 1px))` : undefined }}
       >
         {children}
       </span>

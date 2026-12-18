@@ -111,18 +111,16 @@ export function selectKnownFor(
 const KNOWN_FOR_COUNT = 12;
 const KNOWN_FOR_COLS = 3;
 
-// Known For posters smaller than this (layout px, 2:3) would be too small
+// Known For posters narrower than this (rem, 2:3) would be too small
 // to make out; when that is all that fits the height, the posters keep
 // KNOWN_FOR_FALLBACK_TILE (or what the room allows) and the tab scrolls.
-const KNOWN_FOR_MIN_TILE = 96;
-const KNOWN_FOR_FALLBACK_TILE = 140;
+const KNOWN_FOR_MIN_TILE = 6;
+const KNOWN_FOR_FALLBACK_TILE = 8.75;
 
 // The biography keeps at least this much (rem) beside the Known For column.
 export const BIOGRAPHY_MIN_REM = 30;
 
-// The Known For grid, in layout px read from offsets and client sizes, which
-// stay consistent under the body zoom of short screens
-// (getBoundingClientRect would not).
+// The Known For grid, in px, read from offsets and client sizes.
 //
 // Beside the biography (the three-column layout): three to a row, the
 // largest posters with which every row fits the height left under the
@@ -139,9 +137,12 @@ export function fitKnownForTiles(
   const tileStyle = getComputedStyle(tiles);
   const colGap = parseFloat(tileStyle.columnGap) || 0;
   const rowGap = parseFloat(tileStyle.rowGap) || 0;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const minTile = KNOWN_FOR_MIN_TILE * rem;
+  const fallbackTile = KNOWN_FOR_FALLBACK_TILE * rem;
 
   if (!besideBiography) {
-    const cols = Math.max(2, Math.floor((columnWidth + colGap) / (KNOWN_FOR_FALLBACK_TILE + colGap)));
+    const cols = Math.max(2, Math.floor((columnWidth + colGap) / (fallbackTile + colGap)));
     return { cols, width: Math.floor((columnWidth - (cols - 1) * colGap) / cols) };
   }
 
@@ -156,6 +157,6 @@ export function fitKnownForTiles(
   const tile = Math.floor(Math.min(byWidth, byHeight));
   return {
     cols: KNOWN_FOR_COLS,
-    width: tile >= KNOWN_FOR_MIN_TILE ? tile : Math.floor(Math.min(byWidth, KNOWN_FOR_FALLBACK_TILE)),
+    width: tile >= minTile ? tile : Math.floor(Math.min(byWidth, fallbackTile)),
   };
 }

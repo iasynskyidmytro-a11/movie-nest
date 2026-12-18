@@ -190,7 +190,7 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
               </span>
             )}
             {type && !hideType && (
-              <span className="px-1 py-0.5 rounded bg-white/15 text-white text-[10px] uppercase tracking-wide">
+              <span className="px-1 py-0.5 rounded bg-white/15 text-white text-[0.625rem] uppercase tracking-wide">
                 {type}
               </span>
             )}
@@ -212,7 +212,7 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
             {title || 'Untitled'}
           </h3>
           {/* Action stack */}
-          <div className="relative flex flex-col gap-2 w-[80%] max-w-[220px]">
+          <div className="relative flex flex-col gap-2 w-[80%] max-w-[13.75rem]">
             {/* Primary slot — In Nest label OR Move/Add to Nest */}
             {showAddNestLabel ? (
               <LibraryBadge state="in-nest" variant={compact ? "overlayCompact" : "overlay"} />
@@ -332,7 +332,7 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           half-height card without cropping. A click does what View
           Details does. */}
       <div
-        className={`${compact ? 'w-[75px]' : 'w-36'} shrink-0 bg-gray-100 dark:bg-[#141414] ${onViewDetails ? 'cursor-pointer' : ''}`}
+        className={`${compact ? 'w-[4.6875rem]' : 'w-36'} shrink-0 bg-gray-100 dark:bg-[#141414] ${onViewDetails ? 'cursor-pointer' : ''}`}
         onClick={onViewDetails}
         role={onViewDetails ? 'button' : undefined}
         tabIndex={onViewDetails ? 0 : undefined}

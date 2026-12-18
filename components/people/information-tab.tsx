@@ -88,7 +88,7 @@ export function InformationTab({
   // the photo beside the facts.
   //
   // The breakpoints are the viewport's: the panel is what is left of it
-  // beside the 320px list of people. The grid carries the biography's font
+  // beside the 20rem list of people. The grid carries the biography's font
   // size, so `ch` in its columns measures that text. The scroll container
   // is `relative` so fitKnownForTiles can measure offsets within it.
   return (

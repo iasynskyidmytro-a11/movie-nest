@@ -615,7 +615,7 @@ export function MediaList({
                                     }}
                                     // The open title: a bar in the accent colour at the left and
                                     // a light tint, like the cards of the details pane.
-                                    className={`${LIST_ROW} ${editMode ? 'py-[2.5px]' : 'py-[4.5px]'} text-gray-800 dark:text-gray-200 ${
+                                    className={`${LIST_ROW} ${editMode ? 'py-[calc(2.5*var(--design-px))]' : 'py-[calc(4.5*var(--design-px))]'} text-gray-800 dark:text-gray-200 ${
                                         showSingleHighlight
                                             ? LIST_ROW_OPEN
                                             : isTicked
@@ -655,10 +655,10 @@ export function MediaList({
                                             }`}
                                             aria-hidden
                                         >
-                                            <ArrowRight className="w-[18px] h-[18px]" />
+                                            <ArrowRight className="w-[1.125rem] h-[1.125rem]" />
                                             {mode === 'nest'
-                                                ? <Heart className={`w-[18px] h-[18px] ${isTicked ? 'fill-current' : ''}`} />
-                                                : <PackagePlus className="w-[18px] h-[18px]" />}
+                                                ? <Heart className={`w-[1.125rem] h-[1.125rem] ${isTicked ? 'fill-current' : ''}`} />
+                                                : <PackagePlus className="w-[1.125rem] h-[1.125rem]" />}
                                         </span>
                                     ) : (
                                         <span className="inline-flex items-center gap-1 shrink-0 font-bold dark:font-semibold tabular-nums text-indigo-700 dark:text-yellow-300">

@@ -21,10 +21,10 @@ export default function DiscoverLoading() {
         <div className="animate-pulse w-full flex flex-col flex-1 min-h-0">
           {/* Search row: query, year, Search; the view toggle at the right */}
           <div className="relative flex items-center justify-center gap-2 w-full shrink-0">
-            <div className={`h-10 w-[400px] rounded-md ${BLOCK}`} />
-            <div className={`h-10 w-[150px] rounded-md ${BLOCK}`} />
-            <div className={`h-10 w-[130px] rounded-md ${BLOCK}`} />
-            <div className={`absolute right-0 top-1/2 -translate-y-1/2 h-9 w-[68px] rounded-lg ${BLOCK}`} />
+            <div className={`h-10 w-[25rem] rounded-md ${BLOCK}`} />
+            <div className={`h-10 w-[9.375rem] rounded-md ${BLOCK}`} />
+            <div className={`h-10 w-[8.125rem] rounded-md ${BLOCK}`} />
+            <div className={`absolute right-0 top-1/2 -translate-y-1/2 h-9 w-[4.25rem] rounded-lg ${BLOCK}`} />
           </div>
 
           {/* The results panel: Trending header, then the poster grid */}

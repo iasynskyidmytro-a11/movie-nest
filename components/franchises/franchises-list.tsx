@@ -232,7 +232,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
                   whileHover={{ scale: 1.01 }}
                   transition={{ duration: 0.3, delay: index * rowDelay, ease: "easeOut" }}
                   onClick={() => onSelect(row.collectionId)}
-                  className={`${LIST_ROW} py-[4.5px] text-gray-800 dark:text-gray-200 ${
+                  className={`${LIST_ROW} py-[calc(4.5*var(--design-px))] text-gray-800 dark:text-gray-200 ${
                     isSelected
                       ? LIST_ROW_OPEN
                       : isInNest

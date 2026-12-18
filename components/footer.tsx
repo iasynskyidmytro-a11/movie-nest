@@ -50,7 +50,7 @@ export function Footer() {
               <span className="flex items-center gap-2 bg-black dark:bg-transparent rounded px-2 py-1">
                 <Image src="/tmdb-logo.svg" alt="TMDB logo" width={90} height={12} className="h-auto" />
               </span>
-              <span className="text-[10px] text-black/60 dark:text-white/50 leading-tight whitespace-nowrap">
+              <span className="text-[0.625rem] text-black/60 dark:text-white/50 leading-tight whitespace-nowrap">
                 This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
               </span>
             </a>

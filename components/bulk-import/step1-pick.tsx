@@ -51,7 +51,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
   return (
     // The extra bottom padding (192px) shifts the centered block up, keeping
     // the visual weight in the upper half of the dialog.
-    <div className="flex-1 flex flex-col items-center justify-center [@media(max-height:1080px)]:justify-start px-8 pt-8 pb-[192px] gap-12 text-center">
+    <div className="flex-1 flex flex-col items-center justify-center [@media(max-height:1080px)]:justify-start px-8 pt-8 pb-[12rem] gap-12 text-center">
       {/* All three steps use the accent palette: they show the whole path
           ahead, not "current vs done". Arrows point down on narrow screens. */}
       <ol className="flex flex-col md:flex-row items-stretch justify-center gap-3 md:gap-0 w-full">
@@ -86,7 +86,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
           <div className="space-y-5">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
+              <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
                 Blu-ray / DVD folders
               </p>
               <p className="font-mono text-sm font-bold text-gray-900 dark:text-white">
@@ -101,7 +101,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
             </div>
 
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
+              <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
                 Movies
               </p>
               <p className="font-mono text-sm font-bold text-gray-900 dark:text-white">
@@ -114,7 +114,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
           </div>
 
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
+            <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mb-1.5">
               Works with
             </p>
             <ul className="font-mono text-sm leading-tight text-gray-700 dark:text-zinc-300 space-y-1">
@@ -123,7 +123,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
               <li>• <code>Avengers (2010)/VIDEO_TS/...</code> <span className="not-italic font-sans text-gray-500 dark:text-zinc-500">→ DVD disc</span></li>
             </ul>
 
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mt-5 mb-1.5">
+            <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-indigo-700 dark:text-amber-400 mt-5 mb-1.5">
               Off-pattern names
             </p>
             {/* `max-w-[22rem]` ≈ the width of the <ul> above, so this text

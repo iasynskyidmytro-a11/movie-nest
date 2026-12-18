@@ -10,7 +10,7 @@ export default function PeopleLoading() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <Container className="px-4 sm:px-6 lg:px-8 pt-4 pb-6 flex flex-col flex-1 min-h-0">
-        <div className="animate-pulse grid grid-cols-1 md:grid-cols-[320px_1fr] gap-6 flex-1 min-h-0">
+        <div className="animate-pulse grid grid-cols-1 md:grid-cols-[20rem_1fr] gap-6 flex-1 min-h-0">
           {/* Left: search, the role switch, the list */}
           <aside className="flex flex-col min-h-0 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-sm p-4">
             <div className={`h-10 w-full rounded-md ${BLOCK}`} />

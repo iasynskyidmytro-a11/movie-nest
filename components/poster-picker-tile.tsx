@@ -49,7 +49,7 @@ function PosterPickerTileImpl({
           decoding="async"
           className="w-full h-full object-cover"
         />
-        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-black/70 text-white backdrop-blur-sm">
+        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[0.625rem] font-bold uppercase tracking-wider bg-black/70 text-white backdrop-blur-sm">
           {iso639_1 ?? 'no text'}
         </span>
         {isCurrent && (

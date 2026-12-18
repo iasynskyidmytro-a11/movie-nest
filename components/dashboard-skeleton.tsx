@@ -68,7 +68,7 @@ export function ListRowsSkeleton() {
           each is as high as a row of one line. */}
       <div className="flex-1 min-h-0 flex flex-col flex-wrap gap-1 overflow-hidden">
         {Array.from({ length: ROW_COUNT }).map((_, i) => (
-          <div key={i} className="w-full h-[calc(1.5rem+9px)] flex justify-between items-center gap-2 pl-2.5 pr-5 rounded-md">
+          <div key={i} className="w-full h-[calc(1.5rem+9*var(--design-px))] flex justify-between items-center gap-2 pl-2.5 pr-5 rounded-md">
             <div className="h-4 rounded bg-gray-200 dark:bg-gray-700/70" style={{ width: `${ROW_WIDTHS[i % ROW_WIDTHS.length]}%` }} />
             <div className="h-4 w-8 rounded bg-gray-200 dark:bg-gray-700/70 shrink-0" />
           </div>
@@ -122,7 +122,7 @@ export function DashboardSkeleton() {
             column), three cards, and the poster column with its buttons in
             one row. The scrollbar's room is kept as in the pane
             (.scrollbar-gutter-stable): the poster's width depends on it */}
-        <div className="h-full overflow-hidden [scrollbar-width:thin] [scrollbar-gutter:stable_both-edges] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[18px] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
+        <div className="h-full overflow-hidden [scrollbar-width:thin] [scrollbar-gutter:stable_both-edges] bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-[1.125rem] rounded-2xl border border-gray-200 dark:border-zinc-800/50">
           <div className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
             <HeroSkeleton />
           </div>
