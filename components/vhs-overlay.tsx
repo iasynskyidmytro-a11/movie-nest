@@ -4,12 +4,15 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 interface VhsOverlayProps {
-  onMidpoint: () => void;
+  onMidpoint?: () => void;
   onComplete: () => void;
   duration?: number;
+  // Covers its nearest positioned ancestor, with that ancestor's corner
+  // radius, instead of the whole window.
+  contained?: boolean;
 }
 
-export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverlayProps) {
+export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained = false }: VhsOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef = useRef<number | undefined>(undefined);
   const startTimeRef = useRef<number>(0);
@@ -21,13 +24,22 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverla
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Low resolution for VHS feel + performance
-    const W = 480;
-    const H = 270;
+    // Low resolution for VHS feel + performance. A contained overlay takes
+    // its share of the window's, so its grain is as coarse.
+    const box = contained ? canvas.getBoundingClientRect() : null;
+    const W = box ? Math.max(1, Math.round((480 * box.width) / window.innerWidth)) : 480;
+    const H = box ? Math.max(1, Math.round((270 * box.height) / window.innerHeight)) : 270;
     canvas.width = W;
     canvas.height = H;
 
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    // Nothing to draw on: what the overlay accompanies still happens, and
+    // the caller is not left waiting for an end that would never come.
+    if (!ctx) {
+      onMidpoint?.();
+      onComplete();
+      return;
+    }
     startTimeRef.current = performance.now();
 
     const animate = (now: number) => {
@@ -36,7 +48,7 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverla
 
       if (progress >= 0.5 && !midpointFiredRef.current) {
         midpointFiredRef.current = true;
-        onMidpoint();
+        onMidpoint?.();
       }
 
       // Intensity: ramp up → peak → ramp down
@@ -92,14 +104,13 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverla
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return createPortal(
+  const overlay = (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 99999,
-        pointerEvents: 'none',
-      }}
+      style={
+        contained
+          ? { position: 'absolute', inset: 0, borderRadius: 'inherit', overflow: 'hidden', pointerEvents: 'none' }
+          : { position: 'fixed', inset: 0, zIndex: 99999, pointerEvents: 'none' }
+      }
     >
       <canvas
         ref={canvasRef}
@@ -120,7 +131,8 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverla
             'repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.1) 3px, rgba(0,0,0,0.1) 4px)',
         }}
       />
-    </div>,
-    document.body
+    </div>
   );
+
+  return contained ? overlay : createPortal(overlay, document.body);
 }

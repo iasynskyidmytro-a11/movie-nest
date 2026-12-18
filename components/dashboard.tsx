@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { MediaList } from "@/components/media-list";
 import { MediaDetails } from "@/components/media-details";
 import { CountersBar } from "@/components/counters-bar";
+import { VhsOverlay } from "@/components/vhs-overlay";
+import { useAnimation } from "@/contexts/animation-context";
 import { FilterType, MovieFromSearch, PickerMode, RecentWindow } from "@/types/movie";
 import { toast } from "@/hooks/use-toast";
 import { UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
@@ -98,6 +100,13 @@ function applyFilters(base: MovieFromSearch[], f: Filters): MovieFromSearch[] {
     if (f.year)      result = result.filter((item) => getYears(item).includes(f.year!));
     if (f.franchise) result = result.filter((item) => getFranchiseId(item) === f.franchise);
     return result;
+}
+
+// Whether the browser says the user is fine with motion
+// (`prefers-reduced-motion`). Where it cannot be asked, the answer is no.
+function isMotionWelcome(): boolean {
+    return typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
 }
 
 export function Dashboard({ media, mode }: DashboardProps) {
@@ -417,10 +426,17 @@ export function Dashboard({ media, mode }: DashboardProps) {
         };
     }
 
-    // Random Pick opens its title at the click.
+    // Random Pick opens its title at the click, and the effect of the theme
+    // switch plays over the pane meanwhile - only there, and only for a pick.
+    // `pickEffect` is the number of the effect that is playing, 0 for none: a
+    // pick made while one plays starts it over, and an effect that ends does
+    // not take a newer one away.
+    const { animationsEnabled } = useAnimation();
+    const [pickEffect, setPickEffect] = useState(0);
     function pickTitle(id: string) {
         const pick = beginOperation();
         pick.open(id);
+        if (animationsEnabled && isMotionWelcome()) setPickEffect(n => n + 1);
         return pick.putBack;
     }
 
@@ -1356,11 +1372,20 @@ export function Dashboard({ media, mode }: DashboardProps) {
                         onBulkMove={handleBulkMove}
                     />
                 </div>
-                <div>
+                {/* `relative rounded-2xl`: the box and the corners of the pane, for
+                    the effect of a Random Pick over it. */}
+                <div className="relative rounded-2xl">
                     {hasHydrated && !isOpenTitleAwaited ? (
                         <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={handleDelete} onUpdate={handleUpdate} onMove={handleMove} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
                         <div className="h-full bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
+                    )}
+                    {pickEffect > 0 && (
+                        <VhsOverlay
+                            key={pickEffect}
+                            contained
+                            onComplete={() => setPickEffect(n => (n === pickEffect ? 0 : n))}
+                        />
                     )}
                 </div>
             </div>
