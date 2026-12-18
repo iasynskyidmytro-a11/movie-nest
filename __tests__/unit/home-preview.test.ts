@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 
 // The catalogue is mocked: these tests never open a database connection.
 // `user` and `userMedia` are there only to prove they are never asked.
@@ -48,9 +48,9 @@ const databaseDown = (message = "Can't reach database server at `db.internal:543
     }) as never);
 };
 
-let errorLog: ReturnType<typeof vi.spyOn>;
-let warnLog: ReturnType<typeof vi.spyOn>;
-let infoLog: ReturnType<typeof vi.spyOn>;
+let errorLog: MockInstance<typeof console.error>;
+let warnLog: MockInstance<typeof console.warn>;
+let infoLog: MockInstance<typeof console.info>;
 
 beforeEach(() => {
     vi.useFakeTimers();

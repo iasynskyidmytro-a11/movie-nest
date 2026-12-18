@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { encode } from "next-auth/jwt";
+import { encode, type JWT } from "next-auth/jwt";
 
 // The token is real: it is made and read with NextAuth's own functions.
 // Only the registry behind it and Next's cookie store are replaced.
@@ -14,7 +14,7 @@ import { cookies } from "next/headers";
 const SECRET = "test-secret-32-chars-long-enough!";
 const COOKIE = "next-auth.session-token";
 
-const tokenFor = (claims: Record<string, unknown>, secret = SECRET) => encode({ token: claims, secret });
+const tokenFor = (claims: JWT, secret = SECRET) => encode({ token: claims, secret });
 
 function requestWith(cookieHeader: string | null, extraHeaders: Record<string, string> = {}) {
     const headers: Record<string, string> = { ...extraHeaders };

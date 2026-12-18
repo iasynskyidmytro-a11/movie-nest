@@ -409,8 +409,7 @@ export interface DirectoryAnalysis {
 
 /**
  * Full directory walk: the import-ready rows AND the skip list, so the
- * dialog can show what was left out and why. `groupIntoImportItems` returns
- * the same items without the skip diagnostics. Every item is a movie.
+ * dialog can show what was left out and why. Every item is a movie.
  */
 export function analyzeDirectory(entries: FileEntry[]): DirectoryAnalysis {
   const skipped: SkippedFile[] = [];
@@ -492,60 +491,6 @@ export function analyzeDirectory(entries: FileEntry[]): DirectoryAnalysis {
   discRoots.forEach((row) => items.push(row));
 
   return { items: dedupe(items), skipped };
-}
-
-/**
- * One ImportItem per detected movie; duplicate `(title, year)` pairs keep
- * the row with the highest confidence. `analyzeDirectory` without the skip
- * diagnostics, kept for tests and callers that do not need them.
- */
-export function groupIntoImportItems(entries: FileEntry[]): ImportItem[] {
-  const items: ImportItem[] = [];
-  const discRoots = new Map<string, ImportItem>();
-
-  for (const entry of entries) {
-    const name = basename(entry.relativePath);
-
-    // Disc-backup detection — same one-row-per-disc consolidation as
-    // analyzeDirectory. Done before file-extension and hidden checks
-    // because `.m2ts`/`.vob` aren't in the video whitelist.
-    const discRoot = findDiscRoot(entry.relativePath);
-    if (discRoot) {
-      if (discRoots.has(discRoot)) continue;
-      const folderName = discRoot.split('/').pop() ?? discRoot;
-      const parsed = parseFilename(folderName);
-      if (parsed.year === null) continue;
-      discRoots.set(discRoot, {
-        title: parsed.title,
-        year: parsed.year,
-        mediaType: 'movie',
-        confidence: parsed.confidence,
-        source: discRoot,
-      });
-      continue;
-    }
-
-    if (!isVideoFile(name)) continue;
-    if (name.startsWith('.')) continue; // hidden files
-    // Episode-marker rejection — see analyzeDirectory for rationale.
-    if (isEpisodeLikeFilename(name)) continue;
-
-    // Non-disc video file → movie row. Source is always the file name —
-    // folder-name fallback is reserved for disc-backup structures only.
-    const source = movieTitleSource(entry.relativePath);
-    const parsed = parseFilename(source);
-    items.push({
-      title: parsed.title,
-      year: parsed.year,
-      mediaType: 'movie',
-      confidence: parsed.confidence,
-      source,
-    });
-  }
-
-  discRoots.forEach((movie) => items.push(movie));
-
-  return dedupe(items);
 }
 
 // ── Dedup ────────────────────────────────────────────────────────────────────

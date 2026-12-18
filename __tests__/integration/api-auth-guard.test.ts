@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { API_ROUTES, handlersOf, requestTo, ROUTE_CONTEXT, touched, fetchOutOfReach } from "../helpers/api-route-walk";
 
 /**
  * Structural security checks over EVERY API route handler in app/api.
@@ -18,7 +18,6 @@ import { NextRequest } from "next/server";
  */
 
 // ── what must NOT be reached without a session ──────────────────────────────
-const touched: string[] = [];
 const { getServerSession, isSameOrigin } = vi.hoisted(() => ({
     getServerSession: vi.fn(),
     isSameOrigin:     vi.fn(),
@@ -31,37 +30,12 @@ vi.mock("@/lib/request-security", () => ({
     forbiddenResponse: () =>
         new Response('{"error":"Forbidden"}', { status: 403, headers: { "Content-Type": "application/json" } }),
 }));
-vi.mock("@/lib/rate-limit", () => ({
-    allow:               vi.fn(async () => true),
-    limitRefusal:        vi.fn(async () => null),
-    RateLimitUnavailableError: class extends Error {},
-    rateLimitedResponse: () => new Response('{"error":"Too many requests"}', { status: 429 }),
-}));
+vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 // The caller's network address is not what these tests are about.
-vi.mock("@/lib/client-ip", () => ({
-    ipLimitKey:    (scope: string) => ({ scope, id: "203.0.113.7" }),
-    clientAddress: () => "203.0.113.7",
-}));
-// Any use of the database is recorded and fails loudly.
-vi.mock("@/lib/prisma", () => ({
-    prisma: new Proxy({}, {
-        get: (_target, model) =>
-            new Proxy(function () {}, {
-                get: (_t, method) => () => {
-                    touched.push(`prisma.${String(model)}.${String(method)}`);
-                    throw new Error("database touched");
-                },
-                apply: () => {
-                    touched.push(`prisma.${String(model)}()`);
-                    throw new Error("database touched");
-                },
-            }),
-    }),
-}));
-
-// ── route discovery ─────────────────────────────────────────────────────────
-const modules = import.meta.glob("../../app/api/**/route.ts");
-const routeOf = (file: string) => file.replace("../../app", "").replace(/\/route\.ts$/, "");
+vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id: "203.0.113.7" }) }));
+// Any use of the database is written to `touched` and fails loudly - and so
+// is any use of the network (`fetchOutOfReach`, below).
+vi.mock("@/lib/prisma", async () => ({ prisma: (await import("../helpers/api-route-walk")).prismaOutOfReach }));
 
 // Public on purpose: NextAuth's own endpoints and the "send me a sign-in
 // code" request (it is how a visitor without a session gets one).
@@ -71,39 +45,15 @@ const PUBLIC = new Set(["/api/auth/[...nextauth]", "/api/email-signin/request"])
 // origin check is needed. Anything added here must really be read-only.
 const READ_ONLY_POST = new Set(["/api/people/search", "/api/people/search-tmdb"]);
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-const protectedRoutes = Object.keys(modules).map(routeOf).filter((r) => !PUBLIC.has(r)).sort();
-
-function makeRequest(route: string, method: string, origin?: string) {
-    const url = "http://localhost:3000" + route
-        .replace("[mediaType]", "movie").replace("[tmdbId]", "603").replace("[id]", "tmdb-movie-603")
-        + "?query=matrix&year=1999&sort=rating&limit=10&role=actor&decade=1990";
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (origin) headers.origin = origin;
-    return new NextRequest(url, {
-        method,
-        headers,
-        body: method === "GET" ? undefined : JSON.stringify({ query: "matrix", userId: "someone-else" }),
-    });
-}
-const context = { params: Promise.resolve({ id: "tmdb-movie-603", mediaType: "movie", tmdbId: "603" }) };
-
-async function handlersOf(route: string) {
-    const file = Object.keys(modules).find((f) => routeOf(f) === route)!;
-    const mod = (await modules[file]()) as Record<string, unknown>;
-    return METHODS.filter((m) => typeof mod[m] === "function").map((m) => [m, mod[m] as Function] as const);
-}
-
-const fetchSpy = vi.fn(() => { touched.push("fetch"); throw new Error("network touched"); });
+const protectedRoutes = API_ROUTES.filter((r) => !PUBLIC.has(r));
 
 beforeEach(() => {
     touched.length = 0;
     getServerSession.mockReset();
     isSameOrigin.mockReset().mockReturnValue(true);
-    vi.stubGlobal("fetch", fetchSpy);
-    fetchSpy.mockClear();
+    vi.stubGlobal("fetch", fetchOutOfReach);
 });
 
 describe("API routes: discovery", () => {
@@ -115,7 +65,7 @@ describe("API routes: discovery", () => {
     });
 
     it("the only routes open without a session are the two meant to be", () => {
-        const open = Object.keys(modules).map(routeOf).filter((r) => PUBLIC.has(r)).sort();
+        const open = API_ROUTES.filter((r) => PUBLIC.has(r));
         expect(open).toEqual(["/api/auth/[...nextauth]", "/api/email-signin/request"]);
     });
 });
@@ -129,7 +79,7 @@ describe("API routes: no session -> 401 from the route itself", () => {
             touched.length = 0;
             getServerSession.mockResolvedValue(null);
 
-            const res: Response = await handler(makeRequest(route, method), context);
+            const res = await handler(requestTo(route, method), ROUTE_CONTEXT);
 
             expect(res.status, `${method} ${route}`).toBe(401);
             expect(touched, `${method} ${route} reached data before checking the session`).toEqual([]);
@@ -145,7 +95,7 @@ describe("API routes: no session -> 401 from the route itself", () => {
             touched.length = 0;
             getServerSession.mockResolvedValue({ user: { email: "ghost@example.com" } });
 
-            const res: Response = await handler(makeRequest(route, method), context);
+            const res = await handler(requestTo(route, method), ROUTE_CONTEXT);
 
             expect(res.status, `${method} ${route}`).toBe(401);
             expect(touched, `${method} ${route}`).toEqual([]);
@@ -164,7 +114,7 @@ describe("API routes: state-changing handlers refuse another origin", () => {
             getServerSession.mockResolvedValue({ user: { id: "user_1" } });
             isSameOrigin.mockReturnValue(false);
 
-            const res: Response = await handler(makeRequest(route, method, "https://evil.example"), context);
+            const res = await handler(requestTo(route, method, "https://evil.example"), ROUTE_CONTEXT);
 
             expect(res.status, `${method} ${route}`).toBe(403);
             expect(touched, `${method} ${route} reached data before checking the origin`).toEqual([]);

@@ -1,0 +1,460 @@
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach, type MockInstance } from "vitest";
+import type { UserMedia } from "@prisma/client";
+import { openTestDatabase, eventually, waitingForALock, type TestDatabase } from "../helpers/test-database";
+import { startBrowserRequests, signIn, send, answer, at } from "../helpers/signed-in-request";
+
+/**
+ * The shared catalogue and a person's library against a REAL PostgreSQL.
+ *
+ * First the adds: what the unique keys of "MediaItem" and "UserMedia" do with
+ * requests that arrive at the same moment, and what the app answers then. A
+ * pretend database cannot show it - there the test itself decides which
+ * request is refused.
+ *
+ * Then the library through its API, on rows: the list a person gets, a
+ * delete, a title that only another person has, what "Undo" sends after a
+ * move or an add, and a bulk move. Whose rows a request reaches is decided by
+ * the queries themselves, so it is read off the rows afterwards - a pretend
+ * database would only repeat what the test told it.
+ *
+ * Real here: the database, the app's TMDb client and its mappers, the route
+ * handlers, NextAuth and the session registry. Replaced: TMDb itself - the
+ * global `fetch` answers for api.themoviedb.org from the few lines below and
+ * refuses every other address, so nothing leaves this computer.
+ *
+ * The database: `__tests__/helpers/test-database.ts`. What this file leaves in
+ * it: nothing - the catalogue rows it made go after every test (the next file
+ * would be refused a database with a catalogue), its users in `afterAll`.
+ */
+
+vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
+// Loaded only because the sign-in code imports the request limiter; no limit is asked here.
+vi.mock("@/lib/env", () => ({
+    rateLimitConfig: () => ({ store: "memory", keySecret: null }),
+    clientIpConfig:  () => ({ trust: "none" }),
+}));
+
+import { getOrCreateMediaItem } from "@/lib/media-item-service";
+import { GET as readLibrary, POST as addToLibrary } from "@/app/api/movies/route";
+import { GET as readTitle, PATCH as changeTitle, DELETE as removeTitle } from "@/app/api/movies/[id]/route";
+import { POST as moveTitles } from "@/app/api/movies/move/bulk/route";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+// TMDb numbers films and series separately: 87108 is a film and a series.
+const ID = 87108;
+const UNKNOWN_ID = 404404;
+const PEOPLE = [9000001, 9000002, 9000003, 9000004];
+const FILM = `tmdb-movie-${ID}`, SERIES = `tmdb-tv-${ID}`;
+// A second number with a film and a series, written straight into the catalogue (TMDb is not asked for it).
+const OTHER_ID = 87109;
+const OTHER_FILM = `tmdb-movie-${OTHER_ID}`, OTHER_SERIES = `tmdb-tv-${OTHER_ID}`;
+const NOBODYS = `tmdb-movie-${UNKNOWN_ID}`;
+
+const DAY = 24 * 60 * 60 * 1000;
+const LONG_AGO = new Date(Date.now() - 40 * DAY);
+const NOT_THERE = { status: 404, body: { error: "Not found" } };
+
+const TMDB: Record<string, unknown> = {
+    [`/3/movie/${ID}`]: {
+        id: ID, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
+        release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21,
+        runtime: 93, genres: [{ id: 80, name: "Crime" }], original_language: "en", belongs_to_collection: null,
+        external_ids: { imdb_id: "tt0000001" },
+        credits: {
+            crew: [{ id: PEOPLE[0], name: "Dana Director", job: "Director", department: "Directing", credit_id: "few-options-director", profile_path: null }],
+            cast: [{ id: PEOPLE[1], name: "Lee Lead", character: "Frank", credit_id: "few-options-cast", profile_path: null }],
+        },
+    },
+    [`/3/movie/${ID}/videos`]: {
+        id: ID,
+        results: [{ key: "few-options-trailer", site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", iso_639_1: "en", published_at: "2011-02-01T00:00:00.000Z" }],
+    },
+    [`/3/tv/${ID}`]: {
+        id: ID, name: "Chernobyl", original_name: "Chernobyl", overview: "The explosion at the power plant, and what came after it.",
+        first_air_date: "2019-05-06", last_air_date: "2019-06-03", status: "Ended", in_production: false,
+        poster_path: "/chernobyl.jpg", backdrop_path: null, vote_average: 8.7, vote_count: 6000,
+        episode_run_time: [65], number_of_seasons: 1, number_of_episodes: 5, genres: [{ id: 18, name: "Drama" }], original_language: "en",
+        external_ids: { imdb_id: "tt0000002" },
+        created_by: [{ id: PEOPLE[2], name: "Chris Creator", credit_id: "chernobyl-creator", profile_path: null }],
+        aggregate_credits: { cast: [{ id: PEOPLE[3], name: "Sam Second", roles: [{ credit_id: "chernobyl-cast", character: "Valery" }], profile_path: null }] },
+    },
+    [`/3/tv/${ID}/videos`]: { id: ID, results: [] },
+};
+
+/** TMDb, as far as this file goes: the four answers above, "no such title" for the rest. */
+async function tmdb(input: RequestInfo | URL): Promise<Response> {
+    const url = new URL(String(input));
+    if (url.hostname !== "api.themoviedb.org") throw new Error(`a test tried to reach ${url.hostname}`);
+    const answer = TMDB[url.pathname];
+    return answer
+        ? Response.json(answer)
+        : Response.json({ success: false, status_code: 34, status_message: "The resource you requested could not be found." }, { status: 404 });
+}
+
+describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL)", () => {
+    let db: TestDatabase;
+    let stopBrowserRequests: () => void;
+    let errors: MockInstance<typeof console.error>;
+
+    const titles = () => db.raw.mediaItem.findMany({ where: { tmdbId: ID }, orderBy: { mediaType: "asc" } });
+    const removeCatalogue = async () => {
+        await db.raw.mediaItem.deleteMany({ where: { tmdbId: { in: [ID, UNKNOWN_ID, OTHER_ID] } } });   // library rows go with their title
+        await db.raw.person.deleteMany({ where: { tmdbPersonId: { in: PEOPLE } } });                     // credits go with their person
+    };
+
+    type Person = { id: string; cookie: string };
+    /** A person with an account and one browser signed in to it. */
+    async function signedIn(label: string): Promise<Person> {
+        const user = await db.newUser(label);
+        return { id: user.id, cookie: (await signIn(user)).cookie };
+    }
+
+    // What the pages send.
+    const add      = (who: Person, id: string, more: object = {}) => answer(send("POST", "/api/movies", who.cookie, addToLibrary, { id, ...more }));
+    const list     = (who: Person, query = "") => answer(send("GET", `/api/movies${query}`, who.cookie, readLibrary));
+    const read     = (who: Person, id: string) => answer(send("GET", `/api/movies/${id}`, who.cookie, (request) => readTitle(request, at(id))));
+    const change   = (who: Person, id: string, body: object) => answer(send("PATCH", `/api/movies/${id}`, who.cookie, (request) => changeTitle(request, at(id)), body));
+    const remove   = (who: Person, id: string) => answer(send("DELETE", `/api/movies/${id}`, who.cookie, (request) => removeTitle(request, at(id))));
+    const moveMany = (who: Person, body: object) => answer(send("POST", "/api/movies/move/bulk", who.cookie, moveTitles, body));
+
+    // What the database holds.
+    const libraryOf = (who: { id: string }) => db.raw.userMedia.count({ where: { userId: who.id } });
+    /** A person's library: every column of every row, by library id. */
+    async function rowsOf(who: { id: string }): Promise<Record<string, UserMedia>> {
+        const rows = await db.raw.userMedia.findMany({ where: { userId: who.id }, include: { mediaItem: { select: { tmdbId: true, mediaType: true } } } });
+        return Object.fromEntries(rows.map(({ mediaItem, ...row }) => [`tmdb-${mediaItem.mediaType}-${mediaItem.tmdbId}`, row] as const));
+    }
+    const planned = (rows: Record<string, UserMedia>) => Object.keys(rows).filter((id) => rows[id].inWishList).sort();
+    const byId = (list: Array<{ id: string }>) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+
+    /**
+     * A library row written straight into the database (its title: `db.newTitle`), for a test that is not about TMDb
+     * or about the add. In Nest, marked as watched and with no time - unless `row` says otherwise.
+     */
+    const has = (who: { id: string }, title: { id: string }, row: Partial<Pick<UserMedia, "inWatchList" | "inWishList" | "bucketEnteredAt">> = {}) =>
+        db.raw.userMedia.create({ data: { userId: who.id, mediaItemId: title.id, ...row } });
+
+    beforeAll(async () => {
+        db = await openTestDatabase("library");
+        await removeCatalogue();
+        stopBrowserRequests = startBrowserRequests();
+        vi.stubEnv("TMDB_API_TOKEN", "not-a-real-token");
+        vi.stubGlobal("fetch", vi.fn(tmdb));
+        errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    }, 180_000);
+
+    afterEach(async () => {
+        await removeCatalogue();
+        errors.mockClear();
+    });
+
+    afterAll(async () => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        errors?.mockRestore();
+        stopBrowserRequests?.();
+        if (db) {
+            await removeCatalogue().catch(() => {});
+            await db.removeUsers().catch(() => {});
+            await db.close();
+        }
+    });
+
+    // ── one title, one row ───────────────────────────────────────────────────
+
+    it("twelve first requests for one title at the same moment never make a second row; every request that is answered gets that one row", async () => {
+        const calls = await Promise.allSettled(Array.from({ length: 12 }, () => getOrCreateMediaItem(ID, "movie")));
+
+        const rows = await titles();
+        const answered = calls.flatMap((call) => (call.status === "fulfilled" ? [call.value.id] : []));
+        expect(rows).toHaveLength(1);
+        expect(answered.length).toBeGreaterThan(0);
+        expect(new Set(answered)).toEqual(new Set([rows[0].id]));
+    });
+
+    it.todo("a title the catalogue does not have yet, asked for by several requests at the same moment: every one of them gets the row, and POST /api/movies answers 200 to each");
+
+    it("a film and a series with the same TMDb number are two titles, in the catalogue and in a library - and the database refuses a second row for either", async () => {
+        const ann = await signedIn("two-titles");
+
+        const film   = await add(ann, FILM);
+        const series = await add(ann, SERIES);
+
+        expect([film, series].map((answer) => `${answer.status} ${answer.body.id} ${answer.body.title}`))
+            .toEqual([`200 ${FILM} Few Options`, `200 ${SERIES} Chernobyl`]);
+        // Both rows came through the app's own TMDb client and mappers.
+        expect(await titles()).toMatchObject([
+            { mediaType: "movie", title: "Few Options", year: "2011", runtime: "93 min", director: "Dana Director", actors: "Lee Lead", trailerKey: "few-options-trailer" },
+            { mediaType: "tv", title: "Chernobyl", year: "2019", runtime: "65 min", director: "Chris Creator", actors: "Sam Second", numberOfSeasons: 1 },
+        ]);
+        expect(await libraryOf(ann)).toBe(2);
+        for (const mediaType of ["movie", "tv"]) {
+            await expect(db.raw.mediaItem.create({ data: { tmdbId: ID, mediaType, title: "a second row" } }))
+                .rejects.toMatchObject({ code: "P2002" });
+        }
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── POST /api/movies ─────────────────────────────────────────────────────
+
+    it("a title the catalogue has, added twice at the same moment by one person: one library row, both answers are 200 with that title, and one of them says `created`", async () => {
+        await getOrCreateMediaItem(ID, "movie");
+        const ann = await signedIn("twice");
+
+        // Writes to "UserMedia" wait while the lock is held (reads pass), so
+        // both requests have looked, found no row and sent their insert
+        // before either insert is carried out.
+        let sent!: Promise<Array<{ status: number; body: Record<string, unknown> }>>;
+        await db.inTransaction(async (lock) => {
+            await lock.$executeRawUnsafe(`LOCK TABLE "UserMedia" IN EXCLUSIVE MODE`);
+            sent = Promise.all([add(ann, FILM), add(ann, FILM)]);
+            expect(await eventually(async () => (await waitingForALock(lock)) === 2)).toBe(true);
+        });
+        const answers = await sent;
+
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+        for (const answer of answers) expect(answer.body).toMatchObject({ id: FILM, title: "Few Options", inWatchList: true, inWishList: false });
+        expect(answers.filter((answer) => answer.body.created === true)).toHaveLength(1);
+        expect(await libraryOf(ann)).toBe(1);
+        // The insert the database refused was answered, not reported as a failure.
+        expect(errors).not.toHaveBeenCalled();
+
+        // Later, once more: the row that is there, and no `created`.
+        const again = await add(ann, FILM);
+        expect(again.status).toBe(200);
+        expect(again.body).toMatchObject({ id: FILM, title: "Few Options" });
+        expect(again.body.created).toBeUndefined();
+        expect(await libraryOf(ann)).toBe(1);
+    });
+
+    it("TMDb does not know the title: the request fails, and nothing is written", async () => {
+        const ann = await signedIn("unknown-title");
+
+        const answer = await add(ann, `tmdb-movie-${UNKNOWN_ID}`);
+
+        expect(answer.status).toBeGreaterThanOrEqual(400);
+        expect(await db.raw.mediaItem.count({ where: { tmdbId: UNKNOWN_ID } })).toBe(0);
+        expect(await libraryOf(ann)).toBe(0);
+    });
+
+    // ── GET /api/movies ──────────────────────────────────────────────────────
+
+    it("the library a person gets: their own titles of both lists with what the page shows - and nothing of another person's", async () => {
+        const ann = await signedIn("list-ann");
+        const bob = await signedIn("list-bob");
+        const newcomer = await signedIn("list-newcomer");
+        await add(ann, FILM);                                // Ann: the film in Nest, the series in Planned
+        await add(ann, SERIES, { inWishList: true });
+        await add(bob, FILM, { inWishList: true });          // Bob: the same film in Planned, and a title only he has
+        await has(bob, await db.newTitle(OTHER_ID, "movie", "Only Theirs"));
+
+        const anns = await list(ann);
+        const bobs = await list(bob);
+
+        expect(anns.status).toBe(200);
+        // The people of the film and of the series with the same number are not mixed either.
+        expect(byId(anns.body)).toMatchObject([
+            {
+                id: FILM, title: "Few Options", type: "movie", year: "2011", imdbRating: "5.6", poster: expect.stringMatching(/\/few-options\.jpg$/),
+                inWishList: false, inWatchList: true, bucketEnteredAt: expect.any(String),
+                people: { directors: [{ name: "Dana Director" }], cast: [{ name: "Lee Lead", character: "Frank" }], creators: [] },
+            },
+            {
+                id: SERIES, title: "Chernobyl", type: "series", year: "2019", imdbRating: "8.7", poster: expect.stringMatching(/\/chernobyl\.jpg$/),
+                inWishList: true, inWatchList: true, bucketEnteredAt: expect.any(String),
+                people: { directors: [], cast: [{ name: "Sam Second", character: "Valery" }], creators: [{ name: "Chris Creator" }] },
+            },
+        ]);
+        expect(bobs.status).toBe(200);
+        expect(byId(bobs.body)).toMatchObject([
+            { id: FILM, title: "Few Options", inWishList: true },
+            { id: OTHER_FILM, title: "Only Theirs", inWishList: false },
+        ]);
+        // The short list behind the "in your library" marks: the same rows of the same person.
+        expect(byId((await list(ann, "?summary=1")).body)).toEqual([{ id: FILM, inWishList: false }, { id: SERIES, inWishList: true }]);
+        expect(byId((await list(bob, "?summary=1")).body)).toEqual([{ id: FILM, inWishList: true }, { id: OTHER_FILM, inWishList: false }]);
+        expect(await list(newcomer)).toEqual({ status: 200, body: [] });
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── DELETE /api/movies/[id] ──────────────────────────────────────────────
+
+    it("a delete removes that person's row of that title and nothing else: the catalogue keeps the title, the series with the same TMDb number and another person's row of the film stay - and a second delete finds nothing", async () => {
+        const film = await db.newTitle(ID, "movie", "Few Options");
+        const series = await db.newTitle(ID, "tv", "Chernobyl");
+        const ann = await signedIn("delete-ann");
+        const bob = await signedIn("delete-bob");
+        await has(ann, film);
+        await has(ann, series);
+        await has(bob, film);
+        const bobsBefore = await rowsOf(bob);
+
+        expect(await remove(ann, FILM)).toEqual({ status: 200, body: { ok: true } });
+        // Once more: the answer of a title that was never there.
+        expect(await remove(ann, FILM)).toEqual(NOT_THERE);
+        expect(await remove(ann, NOBODYS)).toEqual(NOT_THERE);
+
+        expect(Object.keys(await rowsOf(ann))).toEqual([SERIES]);
+        expect(await rowsOf(bob)).toEqual(bobsBefore);
+        expect(await titles()).toHaveLength(2);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    it.todo("a title deleted by two requests at the same moment, or deleted while a change of it is under way: the request that comes second is answered like one for a title that is not there (404)");
+
+    // ── a title that only another person has ─────────────────────────────────
+
+    it("a title only another person has: reading, changing, moving and deleting it are answered like a title nobody has, and that person's row stays as it was", async () => {
+        const film = await db.newTitle(ID, "movie", "Few Options");
+        const ann = await signedIn("owner");
+        const mallory = await signedIn("not-the-owner");
+        await has(ann, film, { bucketEnteredAt: LONG_AGO });
+        const before = await rowsOf(ann);
+        // Naming the owner in the request changes nothing.
+        const wanted = { inWishList: true, inWatchList: false, posterPathOverride: "/another.jpg", bucketEnteredAt: null, userId: ann.id };
+
+        for (const id of [FILM, NOBODYS]) {
+            expect(await read(mallory, id), id).toEqual(NOT_THERE);
+            expect(await change(mallory, id, wanted), id).toEqual(NOT_THERE);
+            expect(await remove(mallory, id), id).toEqual(NOT_THERE);
+            expect(await moveMany(mallory, { fromWishList: false, ids: [id], userId: ann.id }), id).toEqual({ status: 200, body: { moved: 0 } });
+        }
+
+        expect(await rowsOf(ann)).toEqual(before);
+        expect(await libraryOf(mallory)).toBe(0);
+        // ...while the owner's own change of that row goes through.
+        expect((await change(ann, FILM, { inWatchList: false })).status).toBe(200);
+        expect((await rowsOf(ann))[FILM].inWatchList).toBe(false);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── what "Undo" sends ────────────────────────────────────────────────────
+
+    it("a move to the other list and its Undo: the row is back in its old list with the time it had entered it - or with none, for a row that never had one", async () => {
+        const ann = await signedIn("undo-move");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { inWatchList: false, bucketEnteredAt: LONG_AGO });
+        await has(ann, await db.newTitle(ID, "tv", "Chernobyl"), { inWishList: true, bucketEnteredAt: null });
+        const before = await rowsOf(ann);
+
+        for (const id of [FILM, SERIES]) {
+            const { inWishList, bucketEnteredAt } = before[id];
+            const started = Date.now();
+
+            const moved = await change(ann, id, { inWishList: !inWishList });
+
+            // The answer carries the time the row had, for the page to send back.
+            expect(moved, id).toMatchObject({ status: 200, body: { id, inWishList: !inWishList, previousBucketEnteredAt: bucketEnteredAt?.toISOString() ?? null } });
+            const there = (await rowsOf(ann))[id];
+            expect(there.inWishList, id).toBe(!inWishList);
+            expect(there.bucketEnteredAt!.getTime(), id).toBeGreaterThanOrEqual(started);     // in the other list it is new
+
+            const undone = await change(ann, id, { inWishList, bucketEnteredAt: moved.body.previousBucketEnteredAt });
+
+            expect(undone, id).toMatchObject({ status: 200, body: { id, inWishList } });
+        }
+
+        // Every column but the time of the last write is what it was: the list, the time, the mark.
+        const after = await rowsOf(ann);
+        for (const id of [FILM, SERIES]) expect({ ...after[id], updatedAt: before[id].updatedAt }, id).toEqual(before[id]);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    it("an Undo with no time, with something that is not a time or with a time still to come moves the row back all the same, and dates it now", async () => {
+        const ann = await signedIn("undo-odd-time");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { inWishList: true, bucketEnteredAt: LONG_AGO });
+        const odd = {
+            "no time":              undefined,
+            "not a time":           "yesterday",
+            "a number":             LONG_AGO.getTime(),
+            "a time still to come": new Date(Date.now() + DAY).toISOString(),
+        };
+
+        let inWishList = true;
+        for (const [name, bucketEnteredAt] of Object.entries(odd)) {
+            inWishList = !inWishList;
+            const started = Date.now();
+
+            const answer = await change(ann, FILM, { inWishList, bucketEnteredAt });
+
+            const row = (await rowsOf(ann))[FILM];
+            expect(answer.status, name).toBe(200);
+            expect(row.inWishList, name).toBe(inWishList);
+            expect(row.bucketEnteredAt!.getTime(), name).toBeGreaterThanOrEqual(started);
+            expect(row.bucketEnteredAt!.getTime(), name).toBeLessThanOrEqual(Date.now());
+        }
+    });
+
+    it("a time sent without a move re-dates nothing: the row keeps its list and the time it had", async () => {
+        const ann = await signedIn("no-move");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { bucketEnteredAt: LONG_AGO });
+        const yesterday = new Date(Date.now() - DAY).toISOString();
+
+        const sameList = await change(ann, FILM, { inWishList: false, bucketEnteredAt: yesterday });
+        const noList   = await change(ann, FILM, { bucketEnteredAt: yesterday });
+
+        for (const answer of [sameList, noList]) {
+            expect(answer).toMatchObject({ status: 200, body: { id: FILM, inWishList: false, bucketEnteredAt: LONG_AGO.toISOString() } });
+            // Nothing moved, so the answer offers nothing to undo.
+            expect(answer.body).not.toHaveProperty("previousBucketEnteredAt");
+        }
+        expect((await rowsOf(ann))[FILM]).toMatchObject({ inWishList: false, bucketEnteredAt: LONG_AGO });
+    });
+
+    it.todo("a change or an add whose list or mark is not true or false is answered as a request that cannot be read (400), and nothing is written");
+
+    it("an add that is undone leaves no row of that person - the catalogue keeps the title, and it can be added again", async () => {
+        const ann = await signedIn("undo-add");
+        const added = await add(ann, FILM, { inWishList: true });
+        // `created` is what lets the page offer Undo; the Undo of an add is a delete.
+        expect(added).toMatchObject({ status: 200, body: { id: FILM, inWishList: true, created: true } });
+
+        expect(await remove(ann, FILM)).toEqual({ status: 200, body: { ok: true } });
+
+        expect(await libraryOf(ann)).toBe(0);
+        expect(await titles()).toHaveLength(1);
+        // Added once more, to the other list: a new row, with nothing of the one that was undone.
+        expect(await add(ann, FILM)).toMatchObject({ status: 200, body: { id: FILM, inWishList: false, created: true } });
+        expect(planned(await rowsOf(ann))).toEqual([]);
+        expect(await libraryOf(ann)).toBe(1);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── POST /api/movies/move/bulk ───────────────────────────────────────────
+
+    it("a bulk move takes exactly the titles named: not the film or the series with the same TMDb number, not a title that is in the other list already, not another person's row", async () => {
+        const catalogue = [
+            await db.newTitle(ID, "movie", "Few Options"),
+            await db.newTitle(ID, "tv", "Chernobyl"),
+            await db.newTitle(OTHER_ID, "movie", "Another Film"),
+            await db.newTitle(OTHER_ID, "tv", "Another Series"),
+        ];
+        const ann = await signedIn("bulk-ann");
+        const bob = await signedIn("bulk-bob");
+        for (const title of catalogue) {
+            await has(ann, title, { inWatchList: false, bucketEnteredAt: LONG_AGO });
+            await has(bob, title, { bucketEnteredAt: LONG_AGO });
+        }
+        const annsBefore = await rowsOf(ann);
+        const bobsBefore = await rowsOf(bob);
+        // One film and one series, of different numbers - and two ids that name nothing of hers.
+        const named = { fromWishList: false, ids: [FILM, OTHER_SERIES, NOBODYS, "not-an-id"] };
+        const started = Date.now();
+
+        expect(await moveMany(ann, named)).toEqual({ status: 200, body: { moved: 2 } });
+
+        const anns = await rowsOf(ann);
+        expect(planned(anns)).toEqual([FILM, OTHER_SERIES]);
+        for (const id of [FILM, OTHER_SERIES]) {
+            expect(anns[id].bucketEnteredAt!.getTime(), id).toBeGreaterThanOrEqual(started);
+            expect(anns[id].inWatchList, id).toBe(false);     // a move leaves the mark alone
+        }
+        for (const id of [SERIES, OTHER_FILM]) expect(anns[id], id).toEqual(annsBefore[id]);
+        expect(await rowsOf(bob)).toEqual(bobsBefore);
+
+        // The same request once more, as from a tab that still shows them in Nest: nothing is left to move.
+        expect(await moveMany(ann, named)).toEqual({ status: 200, body: { moved: 0 } });
+        expect(await rowsOf(ann)).toEqual(anns);
+        expect(errors).not.toHaveBeenCalled();
+    });
+});

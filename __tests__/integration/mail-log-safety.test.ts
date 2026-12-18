@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { codeOf as code } from "../helpers/source-code";
 
 // What the code that sends mail may hand to the console. Read from the
 // source, so that a new log line cannot quietly bring an address, a code or
@@ -16,10 +15,8 @@ const FILES = [
     "app/api/account/delete/route.ts",
 ];
 
-/** Without comments: the comments explain exactly what is not done. */
-const code = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+// The files are read without their comments (`code`): the comments explain
+// exactly what is not done.
 
 /** Every `console.x( ... )` of a file, with its arguments. */
 function consoleCalls(source: string): string[] {

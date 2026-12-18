@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // The logic of the session registry with the database replaced: which
 // conditions each statement carries, where the time boundaries are, and what
 // every failure is reported as. What only PostgreSQL itself can show
 // (concurrent requests, a blocked statement arriving late, the cascade) is in
-// `__tests__/integration/user-sessions-postgres.test.ts`.
+// `__tests__/postgres/user-sessions-postgres.test.ts`.
 
 vi.mock("@/lib/prisma", () => ({
     prisma: {
@@ -12,6 +12,7 @@ vi.mock("@/lib/prisma", () => ({
             create:     vi.fn(),
             findUnique: vi.fn(),
             updateMany: vi.fn(),
+            upsert:     vi.fn(),
             deleteMany: vi.fn(),
             findMany:   vi.fn(),
             count:      vi.fn(),
@@ -59,7 +60,7 @@ const row = (over: Partial<{ userId: string; expiresAt: Date; lastActiveAt: Date
 /** A statement the database never answers. */
 const never = () => new Promise<never>(() => {});
 
-let errorLog: ReturnType<typeof vi.spyOn>;
+let errorLog: MockInstance<typeof console.error>;
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -128,8 +129,10 @@ describe("createSession", () => {
         const first  = await createSession("user_1", CHROME_WINDOWS, NOW);
         const second = await createSession("user_1", CHROME_WINDOWS, NOW);
 
+        // Two rows are asked for - nothing is reused. (That the ids differ is the database's doing:
+        // `__tests__/postgres/user-sessions-postgres.test.ts`.)
         expect(db.create).toHaveBeenCalledTimes(2);
-        expect(first.id).not.toBe(second.id);
+        expect([first.id, second.id]).toEqual(["s1", "s2"]);
     });
 
     it("the database fails: throws, so the sign-in cannot go on as if a session existed", async () => {
@@ -273,7 +276,7 @@ describe("checkSession - recording activity", () => {
         await checkSession("s1", "user_1", NOW);
 
         expect(db.create).not.toHaveBeenCalled();
-        expect((prisma as any).userSession.upsert).toBeUndefined();
+        expect((prisma as any).userSession.upsert).not.toHaveBeenCalled();
     });
 
     it("another request already recorded the activity (0 rows changed): still valid", async () => {

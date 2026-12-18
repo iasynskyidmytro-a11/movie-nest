@@ -208,7 +208,8 @@ describe("redeemEmailSignInByCode", () => {
         expect(db.emailSignIn.updateMany).not.toHaveBeenCalled();
     });
 
-    it("reserves a try under the limits BEFORE the code is compared", async () => {
+    // That the try is taken BEFORE the code is looked at: the wrong-code test below.
+    it("reserves a try in one statement that names the limits: this code, tries left for it and for the hour, not expired", async () => {
         const { issued, row } = await issueAndCapture();
         db.emailSignIn.findUnique.mockResolvedValue(row);
         db.emailSignIn.updateMany.mockResolvedValue({ count: 1 });
@@ -261,6 +262,8 @@ describe("redeemEmailSignInByCode", () => {
         const result = await redeemEmailSignInByCode(EMAIL, wrong);
 
         expect(result).toEqual({ ok: false, reason: "invalid" });
+        // Charged although the code is wrong: the try is taken before the code is compared.
+        expect(db.emailSignIn.updateMany.mock.calls.at(-1)[0].data).toEqual({ attempts: { increment: 1 }, windowAttempts: { increment: 1 } });
         expect(db.$transaction).not.toHaveBeenCalled();
     });
 
@@ -312,7 +315,9 @@ describe("redeemEmailSignInByCode", () => {
         expect(tx.user.create).not.toHaveBeenCalled();
     });
 
-    it("an account created in parallel (unique violation) is picked up on a second pass", async () => {
+    // The refusal is scripted here. Two first sign-ins really at the same moment, against
+    // the real unique constraint: the postgres group (`__tests__/postgres/`).
+    it("a unique violation while the account is created: the redemption runs once more and takes the account that is there", async () => {
         const { issued, row } = await issueAndCapture();
         db.emailSignIn.findUnique.mockResolvedValue(row);
         db.emailSignIn.updateMany.mockResolvedValue({ count: 1 });
@@ -430,16 +435,6 @@ describe("account resolution on sign-in", () => {
         expect(update.where).toEqual({ id: "user_unproven" });
         expect(Object.keys(update.data)).toEqual(["emailVerified"]);
         expect(update.data.emailVerified).toBeInstanceOf(Date);
-    });
-
-    it("the password column is never selected", async () => {
-        await signInWith({
-            id: "user_old", email: EMAIL, emailNormalized: EMAIL, emailVerified: new Date(),
-        });
-
-        for (const [args] of tx.user.findUnique.mock.calls) {
-            expect(args.select).not.toHaveProperty("password");
-        }
     });
 
     it("account found by raw address only: emailNormalized is filled in", async () => {

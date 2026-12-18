@@ -1,4 +1,4 @@
-// Run as a process of its own by `__tests__/unit/mailer-tls.test.ts`: sends
+// Run as a process of its own by `__tests__/infrastructure/mailer-tls.test.ts`: sends
 // ONE message through lib/mailer.ts with the mail settings of its
 // environment and prints, as one line of JSON, what came of it.
 //

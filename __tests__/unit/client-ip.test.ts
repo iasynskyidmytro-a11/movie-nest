@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // `lib/client-ip.ts` - the one place that works out the network address of
 // a caller. What is pinned here: an address is taken only from what is
@@ -65,7 +65,7 @@ const FORGED = {
     "x-movienest-entry-secret": "a-guess-at-the-secret-0123456789-0123456789",
 };
 
-let logged: ReturnType<typeof vi.spyOn>;
+let logged: MockInstance<typeof console.error>;
 
 beforeEach(() => {
     use({ trust: "none" });

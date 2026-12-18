@@ -1,15 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import fs from "fs";
-import net from "net";
-import path from "path";
-import { spawnSync } from "child_process";
-import { PrismaClient } from "@prisma/client";
-import {
-    checkTestDatabaseUrl,
-    checkConnectedTestDatabase,
-    testDatabaseRefusal,
-    TEST_USER_EMAIL_DOMAIN,
-} from "@/lib/test-database-guard";
+import type { PrismaClient } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { openTestDatabase, appDatabase, prismaCli, eventually, sleep, withStoppedDatabase, type TestDatabase } from "../helpers/test-database";
+import { startBrowserRequests, sessionCookie, signIn, answer, ORIGIN } from "../helpers/signed-in-request";
 
 /**
  * The session registry against a REAL PostgreSQL: the migration, the
@@ -18,31 +11,18 @@ import {
  * API on top of it (real route handlers, tokens made with NextAuth's own
  * encoder).
  *
- * Runs only when TEST_DATABASE_URL names a throwaway database, and only
- * after `lib/test-database-guard.ts` has accepted both the connection string
- * and the database behind it (see that file: this computer, a server other
- * than the app's, a marker a person put there, no foreign data). Without the
- * variable every test here is skipped. How to set one up:
- * `docs/agent-operations/TESTING_STRATEGY.md`.
- *
- * What this file does to that database, and nothing more:
- *   - `prisma migrate deploy` (pending migrations only; never a reset);
+ * The database: `__tests__/helpers/test-database.ts`. What this file does to
+ * it beyond that start:
  *   - creates users in the test mail domain and sessions for them, and
  *     deletes only those users (their sessions go with them);
  *   - takes short table locks on "UserSession" to imitate a database that
  *     has stopped answering.
  *
- * The app's own database client is never created here: the registry module
- * gets the client below instead.
+ * The registry module gets the test's client with one thing added: it counts
+ * the rows the module's updates really changed.
  */
 
-const TEST_URL = (process.env.TEST_DATABASE_URL ?? "").trim();
-const enabled = TEST_URL !== "";
-
-const holder = vi.hoisted(() => ({ current: null as any }));
-vi.mock("@/lib/prisma", () => ({
-    prisma: new Proxy({}, { get: (_target, property) => holder.current[property] }),
-}));
+vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
 
 import {
     createSession,
@@ -55,8 +35,6 @@ import {
     SessionStoreUnavailableError,
     SESSION_STORE_TIMEOUT_MS,
 } from "@/lib/auth/sessions";
-import { NextRequest } from "next/server";
-import { encode } from "next-auth/jwt";
 import * as sessionsRoute from "@/app/api/account/sessions/route";
 import { DELETE as sessionDelete } from "@/app/api/account/sessions/[id]/route";
 import { DELETE as currentDelete } from "@/app/api/account/sessions/current/route";
@@ -68,62 +46,15 @@ const at  = (offsetMs: number) => new Date(NOW.getTime() + offsetMs);
 const UA  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SLOW = { timeout: 30_000 };
 
-/** The app's own connection strings, from wherever they are kept - only to make sure this is NOT one of them. */
-function workingConnectionStrings(): Array<string | undefined> {
-    const found: Array<string | undefined> = [process.env.DATABASE_URL, process.env.DIRECT_URL];
-    for (const file of [".env", ".env.local"]) {
-        let text: string;
-        try {
-            text = fs.readFileSync(path.join(process.cwd(), file), "utf8");
-        } catch {
-            continue;
-        }
-        for (const line of text.split(/\r?\n/)) {
-            const match = /^\s*(?:DATABASE_URL|DIRECT_URL)\s*=\s*(.*)$/.exec(line);
-            if (match) found.push(match[1].trim().replace(/^["']|["']$/g, ""));
-        }
-    }
-    return found;
-}
-
-function prismaCli(args: string[]) {
-    const run = spawnSync(process.execPath, [path.join("node_modules", "prisma", "build", "index.js"), ...args], {
-        cwd:      process.cwd(),
-        encoding: "utf8",
-        // Both names point at the test database for this child process only.
-        env:      { ...process.env, DATABASE_URL: TEST_URL, DIRECT_URL: TEST_URL },
-    });
-    const password = (() => { try { return new URL(TEST_URL).password; } catch { return ""; } })();
-    const output = `${run.stdout}${run.stderr}`;
-    return { status: run.status, output: password ? output.split(password).join("***") : output };
-}
-
-describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
-    let database = "";
+describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
+    let db: TestDatabase;
     let raw: PrismaClient;          // the test's own hands: setup, inspection
-    let locker: PrismaClient;       // holds table locks
     let rowsChangedByUpdate = 0;    // rows the MODULE's updates really changed
-    let migrate = { status: null as number | null, output: "" };
-    let drift   = { status: null as number | null, output: "" };
 
-    const testEmail = (label: string) => `${label}-${Math.random().toString(36).slice(2, 10)}@${TEST_USER_EMAIL_DOMAIN}`;
-    const newUser = async (label: string) => {
-        const email = testEmail(label);
-        return raw.user.create({ data: { email, emailNormalized: email }, select: { id: true } });
-    };
+    const newUser = (label: string) => db.newUser(label);
     const stored = (id: string) => raw.userSession.findUnique({ where: { id } });
     const setTimes = (id: string, data: { createdAt?: Date; expiresAt?: Date; lastActiveAt?: Date }) =>
         raw.userSession.update({ where: { id }, data });
-    const removeTestUsers = () => raw.user.deleteMany({ where: { email: { endsWith: `@${TEST_USER_EMAIL_DOMAIN}` } } });
-
-    async function eventually(condition: () => Promise<boolean>, ms = 8000): Promise<boolean> {
-        const until = Date.now() + ms;
-        while (Date.now() < until) {
-            if (await condition()) return true;
-            await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        return condition();
-    }
 
     /**
      * Runs `body` while "UserSession" is locked by another connection.
@@ -133,63 +64,29 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
      * lock goes - exactly what a frozen database does when it thaws.
      */
     function whileLocked<T>(mode: "ACCESS EXCLUSIVE" | "EXCLUSIVE", body: (holderOfLock: any) => Promise<T>): Promise<T> {
-        return locker.$transaction(
-            async (tx) => {
-                await tx.$executeRawUnsafe(`LOCK TABLE "UserSession" IN ${mode} MODE`);
-                return body(tx);
-            },
-            { timeout: 25_000, maxWait: 10_000 },
-        );
+        return db.inTransaction(async (tx) => {
+            await tx.$executeRawUnsafe(`LOCK TABLE "UserSession" IN ${mode} MODE`);
+            return body(tx);
+        });
     }
 
     /** Runs `body` with the registry pointed at an address where nothing listens. */
-    async function withStoppedDatabase<T>(body: () => Promise<T>): Promise<T> {
-        const port = await new Promise<number>((resolve) => {
-            const probe = net.createServer();
-            probe.listen(0, "127.0.0.1", () => {
-                const { port: free } = probe.address() as net.AddressInfo;
-                probe.close(() => resolve(free));
-            });
+    function whileStopped<T>(body: () => Promise<T>): Promise<T> {
+        return withStoppedDatabase(async (stopped) => {
+            const working = appDatabase.client;
+            appDatabase.client = stopped;
+            try {
+                return await body();
+            } finally {
+                appDatabase.client = working;
+            }
         });
-        const stopped = new PrismaClient({
-            datasources: { db: { url: `postgresql://nobody:not-a-real-password@127.0.0.1:${port}/none?connect_timeout=2` } },
-            log:         [],
-        });
-        const working = holder.current;
-        holder.current = stopped;
-        try {
-            return await body();
-        } finally {
-            holder.current = working;
-            await stopped.$disconnect().catch(() => {});
-        }
     }
 
     beforeAll(async () => {
-        // 1. The connection string - before any connection exists.
-        const url = checkTestDatabaseUrl(TEST_URL, process.env, workingConnectionStrings());
-        if (!url.ok) throw testDatabaseRefusal(url.reasons);
-        database = url.target.database;
-
-        // 2. The database behind it - read-only, before anything is changed.
-        raw = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-        const before = await checkConnectedTestDatabase(raw, database);
-        if (before.length > 0) {
-            await raw.$disconnect();
-            throw testDatabaseRefusal(before);
-        }
-
-        // 3. Pending migrations only. `migrate deploy` never resets anything.
-        migrate = prismaCli(["migrate", "deploy"]);
-        if (migrate.status !== 0) throw new Error(`prisma migrate deploy failed on the test database:\n${migrate.output}`);
-        drift = prismaCli(["migrate", "diff", "--from-url", TEST_URL, "--to-schema-datamodel", "prisma/schema.prisma", "--exit-code"]);
-
-        // 4. Now that the tables exist: still nothing foreign in them?
-        const after = await checkConnectedTestDatabase(raw, database);
-        if (after.length > 0) throw testDatabaseRefusal(after);
-
-        locker = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-        holder.current = raw.$extends({
+        db = await openTestDatabase("user-sessions");
+        raw = db.raw;
+        appDatabase.client = raw.$extends({
             query: {
                 userSession: {
                     async updateMany({ args, query }) {
@@ -200,16 +97,13 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
                 },
             },
         });
-
-        await removeTestUsers();
     }, 180_000);
 
     afterAll(async () => {
-        if (raw) {
-            await removeTestUsers().catch(() => {});
-            await raw.$disconnect();
+        if (db) {
+            await db.removeUsers().catch(() => {});
+            await db.close();
         }
-        if (locker) await locker.$disconnect();
     });
 
     beforeEach(() => {
@@ -220,15 +114,15 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
 
     describe("the test database", () => {
         it("is the one the connection string names, and the registry module talks to it", async () => {
-            const [row] = await holder.current.$queryRawUnsafe(`SELECT current_database()::text AS name`);
+            const [row] = await appDatabase.client.$queryRawUnsafe(`SELECT current_database()::text AS name`);
 
-            expect(row.name).toBe(database);
+            expect(row.name).toBe(db.name);
         });
     });
 
     describe("the migration", () => {
         it("all migrations apply to the database, and a second run finds nothing left to do", () => {
-            expect(migrate.status).toBe(0);
+            expect(db.migrate.status).toBe(0);
 
             const again = prismaCli(["migrate", "deploy"]);
             expect(again.status).toBe(0);
@@ -236,7 +130,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
         });
 
         it("what the migrations build is exactly what schema.prisma describes", () => {
-            expect(drift.status, drift.output).toBe(0);
+            expect(db.drift.status, db.drift.output).toBe(0);
         });
 
         it("UserSession has the agreed columns, all required, and none that could hold a User-Agent or an address", async () => {
@@ -486,7 +380,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
                 const started = Date.now();
                 shots.push(checkSession(id, user.id, NOW).then((answer) => ({ started, status: answer.status })));
                 if (i === 25) void revokeSession(user.id, id).then(() => { revokedAt = Date.now(); });
-                await new Promise((resolve) => setTimeout(resolve, 2));
+                await sleep(2);
             }
             const done = await Promise.all(shots);
 
@@ -558,7 +452,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
         it("deletes exactly the rows a check would refuse, and reports how many", async () => {
             // The cleanup works on the whole table, so the ended sessions
             // earlier tests left behind (all of them this run's own) go first.
-            await raw.userSession.deleteMany({ where: { user: { email: { endsWith: `@${TEST_USER_EMAIL_DOMAIN}` } } } });
+            await raw.userSession.deleteMany({ where: { user: { email: db.addresses } } });
             const user = await newUser("cleanup");
             const good      = await createSession(user.id, UA, at(-1 * DAY));
             const edgeIdle  = await createSession(user.id, UA, at(-14 * DAY));       // exactly 14 days: still good
@@ -602,7 +496,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
             const started = Date.now();
-            const answer = await withStoppedDatabase(() => checkSession(id, user.id, NOW));
+            const answer = await whileStopped(() => checkSession(id, user.id, NOW));
 
             expect(answer).toEqual({ status: "unavailable" });
             expect(Date.now() - started).toBeLessThan(SESSION_STORE_TIMEOUT_MS + 1500);
@@ -615,7 +509,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             const user = await newUser("stopped");
             const { id } = await createSession(user.id, UA, NOW);
 
-            await withStoppedDatabase(async () => {
+            await whileStopped(async () => {
                 await expect(revokeSession(user.id, id)).rejects.toBeInstanceOf(SessionStoreUnavailableError);
                 await expect(revokeAllSessions(user.id)).rejects.toBeInstanceOf(SessionStoreUnavailableError);
                 await expect(createSession(user.id, UA, NOW)).rejects.toBeInstanceOf(SessionStoreUnavailableError);
@@ -630,7 +524,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             const { id } = await createSession(user.id, UA, NOW);
             const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-            expect(await withStoppedDatabase(() => checkSession(id, user.id, NOW))).toEqual({ status: "unavailable" });
+            expect(await whileStopped(() => checkSession(id, user.id, NOW))).toEqual({ status: "unavailable" });
             log.mockRestore();
 
             expect(await checkSession(id, user.id, NOW)).toEqual({ status: "valid" });
@@ -687,7 +581,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             log.mockRestore();
 
             expect(answer).toEqual({ status: "valid" });           // it was, when it was read
-            await new Promise((resolve) => setTimeout(resolve, 1000));   // the stuck UPDATE runs now
+            await sleep(1000);   // the stuck UPDATE runs now
             expect(await stored(id)).toBeNull();
             expect(rowsChangedByUpdate).toBe(0);
             expect(await checkSession(id, user.id, NOW)).toEqual({ status: "invalid", reason: "missing" });
@@ -723,21 +617,13 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
     // ── the session API, end to end: real tokens, real routes, real rows ─────
 
     describe("the session management API", () => {
-        const ORIGIN = "http://localhost:3000";
-        const SECRET = "test-secret-32-chars-long-enough!";
         const UA_ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
         const UA_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
-        const saved: Record<string, string | undefined> = {};
+        let stopBrowserRequests: () => void;
 
-        /** The cookie a browser would hold for that session - made with NextAuth's own encoder. */
-        const cookieFor = async (userId: string, sessionId?: string) =>
-            `next-auth.session-token=${await encode({ token: { id: userId, sub: userId, ...(sessionId ? { sid: sessionId } : {}) }, secret: SECRET })}`;
         const call = (method: string, path: string, cookie: string, origin: string | null = ORIGIN) =>
             new NextRequest(`${ORIGIN}${path}`, { method, headers: { cookie, ...(origin ? { origin } : {}) } });
-        const list = async (cookie: string) => {
-            const res = await sessionsRoute.GET(call("GET", "/api/account/sessions", cookie, null));
-            return { status: res.status, body: await res.json() };
-        };
+        const list = (cookie: string) => answer(sessionsRoute.GET(call("GET", "/api/account/sessions", cookie, null)));
         const endOne = (cookie: string, id: string, origin?: string) =>
             sessionDelete(call("DELETE", `/api/account/sessions/${id}`, cookie, origin), { params: Promise.resolve({ id }) });
         const endAll = (cookie: string, origin?: string) => sessionsRoute.DELETE(call("DELETE", "/api/account/sessions", cookie, origin));
@@ -746,26 +632,15 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
         const signedIn = async (label: string, userAgents: string[] = [UA]) => {
             const user = await newUser(label);
             const sessions = [];
-            for (const userAgent of userAgents) {
-                const { id } = await createSession(user.id, userAgent);
-                sessions.push({ id, cookie: await cookieFor(user.id, id) });
-            }
+            for (const userAgent of userAgents) sessions.push(await signIn(user, userAgent));
             return { user, sessions };
         };
         const rowsOf = (userId: string) => raw.userSession.count({ where: { userId } });
 
         beforeAll(() => {
-            for (const name of ["NEXTAUTH_SECRET", "NEXTAUTH_URL", "NEXT_PUBLIC_APP_URL"]) saved[name] = process.env[name];
-            process.env.NEXTAUTH_SECRET     = SECRET;
-            process.env.NEXTAUTH_URL        = ORIGIN;
-            process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
+            stopBrowserRequests = startBrowserRequests();
         });
-        afterAll(() => {
-            for (const [name, value] of Object.entries(saved)) {
-                if (value === undefined) delete process.env[name];
-                else process.env[name] = value;
-            }
-        });
+        afterAll(() => stopBrowserRequests?.());
 
         // ── the list ─────────────────────────────────────────────────────────
 
@@ -857,9 +732,9 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             const alice = await signedIn("api-token-a");
             const bob   = await signedIn("api-token-b");
             const tokens = {
-                "no session id (a token from before the registry)": await cookieFor(alice.user.id),
-                "an unknown session id":                            await cookieFor(alice.user.id, "cthissessionneverexisted"),
-                "another user's session id":                        await cookieFor(alice.user.id, bob.sessions[0].id),
+                "no session id (a token from before the registry)": await sessionCookie(alice.user),
+                "an unknown session id":                            await sessionCookie(alice.user, "cthissessionneverexisted"),
+                "another user's session id":                        await sessionCookie(alice.user, bob.sessions[0].id),
                 "not a token at all":                               "next-auth.session-token=garbage",
             };
 
@@ -982,10 +857,10 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             for (let i = 0; i < 30; i++) {
                 traffic.push(list(sessions[i % 3].cookie));
                 if (i === 12) traffic.push(endAll(sessions[0].cookie).then((r) => ({ status: r.status })));
-                await new Promise((resolve) => setTimeout(resolve, 2));
+                await sleep(2);
             }
             const done = await Promise.all(traffic);
-            await new Promise((resolve) => setTimeout(resolve, 300));
+            await sleep(300);
 
             expect(done.every((r) => r.status === 200 || r.status === 401)).toBe(true);
             expect(await rowsOf(user.id)).toBe(0);
@@ -1034,7 +909,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             const { user, sessions: [laptop, phone] } = await signedIn("api-stopped", [UA, UA_ANDROID]);
             const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-            const answers = await withStoppedDatabase(async () => ({
+            const answers = await whileStopped(async () => ({
                 list: (await list(laptop.cookie)).status,
                 one:  (await endOne(laptop.cookie, phone.id)).status,
                 all:  (await endAll(laptop.cookie)).status,
@@ -1061,7 +936,7 @@ describe.skipIf(!enabled)("session registry on PostgreSQL (TEST_DATABASE_URL)", 
             expect(answers).toMatchObject({ all: 503, one: 503, list: 503 });
             expect(answers.waited).toBeGreaterThanOrEqual(SESSION_STORE_TIMEOUT_MS - 100);
             expect(answers.waited).toBeLessThan(SESSION_STORE_TIMEOUT_MS + 1500);
-            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await sleep(1000);
             expect(await rowsOf(user.id)).toBe(2);
             expect((await list(phone.cookie)).status).toBe(200);
         });

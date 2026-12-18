@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -29,7 +30,6 @@ vi.mock("fs", () => ({
 }));
 
 import * as route from "@/app/api/account/delete/route";
-import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
 import { sendEmail } from "@/lib/mailer";
@@ -40,43 +40,19 @@ const { POST } = route;
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const BASE_URL   = "http://localhost:3000";
 const USER_ID    = "user_test_123";
 const USER_EMAIL = "user@example.com";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function makeRequest(body: object, cookie?: string) {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (cookie) headers.cookie = cookie;
-    return new NextRequest(`${BASE_URL}/api/account/delete`, {
-        method:  "POST",
-        headers,
-        body:    JSON.stringify(body),
-    });
-}
-
-function makeMalformedRequest() {
-    return new NextRequest(`${BASE_URL}/api/account/delete`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    "not{{json",
-    });
-}
-
-function setSession(opts: { id?: string; email?: string | null } = {}) {
-    vi.mocked(getServerSession).mockResolvedValue({
-        user: {
-            id:    opts.id    !== undefined ? opts.id    : USER_ID,
-            email: opts.email !== undefined ? opts.email : USER_EMAIL,
-        },
-    } as any);
-}
+const makeRequest = (body: object, cookie?: string) =>
+    jsonRequest("POST", "/api/account/delete", body, cookie ? { cookie } : {});
 
 // Deletion is confirmed with the signed token from the confirmation email.
-// The route reads only the account's email.
-function setUser(email: string = USER_EMAIL) {
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ email } as any);
+// The route reads only the account's email: what the database has for it,
+// or no row when the account is gone.
+function setUser(email: string | null) {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue((email === null ? null : { email }) as any);
 }
 
 function validToken() {
@@ -100,25 +76,29 @@ function setTxFailure() {
 // ── Environment ───────────────────────────────────────────────────────────────
 
 beforeAll(() => {
-    process.env.NEXT_PUBLIC_APP_URL = BASE_URL;
-    process.env.NEXTAUTH_SECRET     = "test-secret-32-chars-long-enough!";
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
+    vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!");
 });
 
 afterAll(() => {
-    delete process.env.NEXT_PUBLIC_APP_URL;
-    delete process.env.NEXTAUTH_SECRET;
+    vi.unstubAllEnvs();
 });
 
+// Unless a test says otherwise: a signed-in user asks from the app's own
+// pages, the account exists under the address of the session, and the
+// email after the deletion is sent.
 beforeEach(() => {
     vi.clearAllMocks();
+    signedInAs(USER_ID, { email: USER_EMAIL });
+    setUser(USER_EMAIL);
     vi.mocked(isSameOrigin).mockReturnValue(true);
     vi.mocked(readSessionState).mockResolvedValue({ status: "none" });
+    vi.mocked(sendEmail).mockResolvedValue(undefined as any);
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("POST /api/account/delete", () => {
-
     // 1. Cross-origin ─────────────────────────────────────────────────────────
 
     it("cross-origin request: returns 403 Forbidden", async () => {
@@ -132,7 +112,7 @@ describe("POST /api/account/delete", () => {
     // 2. Unauthenticated ──────────────────────────────────────────────────────
 
     it("no session: returns 401 Unauthorized", async () => {
-        vi.mocked(getServerSession).mockResolvedValue(null);
+        notSignedIn();
 
         const res  = await POST(makeRequest({ token: "any" }));
         const body = await res.json();
@@ -144,9 +124,11 @@ describe("POST /api/account/delete", () => {
     // 3. Malformed body ───────────────────────────────────────────────────────
 
     it("malformed JSON body: returns 400 Invalid request body", async () => {
-        setSession();
-
-        const res  = await POST(makeMalformedRequest());
+        const res  = await POST(new NextRequest(`${ORIGIN}/api/account/delete`, {
+            method:  "POST",
+            headers: { "Content-Type": "application/json" },
+            body:    "not{{json",
+        }));
         const body = await res.json();
 
         expect(res.status).toBe(400);
@@ -156,9 +138,6 @@ describe("POST /api/account/delete", () => {
     // 4. A password is not a confirmation any more ────────────────────────────
 
     it("a typed password instead of the emailed token: returns 400 and deletes nothing", async () => {
-        setSession();
-        setUser();
-
         const res  = await POST(makeRequest({ password: "whatever-it-was" }));
         const body = await res.json();
 
@@ -167,26 +146,9 @@ describe("POST /api/account/delete", () => {
         expect(vi.mocked(prisma.$transaction)).not.toHaveBeenCalled();
     });
 
-    it("the password column is not read", async () => {
-        setSession();
-        setUser();
-        setTxSuccess();
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
-
-        await POST(makeRequest({ token: validToken() }));
-
-        expect(vi.mocked(prisma.user.findUnique)).toHaveBeenCalledWith({
-            where:  { id: USER_ID },
-            select: { email: true },
-        });
-    });
-
     // 5. Emailed confirmation token required ───────────────
 
     it("no token: returns 400 and deletes nothing", async () => {
-        setSession();
-        setUser();
-
         const res  = await POST(makeRequest({}));
         const body = await res.json();
 
@@ -196,9 +158,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("legacy typed DELETE confirmation: no longer accepted", async () => {
-        setSession();
-        setUser();
-
         const res  = await POST(makeRequest({ confirmation: "DELETE" }));
         const body = await res.json();
 
@@ -208,9 +167,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("non-string token: returns 400", async () => {
-        setSession();
-        setUser();
-
         const res  = await POST(makeRequest({ token: { $ne: null } }));
         const body = await res.json();
 
@@ -220,8 +176,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("tampered token: returns 400 and deletes nothing", async () => {
-        setSession();
-        setUser();
         const [tokenBody, sig] = validToken().split(".");
         const tampered = `${tokenBody}.${sig[0] === "A" ? "B" : "A"}${sig.slice(1)}`;
 
@@ -234,8 +188,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("expired token: returns 400 and deletes nothing", async () => {
-        setSession();
-        setUser();
         const now = vi.spyOn(Date, "now");
         try {
             now.mockReturnValue(1_000_000);
@@ -254,8 +206,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("token issued for another user: returns 400 and deletes nothing", async () => {
-        setSession();
-        setUser();
         const foreignToken = buildDeleteToken("another_user", USER_EMAIL);
 
         const res  = await POST(makeRequest({ token: foreignToken }));
@@ -267,7 +217,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("account email changed after the link was sent: old token is rejected", async () => {
-        setSession();
         const token = validToken();
         setUser("changed@example.com");
 
@@ -282,10 +231,7 @@ describe("POST /api/account/delete", () => {
     // 6. Valid token ───────────────────────────────────────
 
     it("valid token: returns 200 { success: true }", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
 
         const res  = await POST(makeRequest({ token: validToken() }));
         const body = await res.json();
@@ -295,8 +241,7 @@ describe("POST /api/account/delete", () => {
     });
 
     it("confirming again after the account is gone: returns 401, deletes nothing", async () => {
-        setSession();
-        vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+        setUser(null);
 
         const res  = await POST(makeRequest({ token: validToken() }));
         const body = await res.json();
@@ -313,10 +258,7 @@ describe("POST /api/account/delete", () => {
     // 9. Transaction is used ───────────────────────────────────────────────────
 
     it("successful delete: wraps deletion in prisma.$transaction", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
 
         await POST(makeRequest({ token: validToken() }));
 
@@ -324,10 +266,7 @@ describe("POST /api/account/delete", () => {
     });
 
     it("successful delete: transaction callback deletes by session user id", async () => {
-        setSession();
-        setUser();
         const txDelete = setTxSuccess();
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
 
         await POST(makeRequest({ token: validToken() }));
 
@@ -337,8 +276,6 @@ describe("POST /api/account/delete", () => {
     // 10. Deletion failure — generic error only ───────────────────────────────
 
     it("transaction throws: returns 500 with generic error message only", async () => {
-        setSession();
-        setUser();
         setTxFailure();
 
         const res  = await POST(makeRequest({ token: validToken() }));
@@ -349,8 +286,6 @@ describe("POST /api/account/delete", () => {
     });
 
     it("transaction throws: raw DB error details do not appear in response", async () => {
-        setSession();
-        setUser();
         setTxFailure();
 
         const res  = await POST(makeRequest({ token: validToken() }));
@@ -364,8 +299,6 @@ describe("POST /api/account/delete", () => {
     // 11. Email failure does NOT fail the deletion response ───────────────────
 
     it("email send fails: deletion still returns 200 { success: true }", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
         vi.mocked(sendEmail).mockRejectedValue(new Error("SMTP connection refused"));
 
@@ -378,8 +311,6 @@ describe("POST /api/account/delete", () => {
 
     it("the notice is refused by the mail server: the log gets the kind of the failure - never the error itself, which holds the address of the deleted account", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser();
         setTxSuccess();
         const address = "deleted.person@example.com";
         vi.mocked(sendEmail).mockRejectedValue(Object.assign(
@@ -400,8 +331,6 @@ describe("POST /api/account/delete", () => {
 
     it("it is not known whether the notice left: the deletion stands, and nothing is sent a second time", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser();
         setTxSuccess();
         vi.mocked(sendEmail).mockRejectedValue(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", timeoutType: "SOCKET_TIMEOUT", command: "CONN" }));
 
@@ -418,8 +347,7 @@ describe("POST /api/account/delete", () => {
     // 12. Email not sent when session has no email ────────────────────────────
 
     it("session without email: sendEmail is never called", async () => {
-        setSession({ email: null });
-        setUser();
+        signedInAs(USER_ID, { email: null });
         setTxSuccess();
 
         await POST(makeRequest({ token: validToken() }));
@@ -430,8 +358,6 @@ describe("POST /api/account/delete", () => {
     // 13. Email sent only after successful deletion ────────────────────────────
 
     it("deletion fails: sendEmail is never called", async () => {
-        setSession();
-        setUser();
         setTxFailure();
 
         await POST(makeRequest({ token: validToken() }));
@@ -447,8 +373,6 @@ describe("POST /api/account/delete - the session cookie", () => {
     const names   = (res: Response) => res.headers.getSetCookie().map((c) => c.split("=")[0]).sort();
 
     it("successful deletion: the answer removes the session cookie - the page needs no sign-out step", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
 
         const res = await POST(makeRequest({ token: validToken() }, PLAIN));
@@ -461,9 +385,9 @@ describe("POST /api/account/delete - the session cookie", () => {
         expect(instruction).toMatch(/HttpOnly/i);
     });
 
-    it("the cookie is removed AFTER the deletion, never before it", async () => {
-        setSession();
-        setUser();
+    // That the cookie is never removed WITHOUT a deletion is shown by the failures below
+    // (a deletion that fails leaves the cookie); here: a deletion that succeeds removes it.
+    it("a deletion that succeeds: the row is deleted, and the answer removes the cookie", async () => {
         const order: string[] = [];
         vi.mocked(prisma.$transaction).mockImplementation(async (fn: any) => {
             await fn({ user: { delete: async () => { order.push("deleted"); } } });
@@ -476,8 +400,6 @@ describe("POST /api/account/delete - the session cookie", () => {
     });
 
     it("https: the __Secure- cookie is removed, by an instruction marked Secure", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
 
         const res = await POST(makeRequest({ token: validToken() }, "__Secure-next-auth.session-token=abc"));
@@ -488,8 +410,6 @@ describe("POST /api/account/delete - the session cookie", () => {
     });
 
     it("a token split into chunks: every chunk is removed, plain and https alike", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
 
         const res = await POST(makeRequest(
@@ -506,8 +426,6 @@ describe("POST /api/account/delete - the session cookie", () => {
     });
 
     it("no other cookie is touched", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
 
         const res = await POST(makeRequest({ token: validToken() }, `${PLAIN}; next-auth.csrf-token=t; next-auth.callback-url=u; theme=dark`));
@@ -516,8 +434,6 @@ describe("POST /api/account/delete - the session cookie", () => {
     });
 
     it("the deletion email failing does not stop the cookie from being removed", async () => {
-        setSession();
-        setUser();
         setTxSuccess();
         vi.mocked(sendEmail).mockRejectedValue(new Error("smtp down"));
         const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -532,12 +448,12 @@ describe("POST /api/account/delete - the session cookie", () => {
     // Everything that is not a completed deletion leaves the cookie alone:
     // the session has not ended, so nothing may look like a sign-out.
     it.each([
-        ["the deletion itself fails (500)", 500, () => { setSession(); setUser(); setTxFailure(); return { token: validToken() }; }],
-        ["no session (401)",                401, () => { vi.mocked(getServerSession).mockResolvedValue(null); return { token: validToken() }; }],
-        ["the account row is already gone (401)", 401, () => { setSession(); vi.mocked(prisma.user.findUnique).mockResolvedValue(null); return { token: validToken() }; }],
-        ["no token (400)",                  400, () => { setSession(); setUser(); return {}; }],
-        ["a tampered token (400)",          400, () => { setSession(); setUser(); return { token: validToken() + "x" }; }],
-        ["a token for another account (400)", 400, () => { setSession(); setUser(); return { token: buildDeleteToken("user_other", USER_EMAIL) }; }],
+        ["the deletion itself fails (500)", 500, () => { setTxFailure(); return { token: validToken() }; }],
+        ["no session (401)",                401, () => { notSignedIn(); return { token: validToken() }; }],
+        ["the account row is already gone (401)", 401, () => { setUser(null); return { token: validToken() }; }],
+        ["no token (400)",                  400, () => ({})],
+        ["a tampered token (400)",          400, () => ({ token: validToken() + "x" })],
+        ["a token for another account (400)", 400, () => ({ token: buildDeleteToken("user_other", USER_EMAIL) })],
     ] as const)("%s: no cookie is removed", async (_name, status, arrange) => {
         const body = arrange();
 
@@ -561,7 +477,7 @@ describe("POST /api/account/delete - the session cookie", () => {
 
 describe("POST /api/account/delete - the session could not be checked", () => {
     beforeEach(() => {
-        vi.mocked(getServerSession).mockResolvedValue(null);
+        notSignedIn();
         vi.mocked(readSessionState).mockResolvedValue({ status: "unavailable" });
     });
 

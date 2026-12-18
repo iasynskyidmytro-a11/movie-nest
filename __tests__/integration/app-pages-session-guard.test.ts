@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { codeOf as code, sourceFiles } from "../helpers/source-code";
 
 /**
  * Every page under `app/(app)` checks the session ITSELF.
@@ -16,25 +15,16 @@ import path from "path";
  * covered without touching this file.
  */
 
-const APP_GROUP = path.join(process.cwd(), "app", "(app)");
+const APP_GROUP = "app/(app)";
 
-function pages(dir: string): string[] {
-    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const absolute = path.join(dir, entry.name);
-        if (entry.isDirectory()) return pages(absolute);
-        return entry.name === "page.tsx" ? [absolute] : [];
-    });
-}
-
-const routeOf = (file: string) => "/" + path.relative(APP_GROUP, path.dirname(file)).replace(/\\/g, "/");
-const code = (file: string) =>
-    fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+// "app/(app)/settings/delete-account/page.tsx" -> "/settings/delete-account"
+const routeOf = (file: string) => file.slice(APP_GROUP.length, -"/page.tsx".length) || "/";
 
 // Renders nothing and reads nothing: it only forwards to /nest, whose page
 // does the check.
 const FORWARD_ONLY = new Set(["/auth/redirect"]);
 
-const all = pages(APP_GROUP).sort();
+const all = sourceFiles(APP_GROUP).filter((file) => file.endsWith("/page.tsx")).sort();
 const guarded = all.filter((file) => !FORWARD_ONLY.has(routeOf(file)));
 
 describe("pages under app/(app)", () => {
@@ -76,7 +66,7 @@ describe("pages under app/(app)", () => {
     });
 
     it("the layout still checks on a full page load", () => {
-        const layout = code(path.join(APP_GROUP, "layout.tsx"));
+        const layout = code(`${APP_GROUP}/layout.tsx`);
 
         expect(layout).toMatch(/await getServerSession\(authOptions\)/);
         expect(layout).toMatch(/redirect\(SESSION_EXPIRED_PATH\)/);

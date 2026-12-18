@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { readSource as read } from "../helpers/source-code";
 
 /**
  * What the Google sign-in guard in `lib/auth.ts` relies on inside NextAuth.
@@ -8,8 +7,6 @@ import path from "path";
  * it, the guard has to be looked at again - and the stand checks with a
  * simulated Google repeated (`docs/agent-operations/TESTING_STRATEGY.md`).
  */
-const ROOT = process.cwd();
-const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 
 describe("NextAuth's OAuth callback - the behaviour the guard exists for", () => {
     const handler = read("node_modules/next-auth/core/lib/callback-handler.js");

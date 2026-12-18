@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/hooks/use-toast', () => ({
     toast: vi.fn(),
@@ -12,6 +12,7 @@ import {
     _resetInFlightForTests,
 } from '@/lib/library-actions';
 import { toast } from '@/hooks/use-toast';
+import { requestsOf, serverAnswers } from '../helpers/fetch-replies';
 
 const ARGS_ADD_TO_NEST = {
     tmdbId:       550,
@@ -20,13 +21,24 @@ const ARGS_ADD_TO_NEST = {
     toWishlist:   false,
     wasInLibrary: false,
 };
+const MOVE_TO_NEST = { ...ARGS_ADD_TO_NEST, wasInLibrary: true };
+
+// The server is a list of answers (`serverAnswers`), one per request in the
+// order the requests are sent. A request beyond the list is answered 500.
+const ROW      = { id: 'tmdb-movie-550', title: 'Fight Club' };
+// Done, with nothing in the answer that an Undo could be built on.
+const DONE     = { status: 200 };
+const CREATED  = { status: 200, body: { ...ROW, created: true } };
+const DELETED  = { status: 200, body: { ok: true } };
+const GONE     = { status: 404, body: { error: 'Not found' } };
+const REFUSED  = { status: 500, body: { error: 'Failed' } };
+const movedFrom = (previousBucketEnteredAt: string | null) => ({
+    status: 200,
+    body:   { ...ROW, previousBucketEnteredAt },
+});
 
 beforeEach(() => {
     vi.clearAllMocks();
-    _resetInFlightForTests();
-});
-
-afterEach(() => {
     _resetInFlightForTests();
 });
 
@@ -34,10 +46,7 @@ afterEach(() => {
 describe('performLibraryAction — in-flight dedup', () => {
 
     it('double-click for same libraryId fires only ONE fetch and resolves both callers identically', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({ id: 'um_cuid', tmdbId: 550 }),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE);
 
         // Two synchronous calls (simulating a double-click before any await
         // resolves) — both must observe the same promise.
@@ -54,10 +63,7 @@ describe('performLibraryAction — in-flight dedup', () => {
     });
 
     it('AFTER first call settles, second call for same libraryId fires a new fetch', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({ id: 'um_cuid' }),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE, DONE);
 
         await performLibraryAction(ARGS_ADD_TO_NEST);
         await performLibraryAction(ARGS_ADD_TO_NEST);
@@ -69,29 +75,20 @@ describe('performLibraryAction — in-flight dedup', () => {
     });
 
     it('concurrent calls for DIFFERENT libraryIds fire separate fetches (no false dedup)', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({ id: 'um_cuid' }),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE, DONE);
 
         const p1 = performLibraryAction({ ...ARGS_ADD_TO_NEST, tmdbId: 550 });
         const p2 = performLibraryAction({ ...ARGS_ADD_TO_NEST, tmdbId: 1399, mediaType: 'tv' });
 
         await Promise.all([p1, p2]);
 
-        expect(fetchSpy).toHaveBeenCalledTimes(2);
-        const urls = fetchSpy.mock.calls.map((c) => c[0]);
         // Both POSTs go to /api/movies (single-row add) — dedup keys by
         // libraryId, so movie/tv with different tmdbIds don't collide.
-        expect(urls.filter((u) => u === '/api/movies')).toHaveLength(2);
+        expect(requestsOf(fetchSpy).map((r) => r.url)).toEqual(['/api/movies', '/api/movies']);
     });
 
     it('on failure, both deduped callers see {ok:false} and dedup map is cleared', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:     false,
-            status: 500,
-            json:   async () => ({ error: 'boom' }),
-        }) as Response);
+        const fetchSpy = serverAnswers(REFUSED, REFUSED);
 
         const p1 = performLibraryAction(ARGS_ADD_TO_NEST);
         const p2 = performLibraryAction(ARGS_ADD_TO_NEST);
@@ -120,29 +117,19 @@ describe('performLibraryAction — in-flight dedup', () => {
 describe('performLibraryAction — endpoint selection unchanged', () => {
 
     it('POST /api/movies when wasInLibrary=false (Add)', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({}),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE);
 
         await performLibraryAction({ ...ARGS_ADD_TO_NEST, wasInLibrary: false });
 
-        const [url, init] = fetchSpy.mock.calls[0];
-        expect(url).toBe('/api/movies');
-        expect((init as RequestInit)?.method).toBe('POST');
+        expect(requestsOf(fetchSpy)[0]).toMatchObject({ method: 'POST', url: '/api/movies' });
     });
 
     it('PATCH /api/movies/<libraryId> when wasInLibrary=true (Move)', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({}),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE);
 
         await performLibraryAction({ ...ARGS_ADD_TO_NEST, wasInLibrary: true });
 
-        const [url, init] = fetchSpy.mock.calls[0];
-        expect(url).toBe('/api/movies/tmdb-movie-550');
-        expect((init as RequestInit)?.method).toBe('PATCH');
+        expect(requestsOf(fetchSpy)[0]).toMatchObject({ method: 'PATCH', url: '/api/movies/tmdb-movie-550' });
     });
 });
 
@@ -153,35 +140,200 @@ describe('performLibraryAction — endpoint selection unchanged', () => {
 // server-side at POST /api/movies, so the POST body legitimately omits it.
 describe('performLibraryAction — move preserves inWatchList marker', () => {
 
-    function bodyOf(init: RequestInit | undefined): Record<string, unknown> {
-        return JSON.parse((init?.body as string) ?? '{}');
-    }
-
     it('move PATCH body sets inWishList but does NOT include inWatchList', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({}),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE);
 
         // Move to Nest from a preview surface (Discover/Top/People/DeepDive/
         // Franchises) for a title already in the library.
         await performLibraryAction({ ...ARGS_ADD_TO_NEST, wasInLibrary: true, toWishlist: false });
 
-        const body = bodyOf(fetchSpy.mock.calls[0][1] as RequestInit);
-        expect(body.inWishList).toBe(false);
-        expect('inWatchList' in body).toBe(false);
+        const { body } = requestsOf(fetchSpy)[0];
+        expect(body).toMatchObject({ inWishList: false });
+        expect(body).not.toHaveProperty('inWatchList');
     });
 
     it('add POST body omits inWatchList too (server defaults it true on insert)', async () => {
-        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => ({
-            ok:   true,
-            json: async () => ({}),
-        }) as Response);
+        const fetchSpy = serverAnswers(DONE);
 
         await performLibraryAction({ ...ARGS_ADD_TO_NEST, wasInLibrary: false, toWishlist: false });
 
-        const body = bodyOf(fetchSpy.mock.calls[0][1] as RequestInit);
-        expect(body.inWishList).toBe(false);
-        expect('inWatchList' in body).toBe(false);
+        const { body } = requestsOf(fetchSpy)[0];
+        expect(body).toMatchObject({ inWishList: false });
+        expect(body).not.toHaveProperty('inWatchList');
+    });
+});
+
+// ─── Undo ────────────────────────────────────────────────────────────────────
+// What the toast was asked to show. `action` is the "Undo" button; the toast
+// calls its `onClick` when the user presses it.
+type ShownToast = {
+    title?:   unknown;
+    variant?: string;
+    action?:  { props: { onClick: () => void } };
+};
+const lastToast = () => vi.mocked(toast).mock.lastCall![0] as unknown as ShownToast;
+const pressUndo = (shown: ShownToast) => shown.action!.props.onClick();
+
+// An Undo from the toast answers with a second toast; this waits for it.
+async function toastAfterUndo(): Promise<ShownToast> {
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(2), { interval: 5 });
+    return lastToast();
+}
+
+describe('performLibraryAction - Undo from the toast', () => {
+
+    it('after an add the server created, Undo deletes that row and then tells the caller', async () => {
+        const fetchSpy = serverAnswers(CREATED, DELETED);
+        const onUndone = vi.fn();
+
+        await performLibraryAction({ ...ARGS_ADD_TO_NEST, onUndone });
+        expect(onUndone).not.toHaveBeenCalled();
+        pressUndo(lastToast());
+        const told = await toastAfterUndo();
+
+        expect(requestsOf(fetchSpy)).toEqual([
+            expect.objectContaining({ method: 'POST', url: '/api/movies' }),
+            { method: 'DELETE', url: '/api/movies/tmdb-movie-550' },
+        ]);
+        expect(onUndone).toHaveBeenCalledTimes(1);
+        expect(told.title).toBe('Removed from Nest');
+        expect(told.variant).toBeUndefined();
+    });
+
+    // `null` is a row that never had a date: it has to be sent as `null`,
+    // because a body without the field makes the server stamp "now".
+    it.each([
+        { had: 'the date it had entered Planned', previous: '2026-03-04T05:06:07.000Z' },
+        { had: 'no date at all',                  previous: null },
+    ])('Undo of a move sends the title back to its list with what it had: $had', async ({ previous }) => {
+        const fetchSpy = serverAnswers(movedFrom(previous), { status: 200, body: ROW });
+        const onUndone = vi.fn();
+
+        await performLibraryAction({ ...MOVE_TO_NEST, onUndone });
+        pressUndo(lastToast());
+        const told = await toastAfterUndo();
+
+        expect(requestsOf(fetchSpy)).toEqual([
+            { method: 'PATCH', url: '/api/movies/tmdb-movie-550', body: { inWishList: false } },
+            { method: 'PATCH', url: '/api/movies/tmdb-movie-550', body: { inWishList: true, bucketEnteredAt: previous } },
+        ]);
+        expect(onUndone).toHaveBeenCalledTimes(1);
+        expect(told.title).toBe('Returned to Planned');
+        expect(told.variant).toBeUndefined();
+    });
+
+    // Undo may reverse only what this very request changed.
+    it.each([
+        { answer: 'an add that found the title there', args: ARGS_ADD_TO_NEST, reply: { status: 200, body: ROW } },
+        { answer: 'a move that changed nothing',       args: MOVE_TO_NEST,     reply: { status: 200, body: ROW } },
+        { answer: 'an answer that cannot be read',     args: ARGS_ADD_TO_NEST, reply: new Response('<html>', { status: 200 }) },
+    ])('offers no Undo after $answer', async ({ args, reply }) => {
+        serverAnswers(reply);
+
+        const result = await performLibraryAction({ ...args, onUndone: vi.fn() });
+
+        expect(result).toEqual({ ok: true });
+        expect(lastToast().variant).toBeUndefined();
+        expect(lastToast().action).toBeUndefined();
+    });
+
+    it('offers no Undo to a caller that gave no onUndone, even for a row the server created', async () => {
+        serverAnswers(CREATED);
+
+        await performLibraryAction(ARGS_ADD_TO_NEST);
+
+        expect(lastToast().action).toBeUndefined();
+    });
+
+    it('an Undo that finds the row already gone counts as done', async () => {
+        serverAnswers(CREATED, GONE);
+        const onUndone = vi.fn();
+
+        await performLibraryAction({ ...ARGS_ADD_TO_NEST, onUndone });
+        pressUndo(lastToast());
+        const told = await toastAfterUndo();
+
+        expect(onUndone).toHaveBeenCalledTimes(1);
+        expect(told.variant).toBeUndefined();
+    });
+
+    // A move back needs the row: without it the title is in neither list,
+    // which is not what the caller would show after `onUndone`.
+    it.each([
+        { undo: 'of an add is refused',                  args: ARGS_ADD_TO_NEST, first: CREATED,         second: REFUSED },
+        { undo: 'of an add does not reach the server',   args: ARGS_ADD_TO_NEST, first: CREATED,         second: 'network-error' as const },
+        { undo: 'of a move finds the row gone',          args: MOVE_TO_NEST,     first: movedFrom(null), second: GONE },
+    ])('when the Undo $undo, the caller is not told and the user is', async ({ args, first, second }) => {
+        const fetchSpy = serverAnswers(first, second);
+        const onUndone = vi.fn();
+
+        await performLibraryAction({ ...args, onUndone });
+        pressUndo(lastToast());
+        const told = await toastAfterUndo();
+
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(onUndone).not.toHaveBeenCalled();
+        expect(told).toMatchObject({ variant: 'destructive', title: "Couldn't undo" });
+    });
+
+    it('a second press of Undo sends nothing more', async () => {
+        const fetchSpy = serverAnswers(CREATED, DELETED);
+        const onUndone = vi.fn();
+
+        await performLibraryAction({ ...ARGS_ADD_TO_NEST, onUndone });
+        const added = lastToast();
+        pressUndo(added);
+        pressUndo(added);
+        await toastAfterUndo();
+        pressUndo(added);
+
+        expect(requestsOf(fetchSpy).map((r) => r.method)).toEqual(['POST', 'DELETE']);
+        expect(onUndone).toHaveBeenCalledTimes(1);
+    });
+});
+
+// `silent`: the caller reports the outcome itself, so there is no toast and
+// the Undo comes back as a function.
+describe('performLibraryAction - silent, with the Undo handed to the caller', () => {
+
+    it.each([
+        { server: 'deleted the row',        reply: DELETED,                  confirmed: true  },
+        { server: 'no longer had the row',  reply: GONE,                     confirmed: true  },
+        { server: 'refused',                reply: REFUSED,                  confirmed: false },
+        { server: 'could not be reached',   reply: 'network-error' as const, confirmed: false },
+    ])('its Undo resolves to $confirmed when the server $server, and nothing is shown', async ({ reply, confirmed }) => {
+        const fetchSpy = serverAnswers(CREATED, reply);
+        const onUndone = vi.fn();
+
+        const result = await performLibraryAction({ ...ARGS_ADD_TO_NEST, silent: true, onUndone });
+        expect(result.ok).toBe(true);
+        await expect(result.undo!()).resolves.toBe(confirmed);
+
+        expect(requestsOf(fetchSpy)).toEqual([
+            expect.objectContaining({ method: 'POST', url: '/api/movies' }),
+            { method: 'DELETE', url: '/api/movies/tmdb-movie-550' },
+        ]);
+        expect(toast).not.toHaveBeenCalled();
+        expect(onUndone).not.toHaveBeenCalled();
+    });
+
+    it('hands out no Undo for an add that found the title already there', async () => {
+        serverAnswers({ status: 200, body: ROW });
+
+        const result = await performLibraryAction({ ...ARGS_ADD_TO_NEST, silent: true });
+
+        expect(result.ok).toBe(true);
+        expect(result.undo).toBeUndefined();
+        expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('reports a refused add as not done, without a toast and without an Undo', async () => {
+        serverAnswers(REFUSED);
+
+        const result = await performLibraryAction({ ...ARGS_ADD_TO_NEST, silent: true });
+
+        expect(result.ok).toBe(false);
+        expect(result.undo).toBeUndefined();
+        expect(toast).not.toHaveBeenCalled();
     });
 });

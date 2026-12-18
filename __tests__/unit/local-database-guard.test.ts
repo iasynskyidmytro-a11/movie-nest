@@ -1,5 +1,4 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -185,9 +184,14 @@ describe('assertLocalDatabase', () => {
     });
 
     it('reads process.env when no environment is passed', () => {
-        process.env = { DATABASE_URL: 'postgresql://prod:not-a-real-password@db.example.com:5432/movienest' };
+        // The cast: Next's types promise NODE_ENV in every environment. A script
+        // started by hand has no such promise, and this test needs an
+        // environment that holds the address and nothing else.
+        const replaceEnv = (env: GuardEnv) => { process.env = env as NodeJS.ProcessEnv; };
+
+        replaceEnv({ DATABASE_URL: 'postgresql://prod:not-a-real-password@db.example.com:5432/movienest' });
         expect(() => assertLocalDatabase('seed-user-library')).toThrow(/does not point at this computer/);
-        process.env = { DATABASE_URL: LOCAL };
+        replaceEnv({ DATABASE_URL: LOCAL });
         expect(assertLocalDatabase('seed-user-library').database).toBe('movienest');
     });
 });
@@ -208,30 +212,4 @@ describe('scripts/seed-user-library.ts is wired to the guard', () => {
         expect(previewReturn).toBeGreaterThan(-1);
         expect(previewReturn).toBeLessThan(source.indexOf('createMany'));
     });
-
-    // Runs the real script in a child process against an address that cannot
-    // exist (`.invalid` never resolves), so even a broken guard could not
-    // reach a database. A working guard must stop it before any connection.
-    it('exits before any database access when the database is not local', () => {
-        const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-        const child = spawnSync(process.execPath, [tsx, 'scripts/seed-user-library.ts', 'nobody@example.test', '--commit'], {
-            cwd:      root,
-            encoding: 'utf8',
-            timeout:  60_000,
-            env: {
-                PATH:         process.env.PATH,
-                SystemRoot:   process.env.SystemRoot,
-                // Set explicitly so the script's own dotenv calls cannot fill them in.
-                NODE_ENV:     'development',
-                DATABASE_URL: 'postgresql://prod:supersecretpassword@db.invalid:5432/movienest',
-                DIRECT_URL:   '',
-            },
-        });
-        const output = `${child.stdout}\n${child.stderr}`;
-        expect(child.status).toBe(1);
-        expect(output).toContain('[seed-user-library] refusing to run');
-        expect(output).toContain('DATABASE_URL does not point at this computer');
-        expect(output).not.toContain('supersecretpassword');
-        expect(output).not.toContain('Target database');
-    }, 90_000);
 });

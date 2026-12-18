@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NextRequest } from 'next/server';
+import { signedInAs, jsonRequest } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -13,8 +13,6 @@ vi.mock('@/lib/prisma', () => ({
             findMany:   vi.fn(),
             upsert:     vi.fn(),
         },
-        mediaItem: { findMany: vi.fn() },
-        userMedia: { findMany: vi.fn() },
         personCredit: { findMany: vi.fn() },
     },
 }));
@@ -29,15 +27,11 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
     searchPerson:             vi.fn(),
 }));
 
-vi.mock('@/lib/person-cache', async (orig) => {
-    const actual = (await orig()) as Record<string, unknown>;
-    return {
-        ...actual,
-        refreshPersonCache: vi.fn().mockResolvedValue(undefined),
-    };
-});
+vi.mock('@/lib/person-cache', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/lib/person-cache')>(),
+    refreshPersonCache: vi.fn().mockResolvedValue(undefined),
+}));
 
-import { getServerSession } from 'next-auth';
 import { prisma } from '@/lib/prisma';
 import { refreshPersonCache } from '@/lib/person-cache';
 import {
@@ -54,13 +48,13 @@ import { GET as getPersonRoute } from '@/app/api/people/[id]/route';
 import { POST as searchPersonRoute } from '@/app/api/people/search/route';
 import { POST as importPersonRoute } from '@/app/api/people/import/route';
 
-const USER_ID = 'user_test_abc';
-const BASE = 'http://localhost:3000';
-
 beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
+    signedInAs('user_test_abc');
 });
+
+const getPerson = (id: string) =>
+    getPersonRoute(jsonRequest('GET', `/api/people/${id}`), { params: Promise.resolve({ id }) });
 
 // ── /people/[id] ────────────────────────────────────────────────────────────
 
@@ -76,8 +70,7 @@ describe('GET /api/people/[id] — soft-deleted person', () => {
             personCredits:   [],
         } as any);
 
-        const req = new NextRequest(`${BASE}/api/people/42`);
-        const res = await getPersonRoute(req, { params: Promise.resolve({ id: '42' }) });
+        const res = await getPerson('42');
 
         expect(res.status).toBe(404);
         // Recovery path: background refresh fires so a TMDb-side restore can
@@ -104,8 +97,7 @@ describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
             new TmdbHttpError(404, '/person/99999999/combined_credits?language=en-US'),
         );
 
-        const req = new NextRequest(`${BASE}/api/people/99999999`);
-        const res = await getPersonRoute(req, { params: Promise.resolve({ id: '99999999' }) });
+        const res = await getPerson('99999999');
 
         expect(res.status).toBe(404);
         const body = await res.json();
@@ -123,8 +115,7 @@ describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
             new TmdbHttpError(502, '/person/287/combined_credits?language=en-US'),
         );
 
-        const req = new NextRequest(`${BASE}/api/people/287`);
-        const res = await getPersonRoute(req, { params: Promise.resolve({ id: '287' }) });
+        const res = await getPerson('287');
 
         expect(res.status).toBe(502);
         const body = await res.json();
@@ -136,8 +127,7 @@ describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
         vi.mocked(getPersonDetails).mockRejectedValue(new TypeError('fetch failed'));
         vi.mocked(getPersonCombinedCredits).mockRejectedValue(new TypeError('fetch failed'));
 
-        const req = new NextRequest(`${BASE}/api/people/287`);
-        const res = await getPersonRoute(req, { params: Promise.resolve({ id: '287' }) });
+        const res = await getPerson('287');
 
         expect(res.status).toBe(502);
     });
@@ -151,15 +141,11 @@ describe('POST /api/people/search — filters soft-deleted', () => {
         vi.mocked(prisma.person.findMany).mockResolvedValue([]);
         vi.mocked(searchPerson).mockResolvedValue({ results: [] });
 
-        const req = new NextRequest(`${BASE}/api/people/search`, {
-            method: 'POST',
-            body:   JSON.stringify({ query: 'spielberg' }),
-        });
-        await searchPersonRoute(req);
+        await searchPersonRoute(jsonRequest('POST', '/api/people/search', { query: 'spielberg' }));
 
         expect(prisma.person.findMany).toHaveBeenCalledTimes(1);
         const arg = vi.mocked(prisma.person.findMany).mock.calls[0][0];
-        expect(arg.where).toEqual({ tmdbDeletedAt: null });
+        expect(arg?.where).toEqual({ tmdbDeletedAt: null });
     });
 });
 
@@ -176,11 +162,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
         };
         vi.mocked(prisma.person.findUnique).mockResolvedValue(livePerson as any);
 
-        const req = new NextRequest(`${BASE}/api/people/import`, {
-            method: 'POST',
-            body:   JSON.stringify({ tmdbPersonId: 42 }),
-        });
-        const res = await importPersonRoute(req);
+        const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));
 
         expect(res.status).toBe(200);
         // Idempotent early-return path — no TMDb hit, no upsert.
@@ -209,11 +191,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
             tmdbDeletedAt: null,
         } as any);
 
-        const req = new NextRequest(`${BASE}/api/people/import`, {
-            method: 'POST',
-            body:   JSON.stringify({ tmdbPersonId: 42 }),
-        });
-        const res = await importPersonRoute(req);
+        const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));
 
         expect(res.status).toBe(201);
         expect(getPersonDetails).toHaveBeenCalledWith(42);
@@ -235,13 +213,13 @@ describe('fetchPeopleForMedia — filters soft-deleted persons from cast/crew', 
 
         expect(prisma.personCredit.findMany).toHaveBeenCalledTimes(1);
         const arg = vi.mocked(prisma.personCredit.findMany).mock.calls[0][0];
-        expect(arg.where).toMatchObject({
+        expect(arg?.where).toMatchObject({
             mediaId:   550,
             mediaType: 'movie',
             person:    { tmdbDeletedAt: null },
         });
         // Existing ordering preserved — tuple stability check.
-        expect(arg.orderBy).toEqual({ createdAt: 'asc' });
+        expect(arg?.orderBy).toEqual({ createdAt: 'asc' });
     });
 });
 
@@ -256,10 +234,10 @@ describe('fetchPeopleForMediaBatch — filters soft-deleted persons', () => {
         ]);
 
         const arg = vi.mocked(prisma.personCredit.findMany).mock.calls[0][0];
-        expect(arg.where.person).toEqual({ tmdbDeletedAt: null });
+        expect(arg?.where?.person).toEqual({ tmdbDeletedAt: null });
         // Existing IN-clauses preserved alongside the new filter.
-        expect(arg.where.mediaId).toEqual({ in: [550, 1399] });
-        expect(arg.where.mediaType).toEqual({ in: ['movie', 'tv'] });
-        expect(arg.orderBy).toEqual({ createdAt: 'asc' });
+        expect(arg?.where?.mediaId).toEqual({ in: [550, 1399] });
+        expect(arg?.where?.mediaType).toEqual({ in: ['movie', 'tv'] });
+        expect(arg?.orderBy).toEqual({ createdAt: 'asc' });
     });
 });

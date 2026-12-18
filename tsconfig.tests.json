@@ -1,0 +1,27 @@
+{
+  // Type check of the test code: `npm run typecheck:tests`.
+  //
+  // Separate from the application's check (`npx tsc --noEmit -p .`), which
+  // leaves `__tests__/` and `vitest.config.ts` out. Every strictness setting
+  // is inherited from `tsconfig.json`; nothing is relaxed here.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The tests run in Node.js (package.json "engines"), not in the browsers
+    // the application's `es5` target is written for.
+    "target": "ES2022"
+  },
+  "include": [
+    // The project's ambient declarations - the same ones the application's
+    // check reads, so that a session or a route has the same type in both.
+    "next-env.d.ts",
+    "next-auth.d.ts",
+    // Tests, their helpers and fixtures, and the Vitest configuration.
+    // Application files come in through what these import.
+    "__tests__/**/*.ts",
+    "__tests__/**/*.tsx",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

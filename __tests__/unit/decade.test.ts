@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   SUPPORTED_DECADES,
   isDecade,
-  decadeLabel,
-  decadeRange,
 } from '@/lib/decade';
 
 describe('SUPPORTED_DECADES', () => {
@@ -35,19 +33,5 @@ describe('isDecade', () => {
     expect(isDecade(undefined)).toBe(false);
     expect(isDecade(NaN)).toBe(false);
     expect(isDecade(1980.5)).toBe(false);
-  });
-});
-
-describe('decadeLabel', () => {
-  it('formats decade with "s" suffix', () => {
-    expect(decadeLabel(1980)).toBe('1980s');
-    expect(decadeLabel(2020)).toBe('2020s');
-  });
-});
-
-describe('decadeRange', () => {
-  it('returns inclusive 10-year range', () => {
-    expect(decadeRange(1990)).toEqual({ startYear: 1990, endYear: 1999 });
-    expect(decadeRange(2020)).toEqual({ startYear: 2020, endYear: 2029 });
   });
 });

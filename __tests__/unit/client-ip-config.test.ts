@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // The settings that say whose word about a caller's network address is
 // believed (`readClientIpConfig` in `lib/env.ts`). Production must choose
@@ -24,7 +24,7 @@ async function loadEnv(): Promise<Env> {
 const production = (vars: Vars): Vars => ({ NODE_ENV: "production", NEXTAUTH_SECRET, RATE_LIMIT_KEY_SECRET: LIMITER_SECRET, ...vars });
 const messageOf = (run: () => unknown) => { try { run(); return null; } catch (e) { return (e as Error).message; } };
 
-let warned: ReturnType<typeof vi.spyOn>;
+let warned: MockInstance<typeof console.warn>;
 beforeEach(() => { warned = vi.spyOn(console, "warn").mockImplementation(() => {}); });
 afterEach(() => { warned.mockRestore(); vi.unstubAllEnvs(); });
 

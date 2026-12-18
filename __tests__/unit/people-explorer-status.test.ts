@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { wireToStatus } from '@/components/people-explorer';
+import { wireToStatus } from '@/components/people/people-types';
 
 // Pins the People-specific wire → TLibraryStatus derivation (Phase C.1).
 //

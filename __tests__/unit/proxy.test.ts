@@ -18,6 +18,9 @@ beforeEach(() => {
 });
 
 describe("proxy - /session-expired always reaches its own handler", () => {
+    // The reading of the cookie is replaced here (`getToken`) and says "no token" in the
+    // first three tests: they differ in the request only. How the real library reads
+    // each of these cookies: `__tests__/unit/session-state.test.ts`.
     it("a session cookie that does not decode (the proxy sees no token): let through - the handler is what removes that cookie", async () => {
         const res = await visit("/session-expired", "next-auth.session-token=not-a-token");
 

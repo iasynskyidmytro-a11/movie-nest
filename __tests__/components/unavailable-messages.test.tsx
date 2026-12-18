@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 
 // Two more forms that can meet a limit which could not be checked: the page
 // behind the emailed sign-in link, and "Delete Account" in Settings. Both
@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("
 import { EmailLinkSignIn } from "@/components/email-link-sign-in";
 import { DeleteAccountForm } from "@/components/delete-account-form";
 import { signIn } from "next-auth/react";
+import { responseOf } from "../helpers/fetch-replies";
 
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 
@@ -24,7 +25,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    cleanup();
     vi.unstubAllGlobals();
 });
 
@@ -55,7 +55,7 @@ describe("the page of the emailed link", () => {
 
 describe("Delete Account in Settings", () => {
     const answer = (status: number, body: unknown) =>
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })));
+        vi.stubGlobal("fetch", vi.fn(async () => responseOf({ status, body })));
 
     async function pressSend() {
         render(<DeleteAccountForm />);

@@ -20,10 +20,3 @@ export function isDecade(value: unknown): value is Decade {
 export function decadeLabel(decade: Decade): string {
   return `${decade}s`;
 }
-
-// Returns the inclusive year range for a decade. Used by the TMDB discover
-// query (first_air_date.gte / first_air_date.lte) and by UI components that
-// surface the range to the user.
-export function decadeRange(decade: Decade): { startYear: number; endYear: number } {
-  return { startYear: decade, endYear: decade + 9 };
-}

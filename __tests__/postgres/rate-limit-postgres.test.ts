@@ -1,15 +1,7 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import fs from "fs";
-import net from "net";
-import path from "path";
-import { spawnSync } from "child_process";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
 import { PrismaClient } from "@prisma/client";
-import {
-    checkTestDatabaseUrl,
-    checkConnectedTestDatabase,
-    testDatabaseRefusal,
-    TEST_USER_EMAIL_DOMAIN,
-} from "@/lib/test-database-guard";
+import { TEST_USER_EMAIL_DOMAIN } from "@/lib/test-database-guard";
+import { openTestDatabase, appDatabase, sleep, withStoppedDatabase, type TestDatabase } from "../helpers/test-database";
 
 /**
  * The request limiter against a REAL PostgreSQL: the migration, the one
@@ -20,15 +12,8 @@ import {
  * end both routes that send mail with the real mail library and a mail
  * server made for the test (nothing is sent anywhere).
  *
- * Runs only when TEST_DATABASE_URL names a throwaway database, and only
- * after `lib/test-database-guard.ts` has accepted both the connection
- * string and the database behind it (this computer, a server other than the
- * app's, a marker a person put there, no foreign data). Without the
- * variable every test here is skipped. How to set one up:
- * `docs/agent-operations/TESTING_STRATEGY.md`.
- *
- * What this file does to that database, and nothing more:
- *   - `prisma migrate deploy` (pending migrations only; never a reset);
+ * The database: `__tests__/helpers/test-database.ts`. What this file does to
+ * it beyond that start:
  *   - writes and deletes rows of "RateLimitCounter" (the table holds
  *     nothing else than such counters);
  *   - takes short locks on that table and its rows;
@@ -39,23 +24,19 @@ import {
  *     a counter above its limit or below zero);
  *   - writes and deletes rows of "EmailSignIn" for invented addresses, and
  *     one test user (an address of the test domain), deleted again.
- *
- * The app's own database client is never created here: the limiter gets the
- * client below instead.
  */
 
+// Read here for two tests only: a client that looks into another schema, and
+// the check that the log holds nothing of this address. Whether the database
+// may be used at all is decided in `openTestDatabase`.
 const TEST_URL = (process.env.TEST_DATABASE_URL ?? "").trim();
-const enabled = TEST_URL !== "";
 
 const shared = vi.hoisted(() => ({
-    client: null as any,
     SECRET: "a-key-secret-for-the-postgres-tests-0123456789",
     ENTRY_SECRET: "entry-secret-for-the-postgres-tests-0123456789",
     trust:  { trust: "none" } as unknown,
 }));
-vi.mock("@/lib/prisma", () => ({
-    prisma: new Proxy({}, { get: (_target, property) => shared.client[property] }),
-}));
+vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
 vi.mock("@/lib/env", () => ({
     rateLimitConfig: () => ({ store: "postgres", keySecret: shared.SECRET }),
     // Whose word about a caller's address is believed - the test's to set.
@@ -98,46 +79,11 @@ const HOUR = 60 * MIN;
 // every test here may take its time.
 vi.setConfig({ testTimeout: 60_000 });
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The app's own connection strings, from wherever they are kept - only to make sure this is NOT one of them. */
-function workingConnectionStrings(): Array<string | undefined> {
-    const found: Array<string | undefined> = [process.env.DATABASE_URL, process.env.DIRECT_URL];
-    for (const file of [".env", ".env.local"]) {
-        let text: string;
-        try {
-            text = fs.readFileSync(path.join(process.cwd(), file), "utf8");
-        } catch {
-            continue;
-        }
-        for (const line of text.split(/\r?\n/)) {
-            const match = /^\s*(?:DATABASE_URL|DIRECT_URL)\s*=\s*(.*)$/.exec(line);
-            if (match) found.push(match[1].trim().replace(/^["']|["']$/g, ""));
-        }
-    }
-    return found;
-}
-
-function prismaCli(args: string[]) {
-    const run = spawnSync(process.execPath, [path.join("node_modules", "prisma", "build", "index.js"), ...args], {
-        cwd:      process.cwd(),
-        encoding: "utf8",
-        // Both names point at the test database for this child process only.
-        env:      { ...process.env, DATABASE_URL: TEST_URL, DIRECT_URL: TEST_URL },
-    });
-    const password = (() => { try { return new URL(TEST_URL).password; } catch { return ""; } })();
-    const output = `${run.stdout}${run.stderr}`;
-    return { status: run.status, output: password ? output.split(password).join("***") : output };
-}
-
-describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
-    let database = "";
+describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
+    let db: TestDatabase;
     let raw: PrismaClient;        // the test's own hands: setup, inspection - and "instance one"
     let second: PrismaClient;     // a second connection pool: "instance two"
-    let locker: PrismaClient;     // holds locks
     let store: PostgresStore;
-    let migrate = { status: null as number | null, output: "" };
-    let drift   = { status: null as number | null, output: "" };
 
     let scopes = 0;
     /** A key of its own for every test: a new limit name each time. */
@@ -160,99 +106,71 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         INSERT INTO "RateLimitCounter" ("keyHash", "scope", "count", "windowEndsAt")
         VALUES (${key.hash}, ${key.scope}, ${count}::int, date_trunc('milliseconds', clock_timestamp()) + ${endsInMs}::int * interval '1 millisecond')
         ON CONFLICT ("keyHash") DO UPDATE SET "count" = EXCLUDED."count", "windowEndsAt" = EXCLUDED."windowEndsAt"`;
-    const rowsInTable = async () => Number((await raw.$queryRaw<Array<{ n: number }>>`SELECT CAST(count(*) AS int) AS n FROM "RateLimitCounter"`)[0].n);
+    /** How many counters the table holds - of one limit, or of all of them. */
+    const counters = (scope?: string) => raw.rateLimitCounter.count({ where: { scope } });
 
     /** A client that counts the statements the store sends through it. */
-    function counting(client: PrismaClient) {
+    function counting(real: PrismaClient) {
         const sent = { queries: 0, executes: 0 };
-        const db = {
-            $queryRaw:   (strings: TemplateStringsArray, ...values: unknown[]) => { sent.queries++;  return (client.$queryRaw as any)(strings, ...values); },
-            $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => { sent.executes++; return (client.$executeRaw as any)(strings, ...values); },
+        const client = {
+            $queryRaw:   (strings: TemplateStringsArray, ...values: unknown[]) => { sent.queries++;  return (real.$queryRaw as any)(strings, ...values); },
+            $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => { sent.executes++; return (real.$executeRaw as any)(strings, ...values); },
         };
-        return { db: db as any, sent };
+        return { client: client as any, sent };
     }
 
     /** Runs `body` while another connection holds a transaction open in which `hold` was carried out. */
     function whileHeld<T>(hold: (tx: any) => Promise<unknown>, body: () => Promise<T>): Promise<T> {
-        return locker.$transaction(
-            async (tx) => {
-                await hold(tx);
-                return body();
-            },
-            { timeout: 25_000, maxWait: 10_000 },
-        );
+        return db.inTransaction(async (tx) => {
+            await hold(tx);
+            return body();
+        });
     }
 
-    /** Runs `body` with a client pointed at an address where nothing listens. */
-    async function withStoppedDatabase<T>(body: (stopped: PrismaClient) => Promise<T>): Promise<T> {
-        const port = await new Promise<number>((resolve) => {
-            const probe = net.createServer();
-            probe.listen(0, "127.0.0.1", () => {
-                const { port: free } = probe.address() as net.AddressInfo;
-                probe.close(() => resolve(free));
-            });
-        });
-        const stopped = new PrismaClient({
-            datasources: { db: { url: `postgresql://nobody:not-a-real-password@127.0.0.1:${port}/none?connect_timeout=2` } },
-            log:         [],
-        });
+    /**
+     * While `body` runs the DATABASE refuses every statement that would
+     * leave a counter of `scope` above `max` or below zero - at any
+     * moment, also one no test could look at. A refused statement fails
+     * the call that sent it, and so the test.
+     */
+    async function withBounds<T>(scope: string, max: number, body: () => Promise<T>): Promise<T> {
+        if (!/^[a-z0-9:-]+$/.test(scope) || !Number.isInteger(max)) throw new Error("not a limit's name and a whole number");
+        await raw.$executeRawUnsafe(
+            `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "test_counter_bounds" CHECK ("scope" <> '${scope}' OR "count" BETWEEN 0 AND ${max})`,
+        );
         try {
-            return await body(stopped);
+            return await body();
         } finally {
-            await stopped.$disconnect().catch(() => {});
+            await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`);
         }
     }
 
-    let errors: ReturnType<typeof vi.spyOn>;
-    let warns: ReturnType<typeof vi.spyOn>;
+    let errors: MockInstance<typeof console.error>;
+    let warns: MockInstance<typeof console.warn>;
     const everythingLogged: string[] = [];
-    const logged = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map((call: unknown[]) => call.map(String).join(" "));
+    const logged = (spy: MockInstance<typeof console.error>) => spy.mock.calls.map((call: unknown[]) => call.map(String).join(" "));
 
     beforeAll(async () => {
-        // 1. The connection string - before any connection exists.
-        const url = checkTestDatabaseUrl(TEST_URL, process.env, workingConnectionStrings());
-        if (!url.ok) throw testDatabaseRefusal(url.reasons);
-        database = url.target.database;
-
-        // 2. The database behind it - read-only, before anything is changed.
-        raw = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-        const before = await checkConnectedTestDatabase(raw, database);
-        if (before.length > 0) {
-            await raw.$disconnect();
-            throw testDatabaseRefusal(before);
-        }
-
-        // 3. Pending migrations only. `migrate deploy` never resets anything.
-        migrate = prismaCli(["migrate", "deploy"]);
-        if (migrate.status !== 0) throw new Error(`prisma migrate deploy failed on the test database:\n${migrate.output}`);
-        drift = prismaCli(["migrate", "diff", "--from-url", TEST_URL, "--to-schema-datamodel", "prisma/schema.prisma", "--exit-code"]);
-
-        // 4. Now that the tables exist: still nothing foreign in them?
-        const after = await checkConnectedTestDatabase(raw, database);
-        if (after.length > 0) throw testDatabaseRefusal(after);
-
-        second = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-        locker = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-        shared.client = raw;
+        db = await openTestDatabase("rate-limit");
+        raw = db.raw;
+        second = db.connect();
         store = new PostgresStore(raw);
         await raw.$executeRaw`DELETE FROM "RateLimitCounter"`;
     }, 180_000);
 
     afterAll(async () => {
-        if (raw) {
+        if (db) {
             await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`).catch(() => {});
             await raw.$executeRaw`DELETE FROM "RateLimitCounter"`.catch(() => {});
             await raw.$executeRaw`DELETE FROM "EmailSignIn"`.catch(() => {});
             await raw.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "s303_without_table"`).catch(() => {});
-            await raw.$disconnect();
+            await db.close();
         }
-        if (second) await second.$disconnect();
-        if (locker) await locker.$disconnect();
     });
 
     beforeEach(() => {
         resetRateLimitForTests();
-        shared.client = raw;
+        appDatabase.client = raw;
         errors = vi.spyOn(console, "error").mockImplementation(() => {});
         warns  = vi.spyOn(console, "warn").mockImplementation(() => {});
     });
@@ -267,9 +185,9 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
     describe("the migration", () => {
         it("applies cleanly, and the database then matches the schema exactly", () => {
-            expect(migrate.status).toBe(0);
-            expect(drift.output).toMatch(/No difference detected/i);
-            expect(drift.status).toBe(0);
+            expect(db.migrate.status).toBe(0);
+            expect(db.drift.output).toMatch(/No difference detected/i);
+            expect(db.drift.status).toBe(0);
         });
 
         it("the table is what the plan said: a 32-byte key, a name, a count, an end with a time zone - and two indexes", async () => {
@@ -345,8 +263,8 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         it("a closed key is refused with ONE statement, and without waiting for a lock somebody else holds on its row", async () => {
             const key = keyOf(newScope(), "k");
             await put(key, 3, 40 * SEC);
-            const { db, sent } = counting(raw);
-            const counted = new PostgresStore(db);
+            const { client, sent } = counting(raw);
+            const counted = new PostgresStore(client);
 
             const took = await whileHeld(
                 (tx) => tx.$queryRaw`SELECT 1 FROM "RateLimitCounter" WHERE "keyHash" = ${key.hash} FOR UPDATE`,
@@ -510,15 +428,10 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             expect((await one.peek(key, 3)).allowed).toBe(false);
 
             // "Restart": a new pool, a new store object - nothing kept in memory.
-            const fresh = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
-            try {
-                const restarted = new PostgresStore(fresh);
-                const verdict = await restarted.consume(key, 3, HOUR);
-                expect(verdict.allowed).toBe(false);
-                expect(verdict.retryAfterMs).toBeGreaterThan(HOUR - 10_000);
-            } finally {
-                await fresh.$disconnect();
-            }
+            const restarted = new PostgresStore(db.connect());
+            const verdict = await restarted.consume(key, 3, HOUR);
+            expect(verdict.allowed).toBe(false);
+            expect(verdict.retryAfterMs).toBeGreaterThan(HOUR - 10_000);
         });
     });
 
@@ -528,8 +441,8 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         it("the loser gets no row, reads the time left with ONE more statement, is refused - and wrote nothing", async () => {
             const key = keyOf(newScope(), "k");
             await put(key, 2, 40 * SEC);                        // 2 of 3
-            const { db, sent } = counting(raw);
-            const loser = new PostgresStore(db);
+            const { client, sent } = counting(raw);
+            const loser = new PostgresStore(client);
 
             // Another request takes the last place and commits half a second later.
             let pending!: Promise<{ allowed: boolean; retryAfterMs: number | null }>;
@@ -603,8 +516,6 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             SELECT sha256(convert_to(${scope}::text || g::text, 'UTF8')), ${scope}::text, 1,
                    clock_timestamp() + ${endsInSeconds}::int * interval '1 second'
             FROM generate_series(1, ${rows}::int) g`;
-        const countOf = async (scope: string) => Number((await raw.$queryRaw<Array<{ n: number }>>`
-            SELECT CAST(count(*) AS int) AS n FROM "RateLimitCounter" WHERE "scope" = ${scope}`)[0].n);
 
         beforeEach(async () => { await raw.$executeRaw`DELETE FROM "RateLimitCounter"`; });
 
@@ -612,12 +523,12 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             const ended = newScope(), running = newScope();
             await bulk(ended, 2 * CLEANUP_BATCH_ROWS + 345, -5);
             await bulk(running, 25, 600);
-            const { db, sent } = counting(raw);
+            const { client, sent } = counting(raw);
 
-            expect(await new PostgresStore(db).cleanup()).toEqual({ removed: 2 * CLEANUP_BATCH_ROWS + 345, more: false });
+            expect(await new PostgresStore(client).cleanup()).toEqual({ removed: 2 * CLEANUP_BATCH_ROWS + 345, more: false });
             expect(sent.executes).toBe(3);                      // 1000 + 1000 + 345
-            expect(await countOf(ended)).toBe(0);
-            expect(await countOf(running)).toBe(25);
+            expect(await counters(ended)).toBe(0);
+            expect(await counters(running)).toBe(25);
         });
 
         it("one run takes at most 50 batches and says that more is left; the next run finishes", async () => {
@@ -625,9 +536,9 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             await bulk(ended, CLEANUP_MAX_BATCHES * CLEANUP_BATCH_ROWS + 1, -5);
 
             expect(await store.cleanup()).toEqual({ removed: CLEANUP_MAX_BATCHES * CLEANUP_BATCH_ROWS, more: true });
-            expect(await countOf(ended)).toBe(1);
+            expect(await counters(ended)).toBe(1);
             expect(await store.cleanup()).toEqual({ removed: 1, more: false });
-            expect(await rowsInTable()).toBe(0);
+            expect(await counters()).toBe(0);
         });
 
         it("an empty table: nothing happens, nothing fails", async () => {
@@ -702,24 +613,6 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         const newBox = () => ({ scope: "email-signin:request:email", id: `giveback-${Date.now().toString(36)}-${++boxes}@example.com` });
         const endOf = async (key: StoreKey): Promise<Date | null> => (await raw.$queryRaw<Array<{ ends: Date }>>`
             SELECT "windowEndsAt" AS ends FROM "RateLimitCounter" WHERE "keyHash" = ${key.hash}`)[0]?.ends ?? null;
-
-        /**
-         * While `body` runs the DATABASE refuses every statement that would
-         * leave a counter of `scope` above `max` or below zero - at any
-         * moment, also one no test could look at. A refused statement fails
-         * the call that sent it, and so the test.
-         */
-        async function withBounds<T>(scope: string, max: number, body: () => Promise<T>): Promise<T> {
-            if (!/^[a-z0-9:-]+$/.test(scope) || !Number.isInteger(max)) throw new Error("not a limit's name and a whole number");
-            await raw.$executeRawUnsafe(
-                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "test_counter_bounds" CHECK ("scope" <> '${scope}' OR "count" BETWEEN 0 AND ${max})`,
-            );
-            try {
-                return await body();
-            } finally {
-                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`);
-            }
-        }
 
         it("frees exactly one place and leaves the end of the window where it was - for a request that made the row, one that added to it, and one that began a new window over an old row", async () => {
             const key = keyOf(newScope(), "k");
@@ -796,8 +689,8 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
         it("the right of ONE request, used again - in a row and at the same moment: one statement reaches the database, one place comes back", async () => {
             const box = newBox();
-            const { db, sent } = counting(raw);
-            shared.client = db;
+            const { client, sent } = counting(raw);
+            appDatabase.client = client;
             await consumeReturnable(box, 5, HOUR);
             await consumeReturnable(box, 5, HOUR);
             const third = await consumeReturnable(box, 5, HOUR);
@@ -987,11 +880,11 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             const counted = await consumeReturnable(box, 5, HOUR);
 
             const outcome = await withStoppedDatabase(async (stopped) => {
-                shared.client = stopped;
+                appDatabase.client = stopped;
                 try {
                     return await counted.giveBack!();
                 } finally {
-                    shared.client = raw;
+                    appDatabase.client = raw;
                 }
             });
 
@@ -1156,7 +1049,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
         it("through the limiter's own functions: the same refusal, and no quiet switch to counting in memory", async () => {
             await withStoppedDatabase(async (stopped) => {
-                shared.client = stopped;
+                appDatabase.client = stopped;
                 resetRateLimitForTests();
 
                 await expect(consume({ scope: "test-through-limiter", id: "k" }, 3, HOUR))
@@ -1169,29 +1062,35 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
     // ── the route for the sign-in email on top of it ─────────────────────────
 
-    describe("POST /api/email-signin/request with its limits in PostgreSQL", () => {
-        const HOME = "203.0.113.7", OTHER = "198.51.100.20";
-        type Answer = { status: number; retryAfter: number | null; body: { error?: string; code?: string; retryAfterSeconds?: number; ok?: boolean } };
-        let POST: (request: Request) => Promise<Response>;
+    const HOME = "203.0.113.7", OTHER = "198.51.100.20";
+    const IP_SCOPE = "email-signin:request:ip", ADDRESS_SCOPE = "email-signin:request:email";
+    // The route as the app has it loaded at the moment: each group of its tests takes it anew.
+    let POST: (request: Request) => Promise<Response>;
 
-        /** `ip`: the address of the connection, as `server.js` writes it onto the request (null: no stamp). */
+    /** A request for a sign-in email. `ip`: the address of the connection, as `server.js` writes it onto the request (null: no stamp). */
+    function signInEmailRequest(email: string, ip: string | null, extraHeaders: Record<string, string> = {}): Promise<Response> {
+        const payload = JSON.stringify({ email });
+        return POST(new Request("http://localhost:3000/api/email-signin/request", {
+            method:  "POST",
+            headers: {
+                "Content-Type":    "application/json",
+                "Content-Length":  String(Buffer.byteLength(payload)),
+                ...(ip === null ? {} : { "x-movienest-peer-address": ip }),
+                ...extraHeaders,
+            },
+            body: payload,
+        }));
+    }
+
+    describe("POST /api/email-signin/request with its limits in PostgreSQL", () => {
+        type Answer = { status: number; retryAfter: number | null; body: { error?: string; code?: string; retryAfterSeconds?: number; ok?: boolean } };
+
         async function ask(email: string, ip: string | null = HOME, extraHeaders: Record<string, string> = {}): Promise<Answer> {
-            const payload = JSON.stringify({ email });
-            const res = await POST(new Request("http://localhost:3000/api/email-signin/request", {
-                method:  "POST",
-                headers: {
-                    "Content-Type":    "application/json",
-                    "Content-Length":  String(Buffer.byteLength(payload)),
-                    ...(ip === null ? {} : { "x-movienest-peer-address": ip }),
-                    ...extraHeaders,
-                },
-                body: payload,
-            }));
+            const res = await signInEmailRequest(email, ip, extraHeaders);
             const header = res.headers.get("Retry-After");
             return { status: res.status, retryAfter: header === null ? null : Number(header), body: await res.json() };
         }
         const counter = (scope: string, id: string) => stored(keyOf(scope, id));
-        const IP_SCOPE = "email-signin:request:ip", ADDRESS_SCOPE = "email-signin:request:email";
         const sent = () => vi.mocked(requestEmailSignIn).mock.calls.length;
 
         beforeEach(async () => {
@@ -1275,7 +1174,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
         it("the store fails between the two limits: 503, nothing is sent, the network address stays counted, the address is untouched", async () => {
             let statements = 0;
-            shared.client = {
+            appDatabase.client = {
                 // The first statement (the per-IP limit) goes through, the second fails.
                 $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
                     ++statements === 1
@@ -1302,7 +1201,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             for (let i = 0; i < 4; i++) expect((await ask("user@example.com")).status).toBe(200);
 
             await withStoppedDatabase(async (stopped) => {
-                shared.client = stopped;
+                appDatabase.client = stopped;
                 resetRateLimitForTests();
                 for (let i = 0; i < 3; i++) {
                     const answer = await ask("user@example.com");
@@ -1312,7 +1211,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             });
             expect(sent()).toBe(4);
 
-            shared.client = raw;
+            appDatabase.client = raw;
             resetRateLimitForTests();                                                     // "the process restarted" as well
             expect((await ask("user@example.com")).status).toBe(200);                     // the fifth
             expect((await ask("user@example.com")).status).toBe(429);                     // the outage bought nothing
@@ -1339,8 +1238,6 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         // decides which counter is used, and a request without a trustworthy
         // address makes no row at all.
 
-        const ipRows = async () => Number((await raw.$queryRaw<Array<{ n: number }>>`
-            SELECT CAST(count(*) AS int) AS n FROM "RateLimitCounter" WHERE "scope" = ${IP_SCOPE}`)[0].n);
         const forged = (n: number) => ({
             "x-forwarded-for":       `198.51.100.${n}, 198.51.100.${n + 100}`,
             "x-real-ip":             `198.51.100.${n}`,
@@ -1354,7 +1251,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             for (let i = 0; i < 11; i++) statuses.push((await ask(`forger${i}@example.com`, HOME, forged(i + 1))).status);
 
             expect(statuses).toEqual([...Array(10).fill(200), 429]);
-            expect(await ipRows()).toBe(1);
+            expect(await counters(IP_SCOPE)).toBe(1);
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(10);
             for (let i = 1; i <= 11; i++) expect(await counter(IP_SCOPE, `198.51.100.${i}`)).toBeNull();
         });
@@ -1365,7 +1262,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
             expect(statuses.filter((status) => status === 200)).toHaveLength(10);
             expect(statuses.filter((status) => status === 429)).toHaveLength(20);
-            expect(await ipRows()).toBe(1);
+            expect(await counters(IP_SCOPE)).toBe(1);
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(10);
         });
 
@@ -1383,16 +1280,16 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             }
 
             expect((await ask("v6-eleven@example.com", "2001:DB8:1:2:FFFF::1")).status).toBe(429);
-            expect(await ipRows()).toBe(1);
+            expect(await counters(IP_SCOPE)).toBe(1);
             expect((await counter(IP_SCOPE, "2001:db8:1:2::/64"))!.count).toBe(10);
             expect((await ask("v6-neighbour@example.com", "2001:db8:1:3::1")).status).toBe(200);
-            expect(await ipRows()).toBe(2);
+            expect(await counters(IP_SCOPE)).toBe(2);
         });
 
         it("an IPv4 address written as IPv6 uses the IPv4 address's counter", async () => {
             for (let i = 0; i < 6; i++) await ask(`mapped${i}@example.com`, i % 2 ? "::ffff:203.0.113.7" : HOME);
 
-            expect(await ipRows()).toBe(1);
+            expect(await counters(IP_SCOPE)).toBe(1);
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(6);
         });
 
@@ -1408,7 +1305,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 }
             }
 
-            expect(await rowsInTable()).toBe(0);
+            expect(await counters()).toBe(0);
             expect(sent()).toBe(0);
         });
 
@@ -1422,16 +1319,18 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(3);
             expect((await counter(IP_SCOPE, OTHER))!.count).toBe(2);
 
-            // Round the proxy, claiming to be HOME: counted as the connection it really is.
-            for (let i = 0; i < 4; i++) await ask(`direct${i}@example.com`, "192.0.2.77", { "x-real-ip": HOME, ...forged(9) });
+            // Round the proxy, claiming to be HOME in the very header the proxy is believed in
+            // (last, so that it is not replaced by the forged one): counted as the connection it really is.
+            for (let i = 0; i < 4; i++) await ask(`direct${i}@example.com`, "192.0.2.77", { ...forged(9), "x-real-ip": HOME });
             expect((await counter(IP_SCOPE, "192.0.2.77"))!.count).toBe(4);
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(3);                       // untouched
+            expect(await counter(IP_SCOPE, "198.51.100.9")).toBeNull();                   // and no forged address has a counter
 
             // The proxy itself without the header: no address, no row.
-            const rowsBefore = await rowsInTable();
+            const rowsBefore = await counters();
             expect((await ask("silent@example.com", "10.0.0.5")).status).toBe(503);
             expect((await ask("silent@example.com", "10.0.0.5", { "x-real-ip": "198.51.100.1, 203.0.113.7" })).status).toBe(503);
-            expect(await rowsInTable()).toBe(rowsBefore);
+            expect(await counters()).toBe(rowsBefore);
         });
 
         it("an entry point with a secret: without the right secret there is no address - with it, the entry point's header counts", async () => {
@@ -1444,12 +1343,12 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
             // An internal caller, or one that goes round the entry point: it can
             // name any address, but not the secret.
-            const rowsBefore = await rowsInTable();
+            const rowsBefore = await counters();
             const without = await ask("round@example.com", "10.0.0.9", { "x-movienest-client-ip": HOME });
             const guessed = await ask("round@example.com", "10.0.0.9", entry(HOME, "a-guess-at-the-secret-0123456789-0123456789"));
             const twice   = await ask("round@example.com", "10.0.0.9", { "x-movienest-client-ip": HOME, "x-movienest-entry-secret": `${shared.ENTRY_SECRET}, ${shared.ENTRY_SECRET}` });
             expect([without.status, guessed.status, twice.status]).toEqual([503, 503, 503]);
-            expect(await rowsInTable()).toBe(rowsBefore);
+            expect(await counters()).toBe(rowsBefore);
             expect(await counter(IP_SCOPE, "10.0.0.9")).toBeNull();                       // the connection's address is no substitute
             expect((await counter(IP_SCOPE, HOME))!.count).toBe(3);
 
@@ -1464,15 +1363,12 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         // providers that deliver both to one mailbox: one row, whichever
         // spelling is asked for, whichever network address asks.
 
-        const addressRows = async () => Number((await raw.$queryRaw<Array<{ n: number }>>`
-            SELECT CAST(count(*) AS int) AS n FROM "RateLimitCounter" WHERE "scope" = ${ADDRESS_SCOPE}`)[0].n);
-
         it("ten spellings of one Proton mailbox from five network addresses: ONE counter, five emails, then refused", async () => {
             const statuses: number[] = [];
             for (let i = 0; i < 10; i++) statuses.push((await ask(`victim+${i}@proton.me`, `203.0.113.${20 + (i % 5)}`)).status);
 
             expect(statuses).toEqual([...Array(5).fill(200), ...Array(5).fill(429)]);
-            expect(await addressRows()).toBe(1);
+            expect(await counters(ADDRESS_SCOPE)).toBe(1);
             expect((await counter(ADDRESS_SCOPE, "victim@proton.me"))!.count).toBe(5);
             for (let i = 0; i < 10; i++) expect(await counter(ADDRESS_SCOPE, `victim+${i}@proton.me`)).toBeNull();
             expect(sent()).toBe(5);
@@ -1484,14 +1380,14 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
             expect(statuses.filter((status) => status === 200)).toHaveLength(5);
             expect(statuses.filter((status) => status === 429)).toHaveLength(25);
-            expect(await addressRows()).toBe(1);
+            expect(await counters(ADDRESS_SCOPE)).toBe(1);
             expect((await counter(ADDRESS_SCOPE, "burst@fastmail.com"))!.count).toBe(5);
         });
 
         it("where no rule of the provider is known every spelling keeps a counter of its own", async () => {
             for (let i = 0; i < 4; i++) expect((await ask(`person+${i}@outlook.com`)).status).toBe(200);
 
-            expect(await addressRows()).toBe(4);
+            expect(await counters(ADDRESS_SCOPE)).toBe(4);
             expect((await counter(ADDRESS_SCOPE, "person+0@outlook.com"))!.count).toBe(1);
             expect(await counter(ADDRESS_SCOPE, "person@outlook.com")).toBeNull();
         });
@@ -1512,40 +1408,26 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
     // Nothing is sent anywhere.
 
     describe("a send that fails, and the limit of the address", () => {
-        const HOME = "203.0.113.7", OTHER = "198.51.100.20";
-        const IP_SCOPE = "email-signin:request:ip", BOX_SCOPE = "email-signin:request:email";
         const FAILED = { error: "We couldn't send the email. Please try again in a few minutes." };
-        const ENV = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "FROM_EMAIL", "NEXTAUTH_SECRET"];
-        const savedEnv: Record<string, string | undefined> = {};
-        let POST: (request: Request) => Promise<Response>;
         // The copies the route itself uses. An earlier test of this file
         // loads the app a second time ("a copy started later"), so what was
         // imported at the top of the file is no longer what a route runs.
         let actual: typeof import("@/lib/auth/email-signin");
         let mailer: typeof import("@/lib/mailer");
-        let quiet: ReturnType<typeof vi.spyOn>;
+        let quiet: MockInstance<typeof console.log>;
 
         async function ask(email: string, ip: string = HOME): Promise<{ status: number; body: Record<string, unknown> }> {
-            const payload = JSON.stringify({ email });
-            const res = await POST(new Request("http://localhost:3000/api/email-signin/request", {
-                method:  "POST",
-                headers: {
-                    "Content-Type":             "application/json",
-                    "Content-Length":           String(Buffer.byteLength(payload)),
-                    "x-movienest-peer-address": ip,
-                },
-                body: payload,
-            }));
+            const res = await signInEmailRequest(email, ip);
             return { status: res.status, body: await res.json() };
         }
-        const boxKey   = (email: string) => keyOf(BOX_SCOPE, emailLimitKey(email));
+        const boxKey   = (email: string) => keyOf(ADDRESS_SCOPE, emailLimitKey(email));
         const boxCount = async (email: string) => (await stored(boxKey(email)))?.count ?? null;
         const ipCount  = async (ip: string) => (await stored(keyOf(IP_SCOPE, ip)))?.count ?? null;
         /** The mail settings of the app point at this port - of THIS computer - from now on. */
         const mailAt = (port: number) => {
             // These tests talk to a mail server made for them and to nothing else.
             if (process.env.SMTP_HOST !== "127.0.0.1") throw new Error("the mail settings of the test do not point at this computer");
-            process.env.SMTP_PORT = String(port);
+            vi.stubEnv("SMTP_PORT", String(port));
         };
         const statusesOf = async (n: number, email: string, ip: string) => {
             const statuses: number[] = [];
@@ -1563,12 +1445,11 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             mailer = await import("@/lib/mailer");
             vi.mocked(requestEmailSignIn).mockReset();
             vi.mocked(requestEmailSignIn).mockImplementation(actual.requestEmailSignIn);
-            for (const name of ENV) savedEnv[name] = process.env[name];
-            process.env.SMTP_HOST       = "127.0.0.1";
-            process.env.SMTP_USER       = "smtp-user-of-the-test";
-            process.env.SMTP_PASS       = "smtp-password-of-the-test";
-            process.env.FROM_EMAIL      = "noreply@sender-test.example";
-            process.env.NEXTAUTH_SECRET = "a-server-secret-for-the-postgres-tests-0123456789";
+            vi.stubEnv("SMTP_HOST", "127.0.0.1");
+            vi.stubEnv("SMTP_USER", "smtp-user-of-the-test");
+            vi.stubEnv("SMTP_PASS", "smtp-password-of-the-test");
+            vi.stubEnv("FROM_EMAIL", "noreply@sender-test.example");
+            vi.stubEnv("NEXTAUTH_SECRET", "a-server-secret-for-the-postgres-tests-0123456789");
             mailer.configureMailerForTests({ connection: 400, greeting: 400, socket: 500, dns: 400, deadline: 2500 });
             // The mail server of these tests speaks no TLS: the one exception lib/mailer.ts
             // has, for a test and a literal address of this computer.
@@ -1580,11 +1461,8 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
             quiet.mockRestore();
             mailer.resetMailerForTests();
             await stopAllSmtp();
-            for (const name of ENV) {
-                if (savedEnv[name] === undefined) delete process.env[name];
-                else process.env[name] = savedEnv[name];
-            }
-            shared.client = raw;
+            vi.unstubAllEnvs();
+            appDatabase.client = raw;
             await raw.$executeRaw`DELETE FROM "EmailSignIn"`;
         });
 
@@ -1703,18 +1581,14 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         it("thirty at the same moment for six addresses, the mail server down: every address ends at zero, none above five at any moment", async () => {
             const stub = await startSmtp({ greet: false });
             mailAt(stub.port);
-            await raw.$executeRawUnsafe(
-                `ALTER TABLE "RateLimitCounter" ADD CONSTRAINT "test_counter_bounds" CHECK ("scope" <> '${BOX_SCOPE}' OR "count" BETWEEN 0 AND 5)`,
-            );
-            try {
+
+            await withBounds(ADDRESS_SCOPE, 5, async () => {
                 const answers = await Promise.all(Array.from({ length: 30 }, (_unused, i) =>
                     ask(`person${i % 6}@example.com`, `203.0.113.${60 + i}`)));
 
                 expect(answers.map((answer) => answer.status).sort()).toEqual(Array(30).fill(502));
                 for (let i = 0; i < 6; i++) expect(await boxCount(`person${i}@example.com`)).toBe(0);
-            } finally {
-                await raw.$executeRawUnsafe(`ALTER TABLE "RateLimitCounter" DROP CONSTRAINT IF EXISTS "test_counter_bounds"`);
-            }
+            });
         });
 
         it("the mail server fails, recovers, and fails in other ways: the counter is exactly the sends it took or may have taken", async () => {
@@ -1776,7 +1650,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 code: "P1001",
             }));
             let refused = 0;
-            shared.client = new Proxy(raw, {
+            appDatabase.client = new Proxy(raw, {
                 get(target, property) {
                     if (property === "$executeRaw") {
                         return (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -1814,9 +1688,8 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
         });
 
         it("an address with an account and one without: the same answer and the same counters after a failed send - and no address in what was logged", async () => {
-            const withAccount = `account-${Date.now().toString(36)}@${TEST_USER_EMAIL_DOMAIN}`;
-            const without     = `nobody-${Date.now().toString(36)}@${TEST_USER_EMAIL_DOMAIN}`;
-            await raw.user.create({ data: { email: withAccount, emailNormalized: withAccount } });
+            const withAccount = (await db.newUser("account")).email;
+            const without     = db.address("nobody");
             try {
                 mailAt(await closedPort());
                 const early = [await ask(withAccount, HOME), await ask(without, OTHER)];
@@ -1835,20 +1708,20 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 expect(said).not.toContain(TEST_USER_EMAIL_DOMAIN);
                 expect(said).not.toContain("User unknown");
             } finally {
-                await raw.user.deleteMany({ where: { email: withAccount } });
+                await db.removeUsers();
             }
         });
 
         // ── the confirmation email of an account deletion ────────────────────
 
         describe("POST /api/account/delete/request", () => {
-            const USER_SCOPE = "delete-request:user", MAILBOX_SCOPE = "delete-request:email";
+            const USER_SCOPE = "delete-request:user", MAILADDRESS_SCOPE = "delete-request:email";
             let DELETE_REQUEST: (request: NextRequest) => Promise<Response>;
 
             /** A signed-in account whose row is not in the database: the route is handed it by a stand-in. */
             function signedIn(id: string, email: string) {
                 vi.mocked(getServerSession).mockResolvedValue({ user: { id, email } } as any);
-                shared.client = new Proxy(raw, {
+                appDatabase.client = new Proxy(raw, {
                     get(target, property) {
                         if (property === "user") return { findUnique: async () => ({ email }) };
                         const value = (target as any)[property];
@@ -1874,7 +1747,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
                 expect(statuses).toEqual([502, 502, 502, 429]);
                 expect(await count(USER_SCOPE, "user-1")).toBe(3);
-                expect(await count(MAILBOX_SCOPE, "person@proton.me")).toBe(0);
+                expect(await count(MAILADDRESS_SCOPE, "person@proton.me")).toBe(0);
 
                 // Another account of the same mailbox is not made to pay for those failures.
                 const works = await startSmtp();
@@ -1882,7 +1755,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 signedIn("user-2", "Person+Shop@proton.me");
                 expect([await request(), await request(), await request(), await request()]).toEqual([200, 200, 200, 429]);
                 expect(works.messages).toHaveLength(3);
-                expect(await count(MAILBOX_SCOPE, "person@proton.me")).toBe(3);
+                expect(await count(MAILADDRESS_SCOPE, "person@proton.me")).toBe(3);
                 expect(await count(USER_SCOPE, "user-2")).toBe(3);
             });
 
@@ -1899,7 +1772,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
                 expect([await request(), await request()]).toEqual([502, 502]);
 
                 expect(await count(USER_SCOPE, "user-3")).toBe(2);
-                expect(await count(MAILBOX_SCOPE, "person@proton.me")).toBe(2);
+                expect(await count(MAILADDRESS_SCOPE, "person@proton.me")).toBe(2);
             });
 
             it("the mailbox's limit is full: an account that has asked nothing yet is refused, and that refusal costs the mailbox nothing more", async () => {
@@ -1911,7 +1784,7 @@ describe.skipIf(!enabled)("request limiter on PostgreSQL (TEST_DATABASE_URL)", (
 
                 expect(await request()).toBe(429);
 
-                expect(await count(MAILBOX_SCOPE, "person@proton.me")).toBe(3);
+                expect(await count(MAILADDRESS_SCOPE, "person@proton.me")).toBe(3);
                 expect(works.messages).toHaveLength(3);
             });
         });

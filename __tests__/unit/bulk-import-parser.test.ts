@@ -1,113 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseFilename,
-  groupIntoImportItems,
   analyzeDirectory,
   isEpisodeLikeFilename,
   type FileEntry,
 } from '@/lib/bulk-import-parser';
 
 describe('parseFilename — single year, trailing', () => {
-  it('underscore separators', () => {
-    expect(parseFilename('the_dark_knight_2008.mkv')).toEqual({
-      title: 'The Dark Knight',
-      year: 2008,
-      confidence: 'high',
-    });
-  });
-
-  it('dot separators with quality tags', () => {
-    expect(parseFilename('Inception.2010.1080p.BluRay.x264-RARBG.mp4')).toEqual({
-      title: 'Inception',
-      year: 2010,
-      confidence: 'high',
-    });
-  });
-
-  it('parenthesized year', () => {
-    expect(parseFilename('The Matrix (1999).mkv')).toEqual({
-      title: 'The Matrix',
-      year: 1999,
-      confidence: 'high',
-    });
-  });
-
-  it('bracketed year', () => {
-    expect(parseFilename('Pulp Fiction [1994].mp4')).toEqual({
-      title: 'Pulp Fiction',
-      year: 1994,
-      confidence: 'high',
-    });
-  });
-
-  it('plain space separator', () => {
-    expect(parseFilename('Memento 2000.avi')).toEqual({
-      title: 'Memento',
-      year: 2000,
-      confidence: 'high',
-    });
-  });
-
-  it('mixed separators and full release-group salad', () => {
-    expect(
-      parseFilename('Mad.Max.Fury.Road.2015.2160p.UHD.BluRay.x265.HDR-RARBG.mkv'),
-    ).toEqual({
-      title: 'Mad Max Fury Road',
-      year: 2015,
-      confidence: 'high',
-    });
+  it.each([
+    ['underscore separators',                           'the_dark_knight_2008.mkv',                                   'The Dark Knight',   2008],
+    ['dot separators with quality tags',                'Inception.2010.1080p.BluRay.x264-RARBG.mp4',                 'Inception',         2010],
+    ['parenthesized year',                              'The Matrix (1999).mkv',                                      'The Matrix',        1999],
+    ['bracketed year',                                  'Pulp Fiction [1994].mp4',                                    'Pulp Fiction',      1994],
+    ['plain space separator',                           'Memento 2000.avi',                                           'Memento',           2000],
+    ['mixed separators and full release-group salad',   'Mad.Max.Fury.Road.2015.2160p.UHD.BluRay.x265.HDR-RARBG.mkv', 'Mad Max Fury Road', 2015],
+  ])('%s', (_shape, filename, title, year) => {
+    expect(parseFilename(filename)).toEqual({ title, year, confidence: 'high' });
   });
 });
 
 describe('parseFilename — multi-year ambiguity', () => {
-  // The user's reported case: two trailing years, no middle year. Convention
-  // is to pick the earlier as release and drop the later from title.
-  it('the_primal_vision_1990_2001 (the user-reported case)', () => {
-    expect(parseFilename('the_primal_vision_1990_2001')).toEqual({
-      title: 'The Primal Vision',
-      year: 1990,
-      confidence: 'medium',
-    });
-  });
-
-  it('two trailing years with extension', () => {
-    expect(parseFilename('show_name_1985_1991.mkv')).toEqual({
-      title: 'Show Name',
-      year: 1985,
-      confidence: 'medium',
-    });
-  });
-
-  it('three trailing years — picks earliest, medium confidence', () => {
-    expect(parseFilename('thing 1990 1995 2000.mp4')).toEqual({
-      title: 'Thing',
-      year: 1990,
-      confidence: 'medium',
-    });
-  });
-
-  // Two trailing in-range years (the common ambiguous shape, similar to
-  // the_primal_vision case above). Picks earliest as release, drops the
-  // later from title, marks medium so the user reviews. Reasoning: original
-  // release year is more often what TMDB indexes; later year is usually
-  // re-release / restoration / DVD-press / encoder year that the user
-  // doesn't want as the canonical record.
-  it('two trailing in-range years collapses to earliest', () => {
-    expect(parseFilename('Some Doc 1985 (2010).mp4')).toEqual({
-      title: 'Some Doc',
-      year: 1985,
-      confidence: 'medium',
-    });
-  });
-
-  it('out-of-range year stays in title (Blade Runner 2049 case)', () => {
+  it.each([
+    // The user's reported case: two trailing years, no middle year. Convention
+    // is to pick the earlier as release and drop the later from title.
+    ['the_primal_vision_1990_2001 (the user-reported case)',     'the_primal_vision_1990_2001',      'The Primal Vision', 1990, 'medium'],
+    ['two trailing years with extension',                        'show_name_1985_1991.mkv',          'Show Name',         1985, 'medium'],
+    ['three trailing years — picks earliest, medium confidence', 'thing 1990 1995 2000.mp4',         'Thing',             1990, 'medium'],
+    // Two trailing in-range years (the common ambiguous shape, similar to
+    // the_primal_vision case above). Picks earliest as release, drops the
+    // later from title, marks medium so the user reviews. Reasoning: original
+    // release year is more often what TMDB indexes; later year is usually
+    // re-release / restoration / DVD-press / encoder year that the user
+    // doesn't want as the canonical record.
+    ['two trailing in-range years collapses to earliest',        'Some Doc 1985 (2010).mp4',         'Some Doc',          1985, 'medium'],
     // 2049 is past YEAR_MAX (currentYear + 1), so it's not a year candidate
     // and naturally stays in the title. The trailing 2017 is the release.
-    expect(parseFilename('Blade.Runner.2049.2017.1080p.mkv')).toEqual({
-      title: 'Blade Runner 2049',
-      year: 2017,
-      confidence: 'high',
-    });
+    ['out-of-range year stays in title (Blade Runner 2049 case)', 'Blade.Runner.2049.2017.1080p.mkv', 'Blade Runner 2049', 2017, 'high'],
+  ])('%s', (_shape, filename, title, year, confidence) => {
+    expect(parseFilename(filename)).toEqual({ title, year, confidence });
   });
 });
 
@@ -116,33 +46,15 @@ describe('parseFilename — single in-range year with trailing noise', () => {
   // strong signal even when it sits in the middle of the name, surrounded by
   // release tags we can't strip; convention is to take the prefix as title,
   // the year as release, and mark medium so the UI flags it.
-  it('Coyote Ugly 2000 Web Dlrip 265 (real failure case)', () => {
-    expect(parseFilename('Coyote Ugly 2000 Web Dlrip 265')).toEqual({
-      title: 'Coyote Ugly',
-      year: 2000,
-      confidence: 'medium',
-    });
-  });
-
-  it('Coyote Ugly 2000 Web Dlrip', () => {
+  it.each([
+    ['Coyote Ugly 2000 Web Dlrip 265 (real failure case)', 'Coyote Ugly 2000 Web Dlrip 265', 'Coyote Ugly', 2000, 'medium'],
     // Same name without the trailing "265" — trailing tags fully stripped
     // by the tech-tag pass once `dlrip` is in the list, so this lands as
     // high confidence.
-    expect(parseFilename('Coyote.Ugly.2000.Web-DLRip.mkv')).toEqual({
-      title: 'Coyote Ugly',
-      year: 2000,
-      confidence: 'high',
-    });
-  });
-
-  it('Bloodsport 1988 with AI upscale + custom-encoder gibberish', () => {
-    expect(
-      parseFilename('Bloodsport 1988 Bd Ai Upscale 3840x2160 Alq 11 Final'),
-    ).toEqual({
-      title: 'Bloodsport',
-      year: 1988,
-      confidence: 'medium',
-    });
+    ['Coyote Ugly 2000 Web Dlrip', 'Coyote.Ugly.2000.Web-DLRip.mkv', 'Coyote Ugly', 2000, 'high'],
+    ['Bloodsport 1988 with AI upscale + custom-encoder gibberish', 'Bloodsport 1988 Bd Ai Upscale 3840x2160 Alq 11 Final', 'Bloodsport', 1988, 'medium'],
+  ])('%s', (_shape, filename, title, year, confidence) => {
+    expect(parseFilename(filename)).toEqual({ title, year, confidence });
   });
 });
 
@@ -209,91 +121,7 @@ describe('parseFilename — release-group / tech-tag stripping', () => {
   });
 });
 
-describe('groupIntoImportItems — movie classification', () => {
-  it('handles flat folder of movies', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/The Dark Knight (2008).mkv' },
-      { relativePath: 'Films/Inception 2010.mp4' },
-      { relativePath: 'Films/Memento.2000.mkv' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items).toHaveLength(3);
-    expect(items.every((i) => i.mediaType === 'movie')).toBe(true);
-    expect(items.map((i) => i.title).sort()).toEqual([
-      'Inception',
-      'Memento',
-      'The Dark Knight',
-    ]);
-  });
-
-  it('does NOT promote the parent folder name to a candidate (non-disc)', () => {
-    // Folder-name fallback is reserved for BDMV/VIDEO_TS structures only.
-    // For a generic-stemmed file inside a title-bearing folder, the file's
-    // own name is the parsing source — so the result is "Movie" / "Video"
-    // (year=null), NOT "The Dark Knight" / "Inception". The
-    // analyzeDirectory variant filters these into the skipped bucket; the
-    // legacy groupIntoImportItems variant retains them as low-confidence
-    // year=null rows. Either way the folder name never leaks in.
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/The Dark Knight (2008)/movie.mkv' },
-      { relativePath: 'Films/Inception (2010)/video.mp4' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items.every((i) => i.year === null)).toBe(true);
-    expect(items.some((i) => i.title === 'The Dark Knight')).toBe(false);
-    expect(items.some((i) => i.title === 'Inception')).toBe(false);
-  });
-
-  it('episode-shaped filenames are treated as plain movies (no episode rollup)', () => {
-    // Movie-only contract: `S01E01.mkv` is not special. It parses as a
-    // regular video file with no year and a low-confidence title; series
-    // consolidation no longer happens.
-    const entries: FileEntry[] = [
-      { relativePath: 'Library/Some Show/Season 1/S01E01.mkv' },
-      { relativePath: 'Library/Some Show/Season 1/S01E02.mkv' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items.every((i) => i.mediaType === 'movie')).toBe(true);
-    // No item is mediaType 'tv' — sanity check on the contract.
-    expect(items.some((i) => (i as { mediaType: string }).mediaType === 'tv')).toBe(false);
-  });
-});
-
-describe('groupIntoImportItems — filtering', () => {
-  it('skips non-video files', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/Inception (2010).mkv' },
-      { relativePath: 'Films/Inception (2010).srt' },
-      { relativePath: 'Films/Inception (2010).nfo' },
-      { relativePath: 'Films/Inception (2010).jpg' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items).toHaveLength(1);
-  });
-
-  it('skips hidden files', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/Inception (2010).mkv' },
-      { relativePath: 'Films/.DS_Store' },
-      { relativePath: 'Films/.hidden.mkv' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items).toHaveLength(1);
-    expect(items[0].title).toBe('Inception');
-  });
-
-  it('ignores OS junk files alongside real entries', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/Inception (2010).mkv' },
-      { relativePath: 'Films/Thumbs.db' },
-      { relativePath: 'Films/desktop.ini' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items).toHaveLength(1);
-  });
-});
-
-describe('groupIntoImportItems — dedup', () => {
+describe('analyzeDirectory — dedup', () => {
   it('removes duplicate movies on (title, year)', () => {
     // Two filename shapes for the same movie — both parse to (Inception,
     // 2010) — dedup collapses to one row.
@@ -301,30 +129,11 @@ describe('groupIntoImportItems — dedup', () => {
       { relativePath: 'Films/Inception (2010).mkv' },
       { relativePath: 'Films/Inception.2010.1080p.mkv' },
     ];
-    const items = groupIntoImportItems(entries);
+    const { items } = analyzeDirectory(entries);
     expect(items).toHaveLength(1);
     expect(items[0].title).toBe('Inception');
     expect(items[0].year).toBe(2010);
     expect(items[0].mediaType).toBe('movie');
-  });
-
-  it('does not duplicate the disc-backup row against its mkv remux', () => {
-    // Two entries point at the same movie via different shapes — `.mkv`
-    // remux next to a Blu-ray BDMV directory. Dedup collapses them on
-    // `(title, year, mediaType)`. The mkv parses to (Inception, 2010);
-    // the disc-root parses the same. Result: one row, highest-confidence
-    // wins.
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/Inception (2010).mkv' },
-      { relativePath: 'Films/Inception (2010)/BDMV/STREAM/00000.m2ts' },
-    ];
-    const items = groupIntoImportItems(entries);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      title: 'Inception',
-      year: 2010,
-      mediaType: 'movie',
-    });
   });
 
   it('does not collapse same-title-different-year entries', () => {
@@ -333,7 +142,7 @@ describe('groupIntoImportItems — dedup', () => {
       { relativePath: 'Films/The Thing (1982).mkv' },
       { relativePath: 'Films/The Thing (2011).mkv' },
     ];
-    const items = groupIntoImportItems(entries);
+    const { items } = analyzeDirectory(entries);
     expect(items).toHaveLength(2);
   });
 });
@@ -632,38 +441,13 @@ describe('analyzeDirectory — episode-marker rejection', () => {
     expect(skipped[0].reason).toBe('series-episode');
   });
 
-  it('skips S01.E01 (with dot separator) with year as series-episode', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Show.2022.S01.E01.mkv' },
-    ];
-    const { items, skipped } = analyzeDirectory(entries);
-    expect(items).toHaveLength(0);
-    expect(skipped[0].reason).toBe('series-episode');
-  });
-
-  it('skips S1E1 short-form with year as series-episode', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Show 2022 S1E1.mkv' },
-    ];
-    const { items, skipped } = analyzeDirectory(entries);
-    expect(items).toHaveLength(0);
-    expect(skipped[0].reason).toBe('series-episode');
-  });
-
-  it('skips 1x01 with year as series-episode', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Show 2010 1x01.mkv' },
-    ];
-    const { items, skipped } = analyzeDirectory(entries);
-    expect(items).toHaveLength(0);
-    expect(skipped[0].reason).toBe('series-episode');
-  });
-
-  it('skips "Season 1 Episode 1" with year as series-episode', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'My Show 2022 Season 1 Episode 1.mkv' },
-    ];
-    const { items, skipped } = analyzeDirectory(entries);
+  it.each([
+    ['S01.E01 (with dot separator)', 'Show.2022.S01.E01.mkv'],
+    ['S1E1 short-form',              'Show 2022 S1E1.mkv'],
+    ['1x01',                         'Show 2010 1x01.mkv'],
+    ['"Season 1 Episode 1"',         'My Show 2022 Season 1 Episode 1.mkv'],
+  ])('skips %s with year as series-episode', (_marker, relativePath) => {
+    const { items, skipped } = analyzeDirectory([{ relativePath }]);
     expect(items).toHaveLength(0);
     expect(skipped[0].reason).toBe('series-episode');
   });
@@ -733,16 +517,6 @@ describe('movie-only contract (sanity)', () => {
       { relativePath: 'Lib/Box (2008)/Disc 2/BDMV/STREAM/00000.m2ts' },
     ];
     const { items } = analyzeDirectory(entries);
-    expect(items.every((i) => i.mediaType === 'movie')).toBe(true);
-  });
-
-  it('groupIntoImportItems never emits a non-movie mediaType', () => {
-    const entries: FileEntry[] = [
-      { relativePath: 'Films/Inception (2010).mkv' },
-      { relativePath: 'Lib/Show/Season 1/S01E01.mkv' },
-      { relativePath: 'Lib/Range 2008-2013/BDMV/STREAM/00000.m2ts' },
-    ];
-    const items = groupIntoImportItems(entries);
     expect(items.every((i) => i.mediaType === 'movie')).toBe(true);
   });
 });

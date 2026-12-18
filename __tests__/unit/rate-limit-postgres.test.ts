@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // The PostgreSQL store of the request limiter with a pretend database: what
 // it makes of each answer the one statement can give, how often it asks
 // again, what it does when the database fails or stays silent, and how the
 // cleanup walks through its batches. What the statements themselves do on a
-// real PostgreSQL: `__tests__/integration/rate-limit-postgres.test.ts`.
+// real PostgreSQL: `__tests__/postgres/rate-limit-postgres.test.ts`.
 
 // The app's database client is never created here.
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
@@ -58,8 +58,8 @@ const LOST: unknown[] = [];                              // the statement return
 const peekBlocked = (ms: number) => [{ remaining_ms: ms }];
 const PEEK_OPEN: unknown[] = [];
 
-let errors: ReturnType<typeof vi.spyOn>;
-let warns: ReturnType<typeof vi.spyOn>;
+let errors: MockInstance<typeof console.error>;
+let warns: MockInstance<typeof console.warn>;
 
 beforeEach(() => {
     resetRateLimitForTests();

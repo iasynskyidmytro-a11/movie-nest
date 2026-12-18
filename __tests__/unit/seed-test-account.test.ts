@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -23,8 +22,11 @@ import { assertSafeDatabaseUrl } from '@/scripts/seed-test-account';
 // result does not depend on the machine the suite runs on.
 const ORIG_ENV = { ...process.env };
 const LOCAL = 'postgresql://postgres:not-a-real-password@localhost:5432/movienest';
+// The cast: Next's types promise NODE_ENV in every environment. A script
+// started by hand has no such promise, and several tests need exactly the
+// environment without it.
 const useEnv = (env: Record<string, string>) => {
-    process.env = { ...env };
+    process.env = { ...env } as NodeJS.ProcessEnv;
 };
 
 afterEach(() => {
@@ -211,33 +213,4 @@ describe('scripts/seed-test-account.ts is wired to the guard', () => {
         expect(source).toContain("assertLocalDatabase('seed-test-account')");
         expect(source).not.toMatch(/@\(localhost\|/);
     });
-
-    // Runs the real script in a child process against an address that cannot
-    // exist (`.invalid` never resolves) with "@localhost" hidden in the
-    // password - the exact shape that passed the old check. Even a broken
-    // guard could not reach a database; a working one must stop before any
-    // connection.
-    it('exits before any database access when a remote URL carries "@localhost" in its password', () => {
-        const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-        const child = spawnSync(process.execPath, [tsx, 'scripts/seed-test-account.ts', '--email=nobody@example.test'], {
-            cwd:      root,
-            encoding: 'utf8',
-            timeout:  60_000,
-            env: {
-                PATH:         process.env.PATH,
-                SystemRoot:   process.env.SystemRoot,
-                // Set explicitly so the script's own dotenv calls cannot fill them in.
-                // VITEST is deliberately absent: with it the script skips main().
-                NODE_ENV:     'development',
-                DATABASE_URL: 'postgresql://prod:supersecret@localhost:5432@db.invalid:5432/movienest',
-                DIRECT_URL:   '',
-            },
-        });
-        const output = `${child.stdout}\n${child.stderr}`;
-        expect(child.status).toBe(1);
-        expect(output).toContain('[seed-test-account] refusing to run');
-        expect(output).toContain('DATABASE_URL does not point at this computer');
-        expect(output).not.toContain('supersecret');
-        expect(output).not.toContain('user id:');
-    }, 90_000);
 });

@@ -1,28 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { signedInAs, notSignedIn } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
-vi.mock('@/lib/ranking-service', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/ranking-service')>(
-    '@/lib/ranking-service',
-  );
-  return {
-    // Keep the real `toTopMovieItem` mapper — pure function, no DB. The list
-    // endpoints under test rely on its exact output shape.
-    ...actual,
-    getTopMoviesByYear:    vi.fn(),
-    getTopMoviesAllTime:   vi.fn(),
-  };
-});
+// Keep the real `toTopMovieItem` mapper — pure function, no DB. The list
+// endpoints under test rely on its exact output shape.
+vi.mock('@/lib/ranking-service', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ranking-service')>(),
+  getTopMoviesByYear:  vi.fn(),
+  getTopMoviesAllTime: vi.fn(),
+}));
 vi.mock('@/lib/media-item-service', () => ({
   getLibraryStatusByTmdbIds: vi.fn(),
 }));
 
 import { GET as getAllTime } from '@/app/api/series/top-all-time/route';
 import { GET as getByDecade } from '@/app/api/series/top-by-decade/route';
-import { getServerSession } from 'next-auth';
 import {
   getTopMoviesByYear,
   getTopMoviesAllTime,
@@ -34,19 +29,15 @@ const BASE_ALLTIME = 'http://localhost:3000/api/series/top-all-time';
 const BASE_DECADE  = 'http://localhost:3000/api/series/top-by-decade';
 const USER_ID = 'user_test_xyz';
 
+// Unless a test says otherwise: signed in, and nothing of the ranking is in
+// the user's library - most tests don't need to assert library flags.
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default: empty library status — most tests don't need to assert library flags.
+  signedInAs(USER_ID);
   vi.mocked(getLibraryStatusByTmdbIds).mockResolvedValue(new Map());
 });
 
-function setSession() {
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
-}
-
-function req(url: string): Request {
-  return new Request(url);
-}
+const req = (url: string) => new Request(url);
 
 function makeEntry(tmdbId: number, rank: number): RankingSnapshotEntry {
   return {
@@ -57,6 +48,7 @@ function makeEntry(tmdbId: number, rank: number): RankingSnapshotEntry {
       title:         `Show ${tmdbId}`,
       releaseDate:   '1995-09-22',
       posterPath:    `/p${tmdbId}.jpg`,
+      backdropPath:  null,
       tmdbRating:    8.5,
       tmdbVoteCount: 5000,
       overview:      'Overview text',
@@ -68,8 +60,7 @@ function makeEntry(tmdbId: number, rank: number): RankingSnapshotEntry {
 // ─── /api/series/top-all-time ─────────────────────────────────────────────────
 
 describe('GET /api/series/top-all-time', () => {
-  it('returns rating-sorted TV with default limit (200), uses mediaType=tv', async () => {
-    setSession();
+  it('returns rating-sorted TV with default limit (100), uses mediaType=tv', async () => {
     const entries = Array.from({ length: 3 }, (_, i) => makeEntry(100 + i, i + 1));
     vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce(entries);
 
@@ -103,7 +94,6 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('honors limit=10 from query', async () => {
-    setSession();
     vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce([]);
 
     const res = await getAllTime(req(`${BASE_ALLTIME}?limit=10`));
@@ -115,7 +105,6 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('honors limit=500 from query', async () => {
-    setSession();
     vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce([]);
 
     const res = await getAllTime(req(`${BASE_ALLTIME}?limit=500`));
@@ -127,8 +116,6 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('rejects limit outside allowlist with 400', async () => {
-    setSession();
-
     const res = await getAllTime(req(`${BASE_ALLTIME}?limit=42`));
 
     expect(res.status).toBe(400);
@@ -138,7 +125,6 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('returns empty items array (not error) when no TV in catalog', async () => {
-    setSession();
     vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce([]);
 
     const res = await getAllTime(req(BASE_ALLTIME));
@@ -151,7 +137,7 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('rejects unauthenticated requests with 401', async () => {
-    vi.mocked(getServerSession).mockResolvedValueOnce(null);
+    notSignedIn();
 
     const res = await getAllTime(req(BASE_ALLTIME));
 
@@ -160,7 +146,6 @@ describe('GET /api/series/top-all-time', () => {
   });
 
   it('decorates items with library flags when user owns some', async () => {
-    setSession();
     vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce([
       makeEntry(100, 1),
       makeEntry(101, 2),
@@ -190,7 +175,6 @@ describe('GET /api/series/top-all-time', () => {
 
 describe('GET /api/series/top-by-decade', () => {
   it('returns ranking for a supported decade (1990s)', async () => {
-    setSession();
     const entries = Array.from({ length: 5 }, (_, i) => makeEntry(200 + i, i + 1));
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce(entries);
 
@@ -212,7 +196,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('honors limit=100', async () => {
-    setSession();
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce([makeEntry(1, 1)]);
 
     const res = await getByDecade(req(`${BASE_DECADE}?decade=2010&limit=100`));
@@ -224,8 +207,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects unsupported decade (2030) with 400', async () => {
-    setSession();
-
     const res = await getByDecade(req(`${BASE_DECADE}?decade=2030`));
 
     expect(res.status).toBe(400);
@@ -235,8 +216,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects non-decade year (1995) with 400 — must be a decade start', async () => {
-    setSession();
-
     const res = await getByDecade(req(`${BASE_DECADE}?decade=1995`));
 
     expect(res.status).toBe(400);
@@ -246,8 +225,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects malformed decade with 400', async () => {
-    setSession();
-
     const res = await getByDecade(req(`${BASE_DECADE}?decade=abc`));
 
     expect(res.status).toBe(400);
@@ -255,8 +232,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects missing decade param with 400', async () => {
-    setSession();
-
     const res = await getByDecade(req(BASE_DECADE));
 
     expect(res.status).toBe(400);
@@ -264,8 +239,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects limit outside allowlist with 400', async () => {
-    setSession();
-
     const res = await getByDecade(req(`${BASE_DECADE}?decade=1990&limit=42`));
 
     expect(res.status).toBe(400);
@@ -273,7 +246,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('returns 404 when snapshot is missing for the decade (no TMDB fallback)', async () => {
-    setSession();
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce(null);
 
     // Use a valid decade (1950s = oldest supported) so the test exercises
@@ -289,7 +261,7 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('rejects unauthenticated requests with 401', async () => {
-    vi.mocked(getServerSession).mockResolvedValueOnce(null);
+    notSignedIn();
 
     const res = await getByDecade(req(`${BASE_DECADE}?decade=1990`));
 
@@ -298,7 +270,6 @@ describe('GET /api/series/top-by-decade', () => {
   });
 
   it('decorates items with library flags using mediaType=tv', async () => {
-    setSession();
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce([
       makeEntry(300, 1),
       makeEntry(301, 2),

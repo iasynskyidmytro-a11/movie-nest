@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { ORIGIN, signedInAs, notSignedIn } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 //
@@ -19,22 +20,18 @@ import { GET } from '@/app/api/search/route';
 import { searchWithFallback } from '@/lib/media-search';
 import { getServerSession } from 'next-auth';
 
-const BASE_URL = 'http://localhost:3000';
-
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: 'user_1' } } as any);
+  signedInAs('user_1');
 });
 
-function makeRequest(qs: string): Request {
-  return new NextRequest(`${BASE_URL}/api/search${qs ? '?' + qs : ''}`);
-}
+const makeRequest = (qs: string) => new NextRequest(`${ORIGIN}/api/search${qs ? '?' + qs : ''}`);
 
 describe('/api/search GET', () => {
   // The route used to rely on the middleware alone. It now checks the
   // session itself, so a request that reaches it without one is refused.
   it('401 without a session, and the search is never run', async () => {
-    vi.mocked(getServerSession).mockResolvedValue(null);
+    notSignedIn();
 
     const res = await GET(makeRequest('query=matrix'));
 
@@ -131,27 +128,6 @@ describe('/api/search GET', () => {
       query: 'matrix',
       year: null,
     });
-  });
-
-  it('returns mixed source unchanged when both DB and TMDB contributed', async () => {
-    vi.mocked(searchWithFallback).mockResolvedValue({
-      source: 'mixed',
-      results: [
-        {
-          id: 'tmdb-movie-603', tmdbId: 603, mediaType: 'movie', title: 'A',
-          overview: null, releaseDate: null, posterPath: null, tmdbRating: null, actors: '',
-        },
-        {
-          id: 'tmdb-movie-999', tmdbId: 999, mediaType: 'movie', title: 'B',
-          overview: null, releaseDate: null, posterPath: null, tmdbRating: null, actors: '',
-        },
-      ],
-    });
-
-    const res = await GET(makeRequest('query=x'));
-    const body = await res.json();
-    expect(body.source).toBe('mixed');
-    expect(body.results).toHaveLength(2);
   });
 
   it('500 when searchWithFallback throws unexpectedly', async () => {

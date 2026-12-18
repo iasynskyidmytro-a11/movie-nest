@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -36,7 +36,6 @@ vi.mock("fs", () => ({
 }));
 
 import * as route from "@/app/api/account/delete/request/route";
-import { getServerSession } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
 import { limitRefusal, limitRefusalReturnable } from "@/lib/rate-limit";
@@ -47,25 +46,21 @@ const { POST } = route;
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const BASE_URL   = "http://localhost:3000";
 const USER_ID    = "user_test_123";
 const USER_EMAIL = "user@example.com";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function makeRequest() {
-    return new NextRequest(`${BASE_URL}/api/account/delete/request`, { method: "POST" });
-}
+const makeRequest = () => jsonRequest("POST", "/api/account/delete/request");
 
-function setSession() {
-    vi.mocked(getServerSession).mockResolvedValue({
-        user: { id: USER_ID, email: "stale-session-address@example.com" },
-    } as any);
-}
-
+/** What the database has for the signed-in user's account: its address, or no row. */
 function setUser(user: { email: string } | null) {
     vi.mocked(prisma.user.findUnique).mockResolvedValue(user as any);
 }
+
+/** A refusal of the limiter, as the route hands it on. */
+const refusal = (status: number, error: string) =>
+    new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } }) as any;
 
 function sentMail() {
     return vi.mocked(sendEmail).mock.calls[0][0];
@@ -80,20 +75,25 @@ function tokenFromLink(text: string): string {
 // ── Environment ───────────────────────────────────────────────────────────────
 
 beforeAll(() => {
-    process.env.NEXTAUTH_URL    = BASE_URL;
-    process.env.NEXTAUTH_SECRET = "test-secret-32-chars-long-enough!";
+    vi.stubEnv("NEXTAUTH_URL", ORIGIN);
+    vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!");
 });
 
 afterAll(() => {
-    delete process.env.NEXTAUTH_URL;
-    delete process.env.NEXTAUTH_SECRET;
+    vi.unstubAllEnvs();
 });
 
 /** The right to give the mailbox's request back, as the limiter hands it out with a counted request. */
 const giveBack = vi.fn(async (): Promise<"given_back" | "not_given_back"> => "given_back");
 
+// Unless a test says otherwise: a signed-in user asks from the app's own
+// pages, the account exists, both limits are open and the email is sent.
+// The session carries another address than the account: only the account's
+// own, from the database, may be used.
 beforeEach(() => {
     vi.clearAllMocks();
+    signedInAs(USER_ID, { email: "stale-session-address@example.com" });
+    setUser({ email: USER_EMAIL });
     vi.mocked(isSameOrigin).mockReturnValue(true);
     vi.mocked(limitRefusal).mockResolvedValue(null);
     // The mailbox's limit is asked in its returnable form: the same question,
@@ -108,7 +108,6 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("POST /api/account/delete/request", () => {
-
     it("exposes POST only — the email cannot be triggered by a GET", () => {
         expect(Object.keys(route)).toEqual(["POST"]);
     });
@@ -123,7 +122,7 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("no session: returns 401 Unauthorized", async () => {
-        vi.mocked(getServerSession).mockResolvedValue(null);
+        notSignedIn();
 
         const res  = await POST(makeRequest());
         const body = await res.json();
@@ -134,7 +133,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("session of an already deleted user: returns 401", async () => {
-        setSession();
         setUser(null);
 
         const res = await POST(makeRequest());
@@ -144,10 +142,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("the password column is not read: every account gets the email", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
-
         const res = await POST(makeRequest());
 
         expect(res.status).toBe(200);
@@ -159,9 +153,7 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("rate limit exceeded: returns 429 and sends nothing", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-        vi.mocked(limitRefusal).mockResolvedValue(new Response('{"error":"Too many requests. Please try again later."}', { status: 429, headers: { "Content-Type": "application/json" } }) as any);
+        vi.mocked(limitRefusal).mockResolvedValue(refusal(429, "Too many requests. Please try again later."));
 
         const res = await POST(makeRequest());
 
@@ -170,9 +162,7 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("the limit could not be checked: returns 503 with the neutral sentence and sends nothing", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-        vi.mocked(limitRefusal).mockResolvedValue(new Response('{"error":"Temporarily unavailable. Please try again later."}', { status: 503, headers: { "Content-Type": "application/json" } }) as any);
+        vi.mocked(limitRefusal).mockResolvedValue(refusal(503, "Temporarily unavailable. Please try again later."));
 
         const res = await POST(makeRequest());
 
@@ -182,9 +172,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("limits to 3 emails per hour, keyed by user id", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         await POST(makeRequest());
 
         expect(vi.mocked(limitRefusal)).toHaveBeenCalledWith(
@@ -193,9 +180,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("returns 200 and emails the address stored in the database", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         const res  = await POST(makeRequest());
         const body = await res.json();
 
@@ -206,13 +190,10 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("the emailed link carries a token that verifies for this user and email", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         await POST(makeRequest());
 
         const mail = sentMail();
-        expect(mail.html).toContain(`${BASE_URL}/settings/delete-account?token=`);
+        expect(mail.html).toContain(`${ORIGIN}/settings/delete-account?token=`);
         expect(mail.html).not.toContain("[confirm-link]");
         expect(mail.html).not.toContain("[footer-year]");
 
@@ -224,8 +205,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("email send fails: returns 502 and the account is untouched", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(sendEmail).mockRejectedValue(new Error("SMTP connection refused"));
 
         const res  = await POST(makeRequest());
@@ -239,9 +218,6 @@ describe("POST /api/account/delete/request", () => {
     });
 
     it("never deletes anything, even on success", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         await POST(makeRequest());
 
         expect(vi.mocked(prisma.user.delete)).not.toHaveBeenCalled();
@@ -258,13 +234,8 @@ describe("POST /api/account/delete/request", () => {
 describe("POST /api/account/delete/request - the limit per mailbox", () => {
     const HOUR = 60 * 60 * 1000;
     const keysAsked = () => vi.mocked(limitRefusal).mock.calls.map((call) => call[0]);
-    const refusal = (status: number, error: string) =>
-        new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 
     it("two limits are asked, in this order: the account, then the mailbox - three an hour each", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         await POST(makeRequest());
 
         expect(vi.mocked(limitRefusal).mock.calls).toEqual([
@@ -274,8 +245,7 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
     });
 
     it("the mailbox is the account's own address from the database - not what the session says", async () => {
-        setSession();                                       // the session carries a stale address
-        setUser({ email: "Real.Address@Example.com" });
+        setUser({ email: "Real.Address@Example.com" });    // the session carries a stale address
 
         await POST(makeRequest());
 
@@ -287,7 +257,6 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
         ["John.Doe+x@gmail.com",    "johndoe@gmail.com"],
         ["person+tag@outlook.com",  "person+tag@outlook.com"],
     ])("it is counted under the form of the address the limits use: %s -> %s", async (address, key) => {
-        setSession();
         setUser({ email: address });
 
         await POST(makeRequest());
@@ -298,10 +267,9 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
     });
 
     it("an account made again for the same address: a new id, the SAME mailbox key", async () => {
-        setUser({ email: USER_EMAIL });
         const seen: unknown[] = [];
         for (const id of ["account_first", "account_made_again"]) {
-            vi.mocked(getServerSession).mockResolvedValue({ user: { id, email: USER_EMAIL } } as any);
+            signedInAs(id, { email: USER_EMAIL });
             vi.mocked(limitRefusal).mockClear();
             await POST(makeRequest());
             seen.push(keysAsked());
@@ -314,11 +282,9 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
     });
 
     it("the mailbox's limit refuses: 429, and no email is sent", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(limitRefusal)
             .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce(refusal(429, "Too many requests. Please try again later.") as any);
+            .mockResolvedValueOnce(refusal(429, "Too many requests. Please try again later."));
 
         const res = await POST(makeRequest());
 
@@ -328,11 +294,9 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
     });
 
     it("the mailbox's limit cannot be checked: 503, and no email is sent", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(limitRefusal)
             .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce(refusal(503, "Temporarily unavailable. Please try again later.") as any);
+            .mockResolvedValueOnce(refusal(503, "Temporarily unavailable. Please try again later."));
 
         const res = await POST(makeRequest());
 
@@ -341,9 +305,7 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
     });
 
     it("the account's limit refuses: the mailbox's is not even asked", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-        vi.mocked(limitRefusal).mockResolvedValueOnce(refusal(429, "Too many requests. Please try again later.") as any);
+        vi.mocked(limitRefusal).mockResolvedValueOnce(refusal(429, "Too many requests. Please try again later."));
 
         await POST(makeRequest());
 
@@ -355,8 +317,6 @@ describe("POST /api/account/delete/request - the limit per mailbox", () => {
 describe("POST /api/account/delete/request - what a failed send leaves in the log", () => {
     it("the kind of the failure - not the address, the link, the token or the mail server's words", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser({ email: USER_EMAIL });
         // What the mail library throws for a refused recipient.
         vi.mocked(sendEmail).mockRejectedValue(Object.assign(
             new Error(`Can't send mail - all recipients were rejected: 550 5.1.1 <${USER_EMAIL}>: Recipient address rejected`),
@@ -389,8 +349,6 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
 
     it("the mail server was certainly never told the address: the MAILBOX gets its request back - once", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(sendEmail).mockRejectedValue(new MailSendError("not_accepted", "ESOCKET ECONNREFUSED at CONN", true));
 
         const res = await POST(makeRequest());
@@ -406,8 +364,6 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
 
     it("the account's limit is asked the plain way: it has no right to hand out, whatever happens to the email", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(sendEmail).mockRejectedValue(new MailSendError("not_accepted", "ESOCKET ECONNREFUSED at CONN", true));
 
         await POST(makeRequest());
@@ -425,8 +381,6 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
         ["an error that is not the mail module's own",   Object.assign(new Error("connect ECONNREFUSED"), { code: "ESOCKET", originalCode: "ECONNREFUSED", command: "CONN", recipientNeverSent: true })],
     ])("%s: nothing is given back - the same 502", async (_what, error) => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(sendEmail).mockRejectedValue(error);
 
         const res = await POST(makeRequest());
@@ -439,8 +393,6 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
 
     it("the give-back comes to nothing: the same 502, and it is asked once", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        setSession();
-        setUser({ email: USER_EMAIL });
         vi.mocked(sendEmail).mockRejectedValue(new MailSendError("not_accepted", "EAUTH 535 at AUTH PLAIN", true));
         giveBack.mockResolvedValueOnce("not_given_back");
 
@@ -453,9 +405,6 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
     });
 
     it("the email was sent: nothing is given back", async () => {
-        setSession();
-        setUser({ email: USER_EMAIL });
-
         const res = await POST(makeRequest());
 
         expect(res.status).toBe(200);

@@ -4,9 +4,8 @@ import { createHmac } from "crypto";
 // The limiter itself: what it counts, when it opens again, how long it says
 // a refusal lasts, what it stores instead of a key, what it does when its
 // store cannot be asked, and its periodic cleanup. The memory store under a
-// clock the test moves; the Redis store against a pretend client; the
-// PostgreSQL store is replaced here by stand-ins (its own behaviour on a
-// real database: `__tests__/integration/rate-limit-postgres.test.ts`).
+// clock the test moves; the PostgreSQL store is replaced here by stand-ins
+// (its own behaviour on a real database: `__tests__/postgres/rate-limit-postgres.test.ts`).
 
 const SEC  = 1000;
 const MIN  = 60 * SEC;
@@ -16,7 +15,7 @@ const START = Date.UTC(2026, 10, 27, 10, 0, 0);
 const at = (ms: number) => vi.setSystemTime(START + ms);
 
 type Limiter = typeof import("@/lib/rate-limit");
-type Config  = { store: "memory" | "postgres" | "redis"; keySecret: string | null; redisUrl?: string };
+type Config  = { store: "memory" | "postgres"; keySecret: string | null };
 
 const MEMORY: Config = { store: "memory", keySecret: null };
 const k = (id: string, scope = "test") => ({ scope, id });
@@ -39,7 +38,6 @@ afterEach(() => {
     vi.useRealTimers();
     vi.doUnmock("@/lib/env");
     vi.doUnmock("@/lib/rate-limit-postgres");
-    vi.doUnmock("ioredis");
     vi.restoreAllMocks();
 });
 
@@ -539,68 +537,6 @@ describe("rate limit - the periodic cleanup", () => {
     });
 });
 
-describe("rate limit - Redis store (the older shared store; not accepted in production)", () => {
-    const client = { eval: vi.fn(), get: vi.fn(), on: vi.fn() };
-    const HASHED = expect.stringMatching(/^test:[0-9a-f]{64}$/);
-
-    const loadRedis = () => load({ store: "redis", keySecret: null, redisUrl: "redis://stand-in:6379" });
-
-    beforeEach(() => {
-        client.eval.mockReset();
-        client.get.mockReset();
-        client.on.mockReset();
-        // `require("ioredis")` inside the store: answer with a constructor
-        // that hands out the pretend client.
-        const Module = require("module");
-        const original = Module.prototype.require;
-        vi.spyOn(Module.prototype, "require").mockImplementation(function (this: unknown, id: unknown) {
-            if (id === "ioredis") return function Redis() { return client; };
-            return original.call(this, id);
-        });
-    });
-
-    it("within the limit: allowed - and Redis is handed the hashed key, never the plain one", async () => {
-        const limiter = await loadRedis();
-        client.eval.mockResolvedValue(3);
-
-        expect(await limiter.consume(k("203.0.113.7"), 3, HOUR)).toEqual({ allowed: true, retryAfterMs: 0 });
-        expect(client.eval).toHaveBeenCalledWith(expect.stringContaining("INCR"), 1, HASHED, String(HOUR));
-        expect(JSON.stringify(client.eval.mock.calls)).not.toContain("203.0.113.7");
-    });
-
-    it("over the limit: refused, and the time is 'unknown' - not a made-up number", async () => {
-        const limiter = await loadRedis();
-        client.eval.mockResolvedValue(4);
-
-        expect(await limiter.consume(k("k"), 3, HOUR)).toEqual({ allowed: false, retryAfterMs: null });
-        expect(await limiter.allow(k("k"), 3, HOUR)).toBe(false);
-    });
-
-    it("peek reads the counter without touching it", async () => {
-        const limiter = await loadRedis();
-
-        client.get.mockResolvedValue("2");
-        expect(await limiter.peek(k("k"), 3)).toEqual({ allowed: true, retryAfterMs: 0 });
-        client.get.mockResolvedValue("3");
-        expect(await limiter.peek(k("k"), 3)).toEqual({ allowed: false, retryAfterMs: null });
-        client.get.mockResolvedValue(null);
-        expect(await limiter.peek(k("k"), 3)).toEqual({ allowed: true, retryAfterMs: 0 });
-        expect(client.get).toHaveBeenCalledWith(HASHED);
-        expect(client.eval).not.toHaveBeenCalled();
-    });
-
-    it("unchanged, and the reason production refuses it: Redis failing lets the request through", async () => {
-        const limiter = await loadRedis();
-        const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        client.eval.mockRejectedValue(new Error("connection refused"));
-        client.get.mockRejectedValue(new Error("connection refused"));
-
-        expect(await limiter.consume(k("k"), 3, HOUR)).toEqual({ allowed: true, retryAfterMs: 0 });
-        expect(await limiter.peek(k("k"), 3)).toEqual({ allowed: true, retryAfterMs: 0 });
-        expect(log).toHaveBeenCalled();
-    });
-});
-
 // ── giving a counted request back ───────────────────────────
 
 describe("rate limit - giving a counted request back", () => {
@@ -841,24 +777,5 @@ describe("rate limit - a give-back when the store does not answer, or cannot giv
         expect(answer.refusal?.status).toBe(503);
         expect(await answer.refusal?.json()).toEqual({ error: "Temporarily unavailable. Please try again later." });
         expect(answer.giveBack).toBeNull();
-    });
-});
-
-describe("rate limit - Redis store and a give-back", () => {
-    it("the older store does not know its windows: a request counted in it has no right to be given back - the stricter side", async () => {
-        const client = { eval: vi.fn().mockResolvedValue(1), get: vi.fn(), on: vi.fn() };
-        const Module = require("module");
-        const original = Module.prototype.require;
-        vi.spyOn(Module.prototype, "require").mockImplementation(function (this: unknown, id: unknown) {
-            if (id === "ioredis") return function Redis() { return client; };
-            return original.call(this, id);
-        });
-        const limiter = await load({ store: "redis", keySecret: null, redisUrl: "redis://stand-in:6379" });
-
-        const counted = await limiter.consumeReturnable({ scope: "email-signin:request:email", id: "a" }, 5, HOUR);
-
-        expect(counted.verdict).toEqual({ allowed: true, retryAfterMs: 0 });
-        expect(counted.giveBack).toBeNull();
-        expect(client.eval).toHaveBeenCalledTimes(1);
     });
 });

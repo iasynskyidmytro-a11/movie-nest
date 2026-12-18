@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // The settings of the request limiter (`lib/env.ts`): which store, and the
 // secret its keys are made with. The rules are those of the production
@@ -18,12 +18,12 @@ async function loadEnv(vars: Vars = {}): Promise<Env> {
     vi.unstubAllEnvs();
     vi.stubEnv("DATABASE_URL", "postgresql://user:password@127.0.0.1:1/none");
     vi.stubEnv("NEXTAUTH_SECRET", NEXTAUTH_SECRET);
-    for (const name of ["RATE_LIMIT_STORE", "RATE_LIMIT_KEY_SECRET", "REDIS_URL"]) vi.stubEnv(name, undefined as unknown as string);
+    for (const name of ["RATE_LIMIT_STORE", "RATE_LIMIT_KEY_SECRET"]) vi.stubEnv(name, undefined as unknown as string);
     for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value as string);
     return import("@/lib/env");
 }
 
-let warned: ReturnType<typeof vi.spyOn>;
+let warned: MockInstance<typeof console.warn>;
 beforeEach(() => { warned = vi.spyOn(console, "warn").mockImplementation(() => {}); });
 afterEach(() => { warned.mockRestore(); vi.unstubAllEnvs(); });
 
@@ -34,7 +34,7 @@ describe("limiter settings - production", () => {
         const { readRateLimitConfig } = await loadEnv();
 
         expect(readRateLimitConfig(production({ RATE_LIMIT_STORE: "postgres", RATE_LIMIT_KEY_SECRET: SECRET })))
-            .toEqual({ store: "postgres", keySecret: SECRET, redisUrl: undefined });
+            .toEqual({ store: "postgres", keySecret: SECRET });
     });
 
     it("no RATE_LIMIT_STORE: refused - memory is never chosen silently", async () => {
@@ -49,7 +49,7 @@ describe("limiter settings - production", () => {
     it.each(["memory", "redis", "postgresql", "POSTGRES"])("RATE_LIMIT_STORE=%s: refused", async (store) => {
         const { readRateLimitConfig } = await loadEnv();
 
-        expect(() => readRateLimitConfig(production({ RATE_LIMIT_STORE: store, RATE_LIMIT_KEY_SECRET: SECRET, REDIS_URL: "redis://x:6379" })))
+        expect(() => readRateLimitConfig(production({ RATE_LIMIT_STORE: store, RATE_LIMIT_KEY_SECRET: SECRET })))
             .toThrow(`[env] RATE_LIMIT_STORE must be "postgres" in production (it is "${store}")`);
     });
 
@@ -87,9 +87,9 @@ describe("limiter settings - development and tests", () => {
     it("nothing set: the memory store, and a secret the process makes up for itself", async () => {
         const { readRateLimitConfig } = await loadEnv();
 
-        expect(readRateLimitConfig({ NODE_ENV: "development" })).toEqual({ store: "memory", keySecret: null, redisUrl: undefined });
-        expect(readRateLimitConfig({ NODE_ENV: "test" })).toEqual({ store: "memory", keySecret: null, redisUrl: undefined });
-        expect(readRateLimitConfig({})).toEqual({ store: "memory", keySecret: null, redisUrl: undefined });
+        expect(readRateLimitConfig({ NODE_ENV: "development" })).toEqual({ store: "memory", keySecret: null });
+        expect(readRateLimitConfig({ NODE_ENV: "test" })).toEqual({ store: "memory", keySecret: null });
+        expect(readRateLimitConfig({})).toEqual({ store: "memory", keySecret: null });
     });
 
     it("memory named explicitly (as in .env.example): the same", async () => {
@@ -113,19 +113,11 @@ describe("limiter settings - development and tests", () => {
             .toThrow("[env] Missing required env var: RATE_LIMIT_KEY_SECRET");
     });
 
-    it("the older Redis store is still accepted outside production, and needs its address", async () => {
+    it.each(["sqlite", "redis"])("an unknown store (%s - 'redis' was one until 2026-12-18) is refused, with the allowed ones named", async (store) => {
         const { readRateLimitConfig } = await loadEnv();
 
-        expect(readRateLimitConfig({ RATE_LIMIT_STORE: "redis", REDIS_URL: "redis://localhost:6379" }))
-            .toEqual({ store: "redis", keySecret: null, redisUrl: "redis://localhost:6379" });
-        expect(() => readRateLimitConfig({ RATE_LIMIT_STORE: "redis" })).toThrow("[env] Missing required env var: REDIS_URL");
-    });
-
-    it("an unknown store is refused, with the allowed ones named", async () => {
-        const { readRateLimitConfig } = await loadEnv();
-
-        expect(() => readRateLimitConfig({ RATE_LIMIT_STORE: "sqlite" }))
-            .toThrow('[env] Invalid RATE_LIMIT_STORE="sqlite". Allowed values: "memory", "postgres", "redis".');
+        expect(() => readRateLimitConfig({ RATE_LIMIT_STORE: store, REDIS_URL: "redis://localhost:6379" }))
+            .toThrow(`[env] Invalid RATE_LIMIT_STORE="${store}". Allowed values: "memory", "postgres".`);
     });
 });
 

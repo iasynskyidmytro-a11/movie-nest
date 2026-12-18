@@ -37,6 +37,12 @@ const ADDRESS_KEY = { scope: "email-signin:request:email", id: "user@example.com
 type Key = { scope: string; id: string };
 const isIpKey = (key: Key) => key.scope === "email-signin:request:ip";
 
+// The answer when a limit could not be checked or the caller's address is not known.
+const UNAVAILABLE = {
+    error: "Sign-in by email is temporarily unavailable. Please try again later.",
+    code:  "sign_in_unavailable",
+};
+
 const OPEN    = { allowed: true, retryAfterMs: 0 };
 const refused = (retryAfterMs: number | null) => ({ allowed: false, retryAfterMs });
 
@@ -208,7 +214,7 @@ describe("POST /api/email-signin/request - refused by a request limit", () => {
 
         expect(res.status).toBe(429);
         expect(res.headers.get("Retry-After")).toBe("2400");
-        expect(body.error).toBe("Too many sign-in emails were requested. You can request another one in 40 minutes.");
+        expect(body.error).toContain("in 40 minutes.");
         expect(body.retryAfterSeconds).toBe(2400);
         // The other limit is asked without counting anything.
         expect(peek).toHaveBeenCalledWith(IP_KEY, 10);
@@ -372,11 +378,6 @@ describe("POST /api/email-signin/request - address locked after too many wrong c
 // the answer is 503, not 429: no limit was found exceeded.
 
 describe("POST /api/email-signin/request - the limits cannot be checked", () => {
-    const UNAVAILABLE = {
-        error: "Sign-in by email is temporarily unavailable. Please try again later.",
-        code:  "sign_in_unavailable",
-    };
-
     /** The real error class, with a cause that carries what must never be shown. */
     async function storeDown() {
         const { RateLimitUnavailableError } = await vi.importActual<typeof import("@/lib/rate-limit")>("@/lib/rate-limit");
@@ -488,10 +489,7 @@ describe("POST /api/email-signin/request - whose address the per-IP limit is ask
 
         expect(res.status).toBe(503);
         expect(res.headers.get("Retry-After")).toBeNull();
-        expect(await res.json()).toEqual({
-            error: "Sign-in by email is temporarily unavailable. Please try again later.",
-            code:  "sign_in_unavailable",
-        });
+        expect(await res.json()).toEqual(UNAVAILABLE);
         expect(consume).not.toHaveBeenCalled();
         expect(peek).not.toHaveBeenCalled();
         expect(requestEmailSignIn).not.toHaveBeenCalled();

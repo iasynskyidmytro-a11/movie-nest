@@ -18,12 +18,9 @@ function request(origin: string | null = ORIGIN, url = `${ORIGIN}/api/account/se
     return new NextRequest(url, { method: "DELETE", headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-beforeAll(() => {
-    process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
-});
-afterAll(() => {
-    delete process.env.NEXT_PUBLIC_APP_URL;
-});
+// The origin check of the routes is the real one: it compares with this.
+beforeAll(() => { vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN); });
+afterAll(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(readSessionState).mockResolvedValue(VALID);

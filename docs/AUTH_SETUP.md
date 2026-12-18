@@ -58,9 +58,8 @@ and environment files`.
 ### Rate limiting
 | Variable | Purpose |
 |---|---|
-| `RATE_LIMIT_STORE` | Where the request limits are counted. `postgres` - the application's own database, **required in production**; `memory` - this process only, the default outside production; `redis` - the older store, not accepted in production |
+| `RATE_LIMIT_STORE` | Where the request limits are counted. `postgres` - the application's own database, **required in production**; `memory` - this process only, the default outside production. (Originally also `redis`, an older store with its `REDIS_URL`; removed on 2026-12-18) |
 | `RATE_LIMIT_KEY_SECRET` | Secret for the keys of the limiter (HMAC-SHA-256). Required with `postgres`: at least 32 characters, not the value of `NEXTAUTH_SECRET`, the same on every instance |
-| `REDIS_URL` | Redis connection URL — required only when `RATE_LIMIT_STORE=redis` |
 
 ### Client address
 | Variable | Purpose |

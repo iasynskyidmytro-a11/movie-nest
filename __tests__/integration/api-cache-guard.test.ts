@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
 import { isNoStore } from "@/lib/no-store";
+import { API_ROUTES, handlersOf, requestTo, ROUTE_CONTEXT, fetchOutOfReach, type RouteHandler } from "../helpers/api-route-walk";
 
 /**
  * Who may keep a copy of an API answer - decided for EVERY exported HTTP
@@ -67,72 +67,30 @@ vi.mock("next-auth", () => ({
     default: () => async () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
-vi.mock("@/lib/request-security", () => ({
-    isSameOrigin:      () => true,
-    forbiddenResponse: () => new Response('{"error":"Forbidden"}', { status: 403 }),
-}));
-vi.mock("@/lib/rate-limit", () => ({
-    allow:               vi.fn(async () => true),
-    limitRefusal:        vi.fn(async () => null),
-    RateLimitUnavailableError: class extends Error {},
-    consume:             vi.fn(async () => ({ allowed: true, retryAfterMs: 0 })),
-    peek:                vi.fn(async () => ({ allowed: true, retryAfterMs: 0 })),
-    latestRetryAfterMs:  () => 0,
-    rateLimitedResponse: () => new Response('{"error":"Too many requests"}', { status: 429 }),
-}));
+vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
+vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 // The caller's network address is not what these tests are about.
-vi.mock("@/lib/client-ip", () => ({
-    ipLimitKey:    (scope: string) => ({ scope, id: "203.0.113.7" }),
-    clientAddress: () => "203.0.113.7",
-}));
+vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id: "203.0.113.7" }) }));
 vi.mock("@/lib/auth/email-signin", () => ({ requestEmailSignIn: vi.fn(async () => ({ ok: true })) }));
-vi.mock("@/lib/prisma", () => ({
-    prisma: new Proxy({}, {
-        get: () => new Proxy(function () {}, {
-            get:   () => () => { throw new Error("database touched"); },
-            apply: () => { throw new Error("database touched"); },
-        }),
-    }),
-}));
+vi.mock("@/lib/prisma", async () => ({ prisma: (await import("../helpers/api-route-walk")).prismaOutOfReach }));
 
-const modules = import.meta.glob("../../app/api/**/route.ts");
-const routeOf = (file: string) => file.replace("../../app", "").replace(/\/route\.ts$/, "");
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-
-type Exported = { key: string; route: string; method: string; handler: (...args: unknown[]) => Promise<Response> };
+type Exported = { key: string; route: string; method: string; handler: RouteHandler };
 const exported: Exported[] = [];
 
 beforeAll(async () => {
-    for (const file of Object.keys(modules).sort()) {
-        const mod = (await modules[file]()) as Record<string, unknown>;
-        for (const method of METHODS) {
-            if (typeof mod[method] !== "function") continue;
-            const route = routeOf(file);
-            exported.push({ key: `${method} ${route}`, route, method, handler: mod[method] as Exported["handler"] });
-        }
+    for (const route of API_ROUTES) {
+        for (const [method, handler] of await handlersOf(route)) exported.push({ key: `${method} ${route}`, route, method, handler });
     }
 });
 
 beforeEach(() => {
     getServerSession.mockReset().mockResolvedValue(null);
-    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("network touched"); }));
+    vi.stubGlobal("fetch", fetchOutOfReach);
 });
-
-function makeRequest(route: string, method: string) {
-    const url = "http://localhost:3000" + route
-        .replace("[mediaType]", "movie").replace("[tmdbId]", "603").replace("[id]", "tmdb-movie-603")
-        + "?query=matrix&year=1999&sort=rating&limit=10&role=actor&decade=1990";
-    return new NextRequest(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body:    method === "GET" ? undefined : JSON.stringify({ query: "matrix" }),
-    });
-}
-const context = { params: Promise.resolve({ id: "tmdb-movie-603", mediaType: "movie", tmdbId: "603" }) };
 
 describe("API answers: who may keep a copy", () => {
     it("finds the route files and their methods (a broken glob must not make the checks below pass vacuously)", () => {
-        expect(Object.keys(modules).length).toBeGreaterThanOrEqual(34);
+        expect(API_ROUTES.length).toBeGreaterThanOrEqual(34);
         expect(exported.length).toBeGreaterThanOrEqual(39);
     });
 
@@ -215,7 +173,7 @@ describe("API answers: the header is on the early answers too", () => {
         expect(wrapped.length).toBe(27);
 
         for (const { key, route, method, handler } of wrapped) {
-            const response = await handler(makeRequest(route, method), context);
+            const response = await handler(requestTo(route, method), ROUTE_CONTEXT);
 
             // The answer that comes before anything is read - where a
             // header set only on the success branch would be missing.
@@ -233,7 +191,7 @@ describe("API answers: the header is on the early answers too", () => {
         for (const { key, route, method, handler } of exported) {
             if (!(key in SHARED) || route === "/api/auth/[...nextauth]" || route === "/api/email-signin/request") continue;
 
-            const response = await handler(makeRequest(route, method), context);
+            const response = await handler(requestTo(route, method), ROUTE_CONTEXT);
 
             expect(response.status, key).toBe(401);
             expect(response.headers.get("Cache-Control"), key).toBeNull();

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from '../helpers/route-call';
+import { drainSse, tmdbSearchResult } from '../helpers/bulk-import-stream';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -19,149 +21,76 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
   searchMovieByTitle: vi.fn(),
   searchTvByTitle: vi.fn(),
 }));
-// Partial mock: `findMovieByTitleYear` and `getOrCreateMediaItem` are
-// overridden with plain mocks. `findTmdbMovieMatch` stays real so we can
-// verify the helper's two-pass shape (Pass 1 vs Pass 2) and ±1 fallback
-// behaviour through `searchMovieByTitle` call counts.
-vi.mock('@/lib/media-item-service', async () => {
-  const actual =
-    await vi.importActual<typeof import('@/lib/media-item-service')>(
-      '@/lib/media-item-service',
-    );
-  return {
-    ...actual,
-    getOrCreateMediaItem: vi.fn(),
-    findMovieByTitleYear: vi.fn(),
-  };
-});
+// Partial mock: `findMovieByTitleYear` and `getOrCreateMediaItem` are plain
+// mocks, so each test says what the catalog answered. `findTmdbMovieMatch`
+// stays real and runs on the replaced TMDB search: here it only produces
+// each kind of outcome for the route to answer. The rules of both matchers
+// (passes, floors, year tolerance, ambiguity, the search cache) are tested
+// directly in __tests__/unit/bulk-import-matcher.test.ts - not here.
+vi.mock('@/lib/media-item-service', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/media-item-service')>(),
+  getOrCreateMediaItem: vi.fn(),
+  findMovieByTitleYear: vi.fn(),
+}));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    userMedia: {
-      findUnique: vi.fn(),
-      create: vi.fn(),
-    },
-    tmdbSearchCache: {
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-      delete: vi.fn(),
-    },
+    userMedia: { findUnique: vi.fn(), create: vi.fn() },
+    tmdbSearchCache: { findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn() },
   },
 }));
 
 import { POST } from '@/app/api/movies/bulk-import/route';
-import { getServerSession } from 'next-auth';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
 import { searchMovieByTitle, searchTvByTitle, TmdbHttpError } from '@/lib/tmdb';
-import {
-  getOrCreateMediaItem,
-  findMovieByTitleYear,
-} from '@/lib/media-item-service';
+import { getOrCreateMediaItem, findMovieByTitleYear } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 
 const USER_ID = 'user_test_abc';
-const ORIGIN = 'http://localhost:3000';
+const PATH = '/api/movies/bulk-import';
 
+const makeRequest = (body: unknown) => jsonRequest('POST', PATH, body);
+
+// The catalog row `getOrCreateMediaItem` answers with.
+const makeMediaItem = (tmdbId: number) => ({ id: `mi_${tmdbId}_movie`, tmdbId, mediaType: 'movie' }) as any;
+
+// What the catalog lookup answers for a movie it has, under the year asked for.
+const CACHED_MOVIE = {
+  status: 'matched',
+  id: 'mi_cached',
+  tmdbId: 9001,
+  title: 'Cached Movie',
+  matchConfidence: 'high',
+  matchedYear: 2020,
+} as const;
+
+// Unless a test says otherwise: signed in, from the app's own pages, within
+// the limit; the catalog lookup does not find the title; it is not in the
+// user's library yet, and adding it there works.
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default happy-path setup; individual tests override specific mocks.
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
+  signedInAs(USER_ID);
   vi.mocked(isSameOrigin).mockReturnValue(true);
   vi.mocked(limitRefusal).mockResolvedValue(null);
-  // Default DB-first lookup misses — existing TMDB-fallback tests don't
-  // need to think about it. Cache-hit tests override per-call.
   vi.mocked(findMovieByTitleYear).mockResolvedValue(null);
-  // Default TMDB search cache miss — `findTmdbMovieMatch` real impl falls
-  // through to the live TMDB search via the `searchMovieByTitle` mock.
-  // Cache-hit tests override `findUnique` per-call. `delete` needs a
-  // default Promise return so the helper's fire-and-forget `.catch()`
-  // chain doesn't throw on an unset mock.
+  vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
+  vi.mocked(prisma.userMedia.create).mockResolvedValue({} as any);
+  // The TMDB search cache always misses here (its own tests are in the unit
+  // file), so the real `findTmdbMovieMatch` goes on to the
+  // `searchMovieByTitle` mock. `delete` needs a default Promise return so
+  // the helper's fire-and-forget `.catch()` chain doesn't throw on an unset
+  // mock.
   vi.mocked(prisma.tmdbSearchCache.findUnique).mockResolvedValue(null);
   vi.mocked(prisma.tmdbSearchCache.upsert).mockResolvedValue({} as any);
   vi.mocked(prisma.tmdbSearchCache.delete).mockResolvedValue({} as any);
 });
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function makeRequest(body: unknown): Request {
-  return new Request(`${ORIGIN}/api/movies/bulk-import`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
-    body: JSON.stringify(body),
-  });
-}
-
-interface SseEvent {
-  event: string | null;
-  data: unknown;
-}
-
-// Drain an SSE response into a list of parsed events. Each event is one
-// `data: ...\n\n` block (optionally preceded by `event: <name>\n`).
-async function drainSse(response: Response): Promise<SseEvent[]> {
-  expect(response.body).not.toBeNull();
-  const reader = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const events: SseEvent[] = [];
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    let sep: number;
-    while ((sep = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, sep);
-      buffer = buffer.slice(sep + 2);
-
-      let eventName: string | null = null;
-      let data = '';
-      for (const line of block.split('\n')) {
-        if (line.startsWith('event: ')) eventName = line.slice(7);
-        else if (line.startsWith('data: ')) data += line.slice(6);
-      }
-      events.push({
-        event: eventName,
-        data: data.length > 0 ? JSON.parse(data) : null,
-      });
-    }
-  }
-  return events;
-}
-
-function makeTmdbSearchResult(
-  hits: Array<{
-    id: number;
-    title?: string;
-    vote_count?: number;
-    popularity?: number;
-    release_date?: string;
-  }>,
-) {
-  return {
-    results: hits.map((h) => ({
-      vote_count: 100,
-      popularity: 50,
-      ...h,
-    })),
-  };
-}
-
-function makeMediaItem(tmdbId: number, mediaType: 'movie' | 'tv' = 'movie') {
-  return {
-    id: `mi_${tmdbId}_${mediaType}`,
-    tmdbId,
-    mediaType,
-  } as any;
-}
-
 // ── Auth / origin / rate limit ───────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — gating', () => {
   it('rejects unauthenticated with 401', async () => {
-    vi.mocked(getServerSession).mockResolvedValueOnce(null);
+    notSignedIn();
 
     const res = await POST(makeRequest({ items: [] }));
 
@@ -202,12 +131,7 @@ describe('POST /api/movies/bulk-import — gating', () => {
   });
 
   it('rate-limit key is per-user', async () => {
-    vi.mocked(limitRefusal).mockResolvedValueOnce(null);
-    await POST(
-      makeRequest({
-        items: [{ title: 'X', year: 2020, destination: 'nest' }],
-      }),
-    );
+    await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest' }] }));
 
     expect(limitRefusal).toHaveBeenCalledWith({ scope: 'bulk-import', id: USER_ID }, 1, 60_000);
   });
@@ -217,7 +141,7 @@ describe('POST /api/movies/bulk-import — gating', () => {
 
 describe('POST /api/movies/bulk-import — validation', () => {
   it('rejects malformed JSON', async () => {
-    const req = new Request(`${ORIGIN}/api/movies/bulk-import`, {
+    const req = new Request(`${ORIGIN}${PATH}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{not valid json',
@@ -261,11 +185,7 @@ describe('POST /api/movies/bulk-import — validation', () => {
   });
 
   it('rejects item missing title', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [{ year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ year: 2020, destination: 'nest' }] }));
 
     expect(res.status).toBe(400);
     const body = await res.json();
@@ -273,11 +193,7 @@ describe('POST /api/movies/bulk-import — validation', () => {
   });
 
   it('rejects item with empty title', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [{ title: '   ', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: '   ', year: 2020, destination: 'nest' }] }));
 
     expect(res.status).toBe(400);
   });
@@ -287,18 +203,10 @@ describe('POST /api/movies/bulk-import — validation', () => {
     // that still send `mediaType: 'tv'` (or anything else) must not break
     // — the server silently treats every item as a movie and the import
     // proceeds.
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1234, title: 'Stray' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1234, title: 'Stray' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1234));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Stray', year: 2020, mediaType: 'tv', destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Stray', year: 2020, mediaType: 'tv', destination: 'nest' }] }));
 
     expect(res.status).toBe(200);
     const events = await drainSse(res);
@@ -311,21 +219,13 @@ describe('POST /api/movies/bulk-import — validation', () => {
   });
 
   it('rejects item with bad destination', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', year: 2020, destination: 'archive' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'archive' }] }));
 
     expect(res.status).toBe(400);
   });
 
   it('rejects item with year out of range', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', year: 1500, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 1500, destination: 'nest' }] }));
 
     expect(res.status).toBe(400);
   });
@@ -334,11 +234,7 @@ describe('POST /api/movies/bulk-import — validation', () => {
     // Year is required at the validation layer when no pre-resolved
     // tmdbId is supplied. Disambiguates same-name reboots and gates the
     // DB-first lookup.
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', destination: 'nest' }] }));
 
     expect(res.status).toBe(400);
     expect(searchMovieByTitle).not.toHaveBeenCalled();
@@ -349,14 +245,8 @@ describe('POST /api/movies/bulk-import — validation', () => {
     // Pre-resolved tmdbId path skips both DB-first and TMDB, so year isn't
     // needed.
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1234));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', destination: 'nest', tmdbId: 1234 }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', destination: 'nest', tmdbId: 1234 }] }));
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('text/event-stream');
@@ -367,25 +257,10 @@ describe('POST /api/movies/bulk-import — validation', () => {
 
 describe('POST /api/movies/bulk-import — DB-first match', () => {
   it('cache hit short-circuits TMDB and imports the cached movie', async () => {
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce({
-      status: 'matched',
-      id: 'mi_cached',
-      tmdbId: 9001,
-      title: 'Cached Movie',
-      matchConfidence: 'high',
-      matchedYear: 2020,
-    });
+    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(CACHED_MOVIE);
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(9001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Cached Movie', year: 2020, destination: 'nest' },
-        ],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Cached Movie', year: 2020, destination: 'nest' }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -393,9 +268,14 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
       status: 'added',
       tmdbId: 9001,
       matchedTitle: 'Cached Movie',
+      matchedYear: 2020,
     });
     expect(findMovieByTitleYear).toHaveBeenCalledWith('Cached Movie', 2020);
+    // The TMDB matcher is not reached at all: no search cache read, no
+    // movie search, no TV search.
+    expect(prisma.tmdbSearchCache.findUnique).not.toHaveBeenCalled();
     expect(searchMovieByTitle).not.toHaveBeenCalled();
+    expect(searchTvByTitle).not.toHaveBeenCalled();
     // Catalog upsert still happens — single source of truth for catalog
     // hydration. Cheap on cache hit (just an indexed findUnique under the
     // hood) and keeps the import path consistent across resolution sources.
@@ -412,26 +292,11 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
   });
 
   it('cache hit + already-in-library reports already-in-library, no TMDB call', async () => {
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce({
-      status: 'matched',
-      id: 'mi_cached',
-      tmdbId: 9001,
-      title: 'Cached Movie',
-      matchConfidence: 'high',
-      matchedYear: 2020,
-    });
+    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(CACHED_MOVIE);
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(9001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({
-      id: 'um_existing',
-    } as any);
+    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ id: 'um_existing' } as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Cached Movie', year: 2020, destination: 'wishlist' },
-        ],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Cached Movie', year: 2020, destination: 'wishlist' }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -445,20 +310,10 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
 
   it('cache miss falls back to TMDB movie search and imports', async () => {
     // Default findMovieByTitleYear → null (set in beforeEach).
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Inception', year: 2010, destination: 'nest' },
-        ],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010, destination: 'nest' }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({ status: 'added', tmdbId: 1001 });
@@ -469,16 +324,8 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
 
   it('pre-resolved tmdbId skips both DB-first and TMDB', async () => {
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(7777));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Cached', year: 2020, destination: 'nest', tmdbId: 7777 },
-        ],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Cached', year: 2020, destination: 'nest', tmdbId: 7777 }] }));
     const events = await drainSse(res);
 
     expect(searchMovieByTitle).not.toHaveBeenCalled();
@@ -497,17 +344,11 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
 describe('POST /api/movies/bulk-import — per-item processing', () => {
   it('streams added events and final summary for fresh imports', async () => {
     vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]))
-      .mockResolvedValueOnce(makeTmdbSearchResult([{ id: 1002, title: 'Memento' }]));
+      .mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]))
+      .mockResolvedValueOnce(tmdbSearchResult([{ id: 1002, title: 'Memento' }]));
     vi.mocked(getOrCreateMediaItem)
       .mockResolvedValueOnce(makeMediaItem(1001))
       .mockResolvedValueOnce(makeMediaItem(1002));
-    vi.mocked(prisma.userMedia.findUnique)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create)
-      .mockResolvedValueOnce({} as any)
-      .mockResolvedValueOnce({} as any);
 
     const res = await POST(
       makeRequest({
@@ -543,23 +384,13 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
   });
 
   it('reports already-in-library when UserMedia exists, does NOT re-create', async () => {
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({
-      id: 'um_existing',
-    } as any);
+    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ id: 'um_existing' } as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          // Conflict policy: title is in Nest, user asked for Wishlist. We
-          // do NOT move — the row stays where it is and we just report.
-          { title: 'Inception', year: 2010, destination: 'wishlist' },
-        ],
-      }),
-    );
+    // Conflict policy: title is in Nest, user asked for Wishlist. We
+    // do NOT move — the row stays where it is and we just report.
+    const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010, destination: 'wishlist' }] }));
 
     const events = await drainSse(res);
     expect(events[0].data).toMatchObject({
@@ -574,19 +405,12 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
     });
   });
 
-  it('reports no-match when TMDB returns nothing above quality threshold', async () => {
-    // Year present → lenient threshold (vote_count >= 1, popularity >= 0.5).
-    // Candidate with vote_count=0 + popularity=0.1 falls below even the
-    // lenient floor, so the row is reported as no-match.
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 9999, title: 'Generic Title', vote_count: 0, popularity: 0.1 }]),
-    );
+  it('reports no-match when the TMDB matcher finds nothing usable', async () => {
+    // The only hit is below the matcher's floors, and nothing is created
+    // for a row without a match.
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 9999, title: 'Generic Title', vote_count: 0, popularity: 0.1 }]));
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Generic Title', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Generic Title', year: 2020, destination: 'nest' }] }));
 
     const events = await drainSse(res);
     expect(events[0].data).toMatchObject({ index: 0, status: 'no-match' });
@@ -597,147 +421,10 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
     });
   });
 
-  it('falls back to a year-less search when first pass returns nothing', async () => {
-    // Real-world case: filename has "(2024)" but TMDB has the movie under
-    // 2025 (release got bumped). Year-filtered search returns empty; the
-    // fallback retry without year locates the right title.
-    vi.mocked(searchMovieByTitle)
-      // Pass 1: year=2024 → empty.
-      .mockResolvedValueOnce(makeTmdbSearchResult([]))
-      // Pass 2: no year → finds the bumped-to-2025 release. release_date
-      // gates the ±1 year filter — distance |2025-2024|=1 keeps it in the
-      // candidate set.
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          { id: 50001, title: 'The Life of Chuck', release_date: '2025-06-06' },
-        ]),
-      );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(50001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'The Life of Chuck', year: 2024, destination: 'nest' },
-        ],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({
-      index: 0,
-      status: 'added',
-      tmdbId: 50001,
-    });
-    expect(searchMovieByTitle).toHaveBeenNthCalledWith(1, 'The Life of Chuck', 2024);
-    expect(searchMovieByTitle).toHaveBeenNthCalledWith(2, 'The Life of Chuck');
-  });
-
-  it('rejects fallback hits whose title does not look like the query', async () => {
-    // Real-world case: user has folder "Breaking Bad 2008" containing
-    // non-episode-marker video files → parser misclassifies as movie. TMDB
-    // search-by-year returns nothing (no movie called "Breaking Bad" in
-    // 2008). Fallback drops the year and TMDB returns "El Camino: A
-    // Breaking Bad Movie" 2019 — a substring-match noise hit. We reject it
-    // so the user sees no-match (and can fix the row in Step 2) rather
-    // than getting a wildly wrong import.
-    // release_date placed within ±1 of payload year so the title-prefix
-    // gate is what rejects this candidate (rather than the year filter).
-    // The real El Camino was 2019; this contrived release_date isolates
-    // the title gate's behaviour.
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([])) // year-filtered: empty
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          {
-            id: 522627,
-            title: 'El Camino: A Breaking Bad Movie',
-            popularity: 100,
-            release_date: '2008-10-11',
-          },
-        ]),
-      );
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Breaking Bad', year: 2008, destination: 'nest' },
-        ],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({ index: 0, status: 'no-match' });
-    expect(getOrCreateMediaItem).not.toHaveBeenCalled();
-  });
-
-  it('accepts fallback hit when title closely matches the query', async () => {
-    // Sanity: a legitimate fallback hit (year wrong in filename, but title
-    // matches) should still go through. "Iron Man 2" returned for query
-    // "Iron Man" passes the prefix check ("iron man 2" startsWith
-    // "iron man"). Articles get stripped before comparison.
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([]))
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          {
-            id: 10138,
-            title: 'Iron Man 2',
-            popularity: 50,
-            release_date: '2010-05-07',
-          },
-        ]),
-      );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(10138));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Iron Man', year: 2010, destination: 'nest' }],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({ index: 0, status: 'added', tmdbId: 10138 });
-  });
-
-  it('strips leading articles before fallback title match (Avengers vs The Avengers)', async () => {
-    // "The Avengers" returned for query "Avengers" should match — both
-    // normalise to "avengers" after stripping the leading article.
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([]))
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          {
-            id: 24428,
-            title: 'The Avengers',
-            popularity: 90,
-            release_date: '2012-05-04',
-          },
-        ]),
-      );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(24428));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Avengers', year: 2012, destination: 'nest' }],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({ index: 0, status: 'added', tmdbId: 24428 });
-  });
-
   it('sanitises Prisma errors before sending to client', async () => {
     // Real Prisma errors leak SQL field names and raw codes — should be
     // mapped to a friendly summary, not echoed verbatim.
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1, title: 'X' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1, title: 'X' }]));
     vi.mocked(getOrCreateMediaItem).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError(
         'Unique constraint failed on the fields: (`tmdbId`,`mediaType`)',
@@ -745,11 +432,7 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
       ),
     );
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest' }] }));
     const events = await drainSse(res);
 
     const payload = events[0].data as { error?: string };
@@ -758,92 +441,12 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
     expect(payload.error).toMatch(/Database error/i);
   });
 
-  it('does NOT retry without year when first pass succeeded', async () => {
-    // Sanity: we don't burn an extra TMDB call when the first pass
-    // already found a match.
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 60001, title: 'Inception' }]),
-    );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(60001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Inception', year: 2010, destination: 'nest' },
-        ],
-      }),
-    );
-    // Drain the SSE stream so `findTmdbMovieMatch` (which now also awaits
-    // a cache lookup before searching) actually runs to completion.
-    await drainSse(res);
-
-    expect(searchMovieByTitle).toHaveBeenCalledTimes(1);
-  });
-
-  it('accepts low-vote-count candidate when year is provided (lenient threshold)', async () => {
-    // Real-world case: niche documentary "The Real Peaky Blinders" 2022
-    // has only a handful of votes on TMDB. With strict thresholds it'd be
-    // rejected; with year present we relax and accept. Movie equivalent of
-    // the previous TV-shaped test now that folder import is movie-only.
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([
-        { id: 200001, title: 'Niche Documentary', vote_count: 3, popularity: 1.2 },
-      ]),
-    );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(200001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Niche Documentary', year: 2022, destination: 'nest' },
-        ],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({
-      index: 0,
-      status: 'added',
-      tmdbId: 200001,
-    });
-  });
-
-  it('picks highest-popularity candidate among quality-passing ones', async () => {
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([
-        { id: 100, title: 'Old', popularity: 5 },
-        { id: 200, title: 'New', popularity: 80 },
-        { id: 300, title: 'Mid', popularity: 30 },
-      ]),
-    );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(200));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Ambig', year: 2020, destination: 'nest' }],
-      }),
-    );
-    await drainSse(res);
-
-    expect(getOrCreateMediaItem).toHaveBeenCalledWith(200, 'movie');
-  });
-
   it('reports failed when TMDB search throws', async () => {
     vi.mocked(searchMovieByTitle).mockRejectedValueOnce(
       new TmdbHttpError(502, '/search/movie?query=X&year=2020'),
     );
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'X', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest' }] }));
 
     const events = await drainSse(res);
     expect(events[0].data).toMatchObject({
@@ -859,9 +462,7 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
   });
 
   it('classifies P2002 unique-violation race as already-in-library', async () => {
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
     vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
     // Simulate concurrent insert from another task — findUnique saw nothing,
@@ -873,11 +474,7 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
       }),
     );
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Inception', year: 2010, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010, destination: 'nest' }] }));
 
     const events = await drainSse(res);
     expect(events[0].data).toMatchObject({
@@ -892,18 +489,10 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
   });
 
   it('passes destination through to UserMedia.inWishList flag', async () => {
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 5000, title: 'Test' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 5000, title: 'Test' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(5000));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Test', year: 2020, destination: 'wishlist' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Test', year: 2020, destination: 'wishlist' }] }));
     // Drain the stream — ReadableStream.start() runs lazily on first read,
     // so without this the per-item processing never executes.
     await drainSse(res);
@@ -923,184 +512,13 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
 // ── Movie-only contract ──────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — movie-only contract', () => {
-  it('TV search is gated to the movie-no-match path only', async () => {
-    // Movie-first contract: searchTvByTitle runs ONLY when both movie
-    // passes return nothing. DB-first hits, Pass 1 movie hits, and
-    // pre-resolved tmdbIds must short-circuit before TV ever runs.
-    //   item A → DB-first hit         (no movie call, no TV call)
-    //   item B → Pass 1 movie hit     (movie call, no TV call)
-    //   item C → both passes empty    (movie calls, then ONE TV call)
-    //   item D → pre-resolved tmdbId  (no movie call, no TV call)
-    vi.mocked(findMovieByTitleYear)
-      .mockResolvedValueOnce({ status: 'matched', id: 'mi_a', tmdbId: 1, title: 'A', matchConfidence: 'high', matchedYear: 2020 })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([{ id: 2, title: 'B' }]))
-      .mockResolvedValueOnce(makeTmdbSearchResult([]))
-      .mockResolvedValueOnce(makeTmdbSearchResult([]));
-    vi.mocked(searchTvByTitle).mockResolvedValueOnce({ results: [] });
-    vi.mocked(getOrCreateMediaItem)
-      .mockResolvedValueOnce(makeMediaItem(1))
-      .mockResolvedValueOnce(makeMediaItem(2))
-      .mockResolvedValueOnce(makeMediaItem(7777));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValue({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'A', year: 2020, destination: 'nest' },
-          { title: 'B', year: 2021, destination: 'nest' },
-          { title: 'C', year: 2022, destination: 'nest' },
-          { title: 'D', destination: 'nest', tmdbId: 7777 },
-        ],
-      }),
-    );
-    await drainSse(res);
-
-    // Exactly ONE TV call, only for the no-movie-match item.
-    expect(searchTvByTitle).toHaveBeenCalledTimes(1);
-    expect(searchTvByTitle).toHaveBeenCalledWith('C', 2022);
-  });
-
   it('always calls getOrCreateMediaItem with mediaType="movie"', async () => {
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(null);
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]),
-    );
+    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    await POST(
-      makeRequest({
-        items: [
-          { title: 'Inception', year: 2010, destination: 'nest' },
-        ],
-      }),
-    ).then(drainSse);
+    await POST(makeRequest({ items: [{ title: 'Inception', year: 2010, destination: 'nest' }] })).then(drainSse);
 
     expect(getOrCreateMediaItem).toHaveBeenCalledWith(1001, 'movie');
-  });
-});
-
-// ── ±1 year tolerance ────────────────────────────────────────────────────────
-
-describe('POST /api/movies/bulk-import — ±1 year tolerance', () => {
-  it('DB-first ±1-year hit imports successfully without TMDB call', async () => {
-    // Mirrors preview behaviour: helper returns matchConfidence='medium'
-    // for ±1 hits. Import doesn't expose matchConfidence in its response,
-    // but the resolved tmdbId is the same one preview returned, so the
-    // import flow proceeds against the cached MediaItem.
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce({
-      status: 'matched',
-      id: 'mi_cached',
-      tmdbId: 9001,
-      title: 'Cached Movie',
-      matchConfidence: 'medium',
-      matchedYear: 2021,
-    });
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(9001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'Cached Movie', year: 2020, destination: 'nest' },
-        ],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({
-      index: 0,
-      status: 'added',
-      tmdbId: 9001,
-    });
-    expect(searchMovieByTitle).not.toHaveBeenCalled();
-    expect(getOrCreateMediaItem).toHaveBeenCalledWith(9001, 'movie');
-  });
-
-  it('TMDB Pass 1 hit (year-filtered) makes a single TMDB call', async () => {
-    // Verifies the "no extra TMDB calls" acceptance criterion when Pass 1
-    // already finds a match.
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(null);
-    vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([{ id: 1001, title: 'Inception' }]),
-    );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Inception', year: 2010, destination: 'nest' }],
-      }),
-    );
-    await drainSse(res);
-
-    expect(searchMovieByTitle).toHaveBeenCalledTimes(1);
-    expect(searchMovieByTitle).toHaveBeenCalledWith('Inception', 2010);
-  });
-
-  it('TMDB ±1-year fallback (Pass 2) imports successfully', async () => {
-    // User's filename year is 2024; TMDB has the title under 2025
-    // (release-bumped). Pass 1 empty; Pass 2 returns the bumped candidate
-    // with release_date in ±1 of input year.
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(null);
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([])) // Pass 1: empty
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          { id: 50001, title: 'The Life of Chuck', release_date: '2025-06-06' },
-        ]),
-      );
-    vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(50001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
-
-    const res = await POST(
-      makeRequest({
-        items: [
-          { title: 'The Life of Chuck', year: 2024, destination: 'nest' },
-        ],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({
-      index: 0,
-      status: 'added',
-      tmdbId: 50001,
-    });
-    expect(searchMovieByTitle).toHaveBeenCalledTimes(2);
-    expect(searchMovieByTitle).toHaveBeenNthCalledWith(1, 'The Life of Chuck', 2024);
-    expect(searchMovieByTitle).toHaveBeenNthCalledWith(2, 'The Life of Chuck');
-  });
-
-  it('TMDB Pass 2 rejects candidates outside ±1 year (no-match)', async () => {
-    // Pass 1 empty. Pass 2 returns a 2015 candidate against payload year
-    // 2020 — distance 5, outside ±1 — so the helper returns null.
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(null);
-    vi.mocked(searchMovieByTitle)
-      .mockResolvedValueOnce(makeTmdbSearchResult([])) // Pass 1: empty
-      .mockResolvedValueOnce(
-        makeTmdbSearchResult([
-          { id: 99999, title: 'Old Movie', release_date: '2015-04-01' },
-        ]),
-      );
-
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Old Movie', year: 2020, destination: 'nest' }],
-      }),
-    );
-    const events = await drainSse(res);
-
-    expect(events[0].data).toMatchObject({ index: 0, status: 'no-match' });
-    expect(getOrCreateMediaItem).not.toHaveBeenCalled();
   });
 });
 
@@ -1120,11 +538,7 @@ describe('POST /api/movies/bulk-import — ambiguity', () => {
       ],
     });
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Same', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Same', year: 2020, destination: 'nest' }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1137,19 +551,14 @@ describe('POST /api/movies/bulk-import — ambiguity', () => {
   });
 
   it('blocks TMDB ambiguous row when no tmdbId is supplied', async () => {
-    vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(null);
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(
-      makeTmdbSearchResult([
+      tmdbSearchResult([
         { id: 1, title: 'Title', popularity: 100 },
         { id: 2, title: 'Title', popularity: 80 },
       ]),
     );
 
-    const res = await POST(
-      makeRequest({
-        items: [{ title: 'Title', year: 2020, destination: 'nest' }],
-      }),
-    );
+    const res = await POST(makeRequest({ items: [{ title: 'Title', year: 2020, destination: 'nest' }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1165,21 +574,9 @@ describe('POST /api/movies/bulk-import — ambiguity', () => {
     // Server takes the pre-resolved tmdbId path — DB-first / TMDB resolution
     // is skipped entirely, so the ambiguity never re-surfaces.
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(200));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'Same',
-            year: 2020,
-            destination: 'nest',
-            tmdbId: 200, // ← user's pick from the ambiguity dropdown
-          },
-        ],
-      }),
-    );
+    // tmdbId: the user's pick from the ambiguity dropdown.
+    const res = await POST(makeRequest({ items: [{ title: 'Same', year: 2020, destination: 'nest', tmdbId: 200 }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1201,23 +598,10 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
     // surfaces it in the per-item result so the import progress log can
     // show "added: Inception" without a fresh TMDB fetch.
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(1001));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'inception',
-            year: 2010,
-            destination: 'nest',
-            tmdbId: 1001,
-            matchedTitle: 'Inception',
-            matchedYear: 2010,
-          },
-        ],
-      }),
-    );
+    const res = await POST(makeRequest({
+      items: [{ title: 'inception', year: 2010, destination: 'nest', tmdbId: 1001, matchedTitle: 'Inception', matchedYear: 2010 }],
+    }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1237,23 +621,11 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
     // ambiguous dropdown. The dialog forwards the picked candidate's
     // title and year as matchedTitle/matchedYear. Server echoes them.
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(200));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'Same',
-            year: 2020,
-            destination: 'nest',
-            tmdbId: 200, // user's pick from the dropdown
-            matchedTitle: 'Same Title',
-            matchedYear: 2020,
-          },
-        ],
-      }),
-    );
+    // tmdbId: the user's pick from the dropdown.
+    const res = await POST(makeRequest({
+      items: [{ title: 'Same', year: 2020, destination: 'nest', tmdbId: 200, matchedTitle: 'Same Title', matchedYear: 2020 }],
+    }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1279,22 +651,9 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
       title: 'Inception',
       releaseDate: '2010-07-16',
     } as any);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            // No matchedTitle / matchedYear supplied.
-            title: 'inception',
-            year: 2010,
-            destination: 'nest',
-            tmdbId: 1001,
-          },
-        ],
-      }),
-    );
+    // No matchedTitle / matchedYear supplied.
+    const res = await POST(makeRequest({ items: [{ title: 'inception', year: 2010, destination: 'nest', tmdbId: 1001 }] }));
     const events = await drainSse(res);
 
     expect(events[0].data).toMatchObject({
@@ -1318,8 +677,6 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
       title: 'X',
       releaseDate: '2020-01-01',
     } as any);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValue({} as any);
 
     const res = await POST(
       makeRequest({
@@ -1337,36 +694,14 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
   });
 
   it('rejects payloads with malformed matchedTitle (must be non-empty string)', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'X',
-            year: 2020,
-            destination: 'nest',
-            tmdbId: 1,
-            matchedTitle: 42, // wrong type
-          },
-        ],
-      }),
-    );
+    // 42: the wrong type.
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest', tmdbId: 1, matchedTitle: 42 }] }));
     expect(res.status).toBe(400);
   });
 
   it('rejects payloads with matchedYear outside [1888, 2100]', async () => {
-    const res = await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'X',
-            year: 2020,
-            destination: 'nest',
-            tmdbId: 1,
-            matchedYear: 1700, // out of range
-          },
-        ],
-      }),
-    );
+    // 1700: out of range.
+    const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest', tmdbId: 1, matchedYear: 1700 }] }));
     expect(res.status).toBe(400);
   });
 
@@ -1376,23 +711,10 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
     // is called with the supplied tmdbId only — matchedTitle is purely
     // informational.
     vi.mocked(getOrCreateMediaItem).mockResolvedValueOnce(makeMediaItem(7777));
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce(null);
-    vi.mocked(prisma.userMedia.create).mockResolvedValueOnce({} as any);
 
-    await POST(
-      makeRequest({
-        items: [
-          {
-            title: 'whatever',
-            year: 2020,
-            destination: 'nest',
-            tmdbId: 7777,
-            matchedTitle: 'Completely Unrelated Title',
-            matchedYear: 1999,
-          },
-        ],
-      }),
-    ).then(drainSse);
+    await POST(makeRequest({
+      items: [{ title: 'whatever', year: 2020, destination: 'nest', tmdbId: 7777, matchedTitle: 'Completely Unrelated Title', matchedYear: 1999 }],
+    })).then(drainSse);
 
     expect(getOrCreateMediaItem).toHaveBeenCalledWith(7777, 'movie');
     expect(getOrCreateMediaItem).toHaveBeenCalledTimes(1);

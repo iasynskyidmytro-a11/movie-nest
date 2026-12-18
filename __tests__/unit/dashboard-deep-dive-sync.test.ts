@@ -5,6 +5,7 @@ import {
   buildHydratedDashboardItem,
 } from '@/lib/dashboard-deep-dive-sync';
 import type { MovieFromSearch } from '@/types/movie';
+import { IN_NEST, IN_PLANNED, NOT_IN_LIBRARY } from '../helpers/media-fixtures';
 
 // Pure-function tests for the Dashboard DeepDive sync helpers
 // extracted from `components/dashboard.tsx`. The race-condition
@@ -38,7 +39,7 @@ describe('belongsToDashboardMode', () => {
     expect(belongsToDashboardMode({ inNest: false, inWishlist: false }, 'wishlist')).toBe(false);
   });
 
-  it('both true (malformed but defensible): inWishlist wins, so it belongs to wishlist only', () => {
+  it('both true (malformed - the two never go together): counted on both pages', () => {
     // Documents the precedence rule the helper enforces — caller
     // should never pass both true (model is mutually exclusive), but
     // when it does, wishlist wins (matches statusToDashboardWireFields).
@@ -111,89 +112,43 @@ describe('buildHydratedDashboardItem', () => {
   const NOW = '2026-05-28T12:00:00.000Z';
 
   it('overrides user-agnostic wire flags from the latest event status (inNest case)', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: true, inWishlist: false },
-      NOW,
-    );
-    expect(result.inWatchList).toBe(true);
-    expect(result.inWishList).toBe(false);
+    expect(buildHydratedDashboardItem(basePayload, IN_NEST, NOW))
+      .toMatchObject({ inWatchList: true, inWishList: false });
   });
 
   it('overrides user-agnostic wire flags from the latest event status (inWishlist case)', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: false, inWishlist: true },
-      NOW,
-    );
-    expect(result.inWatchList).toBe(true);
-    expect(result.inWishList).toBe(true);
+    expect(buildHydratedDashboardItem(basePayload, IN_PLANNED, NOW))
+      .toMatchObject({ inWatchList: true, inWishList: true });
   });
 
   it('stamps createdAt + bucketEnteredAt when payload has them null', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: true, inWishlist: false },
-      NOW,
-    );
-    expect(result.createdAt).toBe(NOW);
-    expect(result.bucketEnteredAt).toBe(NOW);
+    expect(buildHydratedDashboardItem(basePayload, IN_NEST, NOW))
+      .toMatchObject({ createdAt: NOW, bucketEnteredAt: NOW });
   });
 
   it('preserves payload createdAt when already set (does not clobber server value)', () => {
-    const withCreatedAt: MovieFromSearch = {
-      ...basePayload,
-      createdAt:       '2024-01-01T00:00:00.000Z',
-      bucketEnteredAt: '2024-02-02T00:00:00.000Z',
-    };
-    const result = buildHydratedDashboardItem(
-      withCreatedAt,
-      { inNest: true, inWishlist: false },
-      NOW,
-    );
-    expect(result.createdAt).toBe('2024-01-01T00:00:00.000Z');
-    expect(result.bucketEnteredAt).toBe('2024-02-02T00:00:00.000Z');
+    const dates = { createdAt: '2024-01-01T00:00:00.000Z', bucketEnteredAt: '2024-02-02T00:00:00.000Z' };
+
+    expect(buildHydratedDashboardItem({ ...basePayload, ...dates }, IN_NEST, NOW)).toMatchObject(dates);
   });
 
   it('preserves identity fields (id, tmdbId, mediaType) — composite identity is sacrosanct', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: true, inWishlist: false },
-      NOW,
-    );
-    expect(result.id).toBe('tmdb-movie-603');
-    expect(result.tmdbId).toBe(603);
-    expect(result.mediaType).toBe('movie');
+    expect(buildHydratedDashboardItem(basePayload, IN_NEST, NOW))
+      .toMatchObject({ id: 'tmdb-movie-603', tmdbId: 603, mediaType: 'movie' });
   });
 
   it('preserves display fields (title, posterPath, releaseDate)', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: true, inWishlist: false },
-      NOW,
-    );
-    expect(result.title).toBe('The Matrix');
-    expect(result.posterPath).toBe('/path.jpg');
-    expect(result.releaseDate).toBe('1999-03-31');
+    expect(buildHydratedDashboardItem(basePayload, IN_NEST, NOW))
+      .toMatchObject({ title: 'The Matrix', posterPath: '/path.jpg', releaseDate: '1999-03-31' });
   });
 
   it('inWishlist event wins over inNest when both flags somehow true (precedence)', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: true, inWishlist: true },
-      NOW,
-    );
-    expect(result.inWishList).toBe(true);
-    expect(result.inWatchList).toBe(true);
+    expect(buildHydratedDashboardItem(basePayload, { inNest: true, inWishlist: true }, NOW))
+      .toMatchObject({ inWishList: true, inWatchList: true });
   });
 
   it('both-false event (rollback) clears wire flags', () => {
-    const result = buildHydratedDashboardItem(
-      basePayload,
-      { inNest: false, inWishlist: false },
-      NOW,
-    );
-    expect(result.inWatchList).toBe(false);
-    expect(result.inWishList).toBe(false);
+    expect(buildHydratedDashboardItem(basePayload, NOT_IN_LIBRARY, NOW))
+      .toMatchObject({ inWatchList: false, inWishList: false });
   });
 });

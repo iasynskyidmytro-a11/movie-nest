@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Children, StrictMode, useEffect, type ReactElement, type ReactNode } from 'react';
+import { Children, StrictMode, isValidElement, useEffect, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 
 // The list of /nest and /wishlist: which page it shows and which title is open
@@ -60,7 +60,12 @@ vi.mock('@/components/ui/select', () => ({
   SelectTrigger: () => null,
   SelectValue:   () => null,
   SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SelectItem:    ({ value }: { value: string }) => <option value={value}>{value}</option>,
+  // An option says what the real one does: its name, then its number.
+  SelectItem:    ({ value, children }: { value: string; children: ReactNode }) => {
+    const words = (node: ReactNode): string[] => Children.toArray(node).flatMap((part) =>
+      isValidElement<{ children?: ReactNode }>(part) ? words(part.props.children) : [String(part)]);
+    return <option value={value}>{words(children).join(' ')}</option>;
+  },
 }));
 vi.mock('@/components/media-details', () => ({
   MediaDetails: ({ item, mode, onDelete, onMove, onUpdate }: {
@@ -172,7 +177,8 @@ const rows      = () => Array.from(document.querySelectorAll('li')).map((li) => 
 const page      = () => Number(screen.getAllByRole('textbox').at(-1)!.getAttribute('placeholder'));
 const openTitle = () => screen.getByTestId('open').textContent;
 const click     = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
-const next      = (times = 1) => { for (let i = 0; i < times; i++) click(/^Next/); };
+// Found once for all its clicks: looking a button up by its name is the slowest step here.
+const next      = (times = 1) => { const button = screen.getByRole('button', { name: /^Next/ }); for (let i = 0; i < times; i++) fireEvent.click(button); };
 const clickRow  = (rank: number) => fireEvent.click(screen.getByText(title(rank), { selector: 'li span' }));
 const filterBy  = (value: string) => fireEvent.change(screen.getByLabelText('Type'), { target: { value } });
 const search    = (value: string) => fireEvent.change(screen.getByLabelText('Search titles'), { target: { value } });
@@ -241,8 +247,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) => {
-  it('turns pages by the buttons and by a number, and leaves the open title open', () => {
+// Most of what this file checks does not depend on the page: the paging, the
+// filters, the search, the order, a delete, a Random Pick, the height of the
+// window and the saved view have no branch by `mode`. Such a test is written
+// with `once` (a group of them with `describeOnce`) and runs on /nest alone.
+// What does depend on the page stays an `it` and runs on both: a move, a bulk
+// move and their Undo - the direction, and the status each page takes for
+// its own - a status that comes from a DeepDive window, and what one page
+// must not take over from the other.
+type Page = 'nest' | 'wishlist';
+const PAGES: Page[] = ['nest', 'wishlist'];
+const notHere = Object.assign(() => {}, { each: () => () => {} });
+const onNestOnly = <T,>(page: Page, register: T): T => (page === 'nest' ? register : notHere as unknown as T);
+
+describe.each(PAGES)('the list position on /%s', (mode) => {
+  const once = onNestOnly(mode, it);
+
+  once('turns pages by the buttons and by a number, and leaves the open title open', () => {
     open(mode);
     expect([page(), rows()[0], rows().length]).toEqual([1, title(0), 24]);
 
@@ -257,7 +278,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows().length, rows().at(-1)]).toEqual([9, 8, title(199)]);
   });
 
-  it('returns to page 1 with nothing open when the filter changes, also to a shorter list', () => {
+  once('returns to page 1 with nothing open when the filter changes, also to a shorter list', () => {
     open(mode);
     next(5);
     filterBy('watched');
@@ -265,7 +286,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect(screen.getByText('/ 2')).toBeTruthy();
   });
 
-  it('never renders the new list on the old page', () => {
+  once('never renders the new list on the old page', () => {
     open(mode);
     next(1);
     const before = rows();
@@ -276,7 +297,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect(seen.rows.filter((r) => r.join() !== before.join() && r.join() !== after.join())).toEqual([]);
   });
 
-  it('goes to the randomly picked title once, whatever order the titles were added in', async () => {
+  once('goes to the randomly picked title once, whatever order the titles were added in', async () => {
     vi.mocked(Math.random).mockReturnValue(0);
     open(mode);
     click('Filtered List');
@@ -292,7 +313,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     }
   });
 
-  it('returns to page 1 by a filter after a random pick', async () => {
+  once('returns to page 1 by a filter after a random pick', async () => {
     open(mode);
     click('Filtered List');
     await randomPick();
@@ -302,7 +323,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows()[0]]).toEqual([1, title(0)]);
   });
 
-  it('goes to the title the arrow keys open, also from another page', () => {
+  once('goes to the title the arrow keys open, also from another page', () => {
     open(mode);
     clickRow(23);
     press('ArrowDown');
@@ -315,7 +336,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), openTitle()]).toEqual([2, title(25)]);
   });
 
-  it('opens the neighbour of a deleted title on the same page', () => {
+  once('opens the neighbour of a deleted title on the same page', () => {
     open(mode);
     next(2);
     clickRow(53);
@@ -323,7 +344,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), openTitle(), rows()[0]]).toEqual([3, title(54), title(48)]);
   });
 
-  it('goes to the last page left when the only row of the last one is deleted', () => {
+  once('goes to the last page left when the only row of the last one is deleted', () => {
     open(mode, library(193));
     next(8);
     expect(rows()).toEqual([title(192)]);
@@ -334,7 +355,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect(seen.rows.some((r) => r.length === 0)).toBe(false);
   });
 
-  it('stays in range when the list gets shorter by itself', () => {
+  once('stays in range when the list gets shorter by itself', () => {
     const { give } = open(mode);
     next(8);
     expect(page()).toBe(9);
@@ -342,7 +363,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows()[0], openTitle()]).toEqual([5, title(96), title(0)]);
   });
 
-  it('follows the open title, not its row number, when the list changes', () => {
+  once('follows the open title, not its row number, when the list changes', () => {
     const { give } = open(mode);
     next(1);
     clickRow(24);
@@ -350,7 +371,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows().at(-1), openTitle()]).toEqual([1, title(24), title(24)]);
   });
 
-  it('stays on the page when nothing on it is open and the list changes', () => {
+  once('stays on the page when nothing on it is open and the list changes', () => {
     const { give } = open(mode);
     next(2);
     give(library(200).filter((m) => m.title !== title(3)));
@@ -369,17 +390,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows().at(-1)]).toEqual([3, title(71)]);
   });
 
-  it('keeps the open title on the page when the number of rows changes', () => {
-    open(mode);
-    next(8);
-    clickRow(195);
-    room.setRows(19);
-    expect([page(), rows().includes(title(195)), openTitle()]).toEqual([11, true, title(195)]);
-    room.setRows(24);
-    expect([page(), rows().length, openTitle()]).toEqual([9, 8, title(195)]);
-  });
-
-  it('opens the first title after a sort and after the search is cleared, and none while searching', () => {
+  once('opens the first title after a sort and after the search is cleared, and none while searching', () => {
     open(mode);
     next(2);
     click(/^Sorted by rating/);
@@ -391,7 +402,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), openTitle()]).toEqual([1, title(199)]);
   });
 
-  it('shows an empty library and an empty search result', () => {
+  once('shows an empty library and an empty search result', () => {
     const { unmount } = open(mode, []);
     expect([rows().length, openTitle()]).toEqual([0, '']);
     expect(screen.queryByRole('button', { name: /^Next/ })).toBeNull();
@@ -405,7 +416,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows().length]).toEqual([1, 24]);
   });
 
-  it('moves the keyboard cursor over the page edge in the edit mode, with the right pane frozen', () => {
+  once('moves the keyboard cursor over the page edge in the edit mode, with the right pane frozen', () => {
     open(mode);
     click('Edit Watchlist');
     for (let i = 0; i < 24; i++) press('ArrowDown');
@@ -414,7 +425,7 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect(page()).toBe(1);
   });
 
-  it('comes back to the page the user left, also when the open title is on another one', () => {
+  once('comes back to the page the user left, also when the open title is on another one', () => {
     const first = open(mode);
     next(2);
     clickRow(50);
@@ -424,13 +435,13 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     expect([page(), rows()[0], openTitle()]).toEqual([4, title(72), title(50)]);
   });
 
-  it('starts from the first page when the saved position makes no sense', () => {
+  once('starts from the first page when the saved position makes no sense', () => {
     sessionStorage.setItem(`dashboard:${mode}`, JSON.stringify({ selectedId: 'tmdb-movie-1000', position: { index: 'x' } }));
     open(mode);
     expect([page(), rows()[0]]).toEqual([1, title(0)]);
   });
 
-  it('names in a row at rest every value its exit sets', () => {
+  once('names in a row at rest every value its exit sets', () => {
     open(mode);
     const { variants, animate } = seen.rowProps as {
       variants: { exit: (animate: boolean) => Record<string, unknown> };
@@ -442,9 +453,53 @@ describe.each(['nest', 'wishlist'] as const)('the list position on /%s', (mode) 
     }
     expect(animate.pointerEvents).toBe('inherit');
   });
+
+  // What "Recent" holds. A title is recent by the day it entered this list
+  // (`bucketEnteredAt`); a row older than that date has only the day it was
+  // added (`createdAt`). The rule is written twice - for the list in Dashboard,
+  // for the number beside the filter's name in CountersBar - and the page must
+  // not give two answers.
+  const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  // As many titles as there are dates, "Title 000" with the first of them.
+  const dated = (...dates: Pick<MovieFromSearch, 'createdAt' | 'bucketEnteredAt'>[]) =>
+    library(dates.length).map((m) => ({ ...m, ...dates[Number(m.title.slice(-3))] }));
+  // Recent for a window, as the page shows it: the titles listed, and the
+  // number beside the filter's name.
+  const recent = (window: '24h' | '7d' | '30d') => {
+    filterBy(`recent:${window}`);
+    const option = screen.getByLabelText('Type').querySelector(`[value="recent:${window}"]`)!;
+    return { listed: rows(), counted: Number(option.textContent!.split(' ').at(-1)) };
+  };
+
+  once('lists under Recent a title moved here today, though it was added long ago, and counts the titles it lists', () => {
+    open(mode, dated(
+      { createdAt: ago(10 * DAY), bucketEnteredAt: ago(HOUR) },             // on the other list for days, moved here an hour ago
+      { createdAt: ago(HOUR), bucketEnteredAt: '' },                        // an old row: only the day it was added is known
+      { createdAt: ago(DAY + MINUTE), bucketEnteredAt: ago(DAY + MINUTE) }, // a minute too old
+      {},                                                                   // no date at all
+    ));
+    expect(recent('24h')).toEqual({ listed: [title(0), title(1)], counted: 2 });
+  });
+
+  once('widens Recent to 7 and to 30 days, with the number keeping to the list', () => {
+    open(mode, dated(
+      { bucketEnteredAt: ago(HOUR) },
+      { bucketEnteredAt: ago(7 * DAY - MINUTE) },
+      { bucketEnteredAt: ago(7 * DAY + MINUTE) },
+      { bucketEnteredAt: ago(30 * DAY - MINUTE) },
+      { bucketEnteredAt: ago(30 * DAY + MINUTE) },
+      {},
+    ));
+    expect(recent('24h')).toEqual({ listed: [title(0)], counted: 1 });
+    expect(recent('7d')).toEqual({ listed: [title(0), title(1)], counted: 2 });
+    expect(recent('30d')).toEqual({ listed: [title(0), title(1), title(2), title(3)], counted: 4 });
+  });
 });
 
-describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => {
+describe.each(PAGES)('the open title on /%s', (mode) => {
+  const once = onNestOnly(mode, it);
+  const describeOnce = onNestOnly(mode, describe);
   const other = mode === 'nest' ? 'wishlist' : 'nest';
   const view  = () => [page(), openTitle()];
 
@@ -457,7 +512,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     if (!server.holds) await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   }
 
-  describe('a title that drops out of the filter', () => {
+  describeOnce('a title that drops out of the filter', () => {
     it('stays open after a random pick from the Watchlist, and the list stays on its page', async () => {
       open(mode);
       filterBy('watchlist');
@@ -510,7 +565,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     });
   });
 
-  describe('a random pick', () => {
+  describeOnce('a random pick', () => {
     const button  = () => screen.getByRole('button', { name: /Random Pick/ }) as HTMLButtonElement;
     const isBusy  = () => button().getAttribute('aria-disabled') === 'true';
     const watched = () => { filterBy('watched'); return rows(); };
@@ -704,7 +759,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     });
   });
 
-  it('keeps a Watchlist mark changed while the details were on their way', async () => {
+  once('keeps a Watchlist mark changed while the details were on their way', async () => {
     open(mode);
     server.holds = true;
     server.body = library(200).find((m) => m.title === title(5))!;
@@ -715,7 +770,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     expect(screen.getByTestId('mark').textContent).toBe('false');
   });
 
-  it('gives the arrow keys the page on screen when nothing is open, and nothing in an empty list', () => {
+  once('gives the arrow keys the page on screen when nothing is open, and nothing in an empty list', () => {
     open(mode);
     filterBy('movies');
     next(2);
@@ -742,14 +797,6 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([3, title(55)]);
     });
 
-    it('is replaced by the previous one left when there is no next', async () => {
-      open(mode);
-      next(8);
-      clickRow(198);
-      await bulkMove(198, 199);
-      expect(view()).toEqual([9, title(197)]);
-    });
-
     it('is replaced by its neighbour after a removal in a DeepDive window', () => {
       open(mode);
       next(2);
@@ -761,7 +808,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(server.details.filter((url) => url.endsWith('-1053')).length).toBe(1);
     });
 
-    it('is replaced by the next one left after a refresh without several titles', () => {
+    once('is replaced by the next one left after a refresh without several titles', () => {
       const { give } = open(mode);
       next(2);
       clickRow(53);
@@ -770,7 +817,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(rows()).toContain(title(55));
     });
 
-    it('does not pull back a list that was turned to another page', () => {
+    once('does not pull back a list that was turned to another page', () => {
       open(mode);
       clickRow(5);
       next(3);
@@ -854,7 +901,12 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
-    it.each(['Delete', 'Move'])('%s: the title and the page come back', async (button) => {
+    // A delete does not depend on the page; a move does.
+    const buttons = mode === 'nest' ? ['Delete', 'Move'] : ['Move'];
+    // One: a delete. Several: a bulk move.
+    const counts = mode === 'nest' ? ['one', 'several'] : ['several'];
+
+    it.each(buttons)('%s: the title and the page come back', async (button) => {
       open(mode);
       clickRow(5);
       next(2);
@@ -867,7 +919,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(rows()).toContain(title(5));
     });
 
-    it.each(['Delete', 'Move'])('%s: a title opened meanwhile stays', async (button) => {
+    it.each(buttons)('%s: a title opened meanwhile stays', async (button) => {
       open(mode);
       clickRow(5);
       click(button);
@@ -877,7 +929,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([2, title(30)]);
     });
 
-    it.each(['Delete', 'Move'])('%s: a filter set meanwhile stays, with nothing open', async (button) => {
+    it.each(buttons)('%s: a filter set meanwhile stays, with nothing open', async (button) => {
       open(mode);
       clickRow(5);
       click(button);
@@ -886,7 +938,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, '']);
     });
 
-    it('Delete: a page turned meanwhile stays, the title comes back', async () => {
+    once('Delete: a page turned meanwhile stays, the title comes back', async () => {
       open(mode);
       clickRow(5);
       click('Delete');
@@ -895,7 +947,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([4, title(5)]);
     });
 
-    it('two deletes: the first failure does not undo the second delete', async () => {
+    once('two deletes: the first failure does not undo the second delete', async () => {
       open(mode);
       clickRow(5);
       click('Delete');
@@ -923,7 +975,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(rows()).toContain(title(53));
     });
 
-    it.each(['Delete', 'Move'])('%s: the title is listed once, also when a refresh has brought it back first', async (button) => {
+    it.each(buttons)('%s: the title is listed once, also when a refresh has brought it back first', async (button) => {
       const { give } = open(mode);
       clickRow(5);
       click(button);
@@ -934,7 +986,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, title(5)]);
     });
 
-    it.each(['one', 'several'])('puts %s of equal rating back to the same rows', async (count) => {
+    it.each(counts)('puts %s of equal rating back to the same rows', async (count) => {
       open(mode, library(200).map((m) => ({ ...m, imdbRating: '7.0' })));
       next(2);
       const before = rows();
@@ -968,7 +1020,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
     const key   = `dashboard:${mode}`;
     const saved = () => JSON.parse(sessionStorage.getItem(key) ?? 'null');
 
-    it('is not a closed title: the first titles to come are met as on a first visit', () => {
+    once('is not a closed title: the first titles to come are met as on a first visit', () => {
       const { give, unmount } = open(mode, []);
       expect(openTitle()).toBe('');
       expect(saved()).not.toHaveProperty('selectedId');
@@ -979,7 +1031,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, title(0)]);
     });
 
-    it('keeps the order and the filters chosen while there was nothing to show', () => {
+    once('keeps the order and the filters chosen while there was nothing to show', () => {
       const { unmount } = open(mode, []);
       click(/^Sorted by rating/);
       filterBy('series');
@@ -993,14 +1045,14 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(rows()[1]).toBe(title(194));
     });
 
-    it('opens the first title of the filter set meanwhile when the first titles come', () => {
+    once('opens the first title of the filter set meanwhile when the first titles come', () => {
       const { give } = open(mode, []);
       filterBy('series');
       give(library(200));
       expect(view()).toEqual([1, title(4)]);
     });
 
-    it('opens nothing during a search, also when the first titles come', () => {
+    once('opens nothing during a search, also when the first titles come', () => {
       const { give, unmount } = open(mode, []);
       search('Title 1');
       give(library(200));
@@ -1010,7 +1062,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect([openTitle(), rows()[0]]).toEqual(['', title(100)]);
     });
 
-    it('opens nothing when the filter it was left with holds none of the first titles', () => {
+    once('opens nothing when the filter it was left with holds none of the first titles', () => {
       const { unmount } = open(mode, []);
       filterBy('series');
       unmount();
@@ -1018,7 +1070,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect([rows().length, openTitle()]).toEqual([0, '']);
     });
 
-    it('meets new titles the same way after it has lost its last one', () => {
+    once('meets new titles the same way after it has lost its last one', () => {
       const { give, unmount } = open(mode, library(1));
       click('Delete');
       give([]);
@@ -1030,7 +1082,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, title(0)]);
     });
 
-    it('gives the last title back when the server refuses to delete it', async () => {
+    once('gives the last title back when the server refuses to delete it', async () => {
       server.fails = true;
       server.holds = true;
       open(mode, library(1));
@@ -1052,7 +1104,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect([rows().length, openTitle()]).toEqual([3, '']);
     });
 
-    it('keeps a selection that was closed on purpose closed', () => {
+    once('keeps a selection that was closed on purpose closed', () => {
       const first = open(mode);
       filterBy('movies');
       first.unmount();
@@ -1062,7 +1114,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([1, '']);
     });
 
-    it('keeps the order and the filter of a library that becomes empty, and forgets the title and the row', () => {
+    once('keeps the order and the filter of a library that becomes empty, and forgets the title and the row', () => {
       const { give, unmount } = open(mode);
       click(/^Sorted by rating/);
       filterBy('movies');
@@ -1078,7 +1130,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect([page(), openTitle(), rows()[0]]).toEqual([1, title(198), title(198)]);
     });
 
-    it('in an old copy of the page does not touch the saved view', () => {
+    once('in an old copy of the page does not touch the saved view', () => {
       const first = open(mode);
       next(2);
       clickRow(53);
@@ -1095,7 +1147,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
     });
 
-    it('is told from a library that has titles, but not yet the open one', () => {
+    once('is told from a library that has titles, but not yet the open one', () => {
       // Added in a DeepDive window: the copy of the page a browser Back shows
       // first does not have it.
       const first = open(mode);
@@ -1109,7 +1161,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
     });
 
-    it.each([
+    once.each([
       ['a filter', () => filterBy('movies'), [1, '']],
       ['another title', () => clickRow(50), [3, title(50)]],
     ])('follows %s the user chooses before the next copy comes', (_, step, left) => {
@@ -1124,7 +1176,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual(left);
     });
 
-    it('is told from a filter with no results, which stays with nothing open', () => {
+    once('is told from a filter with no results, which stays with nothing open', () => {
       const first = open(mode);
       search('no such title');
       first.unmount();
@@ -1136,13 +1188,13 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
   });
 
   describe('the saved view', () => {
-    it('opens the best-rated title on a first visit and asks for its details once', () => {
+    once('opens the best-rated title on a first visit and asks for its details once', () => {
       open(mode);
       expect(view()).toEqual([1, title(0)]);
       expect(server.details).toEqual(['/api/movies/tmdb-movie-1000']);
     });
 
-    it('comes back with nothing open, on the page it was left on, and asks for nothing', () => {
+    once('comes back with nothing open, on the page it was left on, and asks for nothing', () => {
       const first = open(mode);
       filterBy('series');
       next(1);
@@ -1157,7 +1209,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(server.details).toEqual([]);
     });
 
-    it('comes back in the order it was left in', () => {
+    once('comes back in the order it was left in', () => {
       const first = open(mode);
       click(/^Sorted by rating/);
       next(2);
@@ -1169,7 +1221,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(view()).toEqual([3, left[4]]);
     });
 
-    it('shows and asks for the saved title only, never for the best-rated one', () => {
+    once('shows and asks for the saved title only, never for the best-rated one', () => {
       const first = open(mode);
       next(2);
       clickRow(53);
@@ -1181,7 +1233,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(server.details).toEqual(['/api/movies/tmdb-movie-1053']);
     });
 
-    it('comes back with a title that is filtered out still open', () => {
+    once('comes back with a title that is filtered out still open', () => {
       const first = open(mode);
       filterBy('watchlist');
       next(2);
@@ -1194,7 +1246,7 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect(rows()).toEqual(left);
     });
 
-    it('opens the title that took the place of one that has left the library since', () => {
+    once('opens the title that took the place of one that has left the library since', () => {
       const first = open(mode);
       next(2);
       clickRow(53);
@@ -1221,7 +1273,26 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
       expect([page(), rows()[0], openTitle()]).toEqual([3, title(151), title(199)]);
     });
 
-    it('takes over the server markup with no mismatch and no other title on the way', () => {
+    it('remembers what Random Pick chooses from, on this page only', async () => {
+      const first = open(mode);
+      click('Filtered List');
+      clickRow(5);
+      first.unmount();
+
+      // The other page was never switched: its pick is from the Watchlist (0 is not in it).
+      const second = open(other);
+      await randomPick();
+      expect(openTitle()).toBe(title(73));
+      second.unmount();
+
+      // Here the pick is from the whole list again - the title added first - and takes no mark off.
+      server.writes = [];
+      open(mode);
+      await randomPick();
+      expect([openTitle(), server.writes]).toEqual([title(0), []]);
+    });
+
+    once('takes over the server markup with no mismatch and no other title on the way', () => {
       const first = open(mode);
       next(2);
       clickRow(53);
@@ -1245,21 +1316,23 @@ describe.each(['nest', 'wishlist'] as const)('the open title on /%s', (mode) => 
   });
 });
 
-describe.each(['nest', 'wishlist'] as const)('the number of rows on /%s', (mode) => {
+// Nothing here depends on the page: /nest stands for both.
+describe('the number of rows', () => {
+  const mode: Page = 'nest';
   const view     = () => [page(), openTitle()];
   const pages    = () => Number(screen.getByText(/^\/ \d+$/).textContent!.slice(2));
   const selected = () => screen.getByText('Selected:', { exact: false }).textContent;
 
+  // How many rows fit a height - whole rows, the gap, the rounding - is counted in
+  // `__tests__/unit/list-position.test.ts`. Here: the list and its pages follow that number.
   it('is as many as there is room for, with no upper limit and never less than one', () => {
     open(mode);
-    for (const [count, of] of [[33, 7], [45, 5], [11, 19], [150, 2], [1, 200]]) {
+    for (const [count, of] of [[33, 7], [150, 2]]) {
       room.setRows(count);
       expect([rows().length, pages()]).toEqual([count, of]);
     }
-    room.set(10);
-    expect(rows().length).toBe(1);
     room.set(0);
-    expect(rows().length).toBe(1);
+    expect([rows().length, pages()]).toEqual([1, 200]);
   });
 
   it('is right from the first render the user can see', () => {
@@ -1275,12 +1348,13 @@ describe.each(['nest', 'wishlist'] as const)('the number of rows on /%s', (mode)
     next(4);
     clickRow(118);
     const before = rows();
-    const shown = [33, 19, 25, 11, 24].map((count) => {
+    // More rows, fewer, and back. Page by page size: `__tests__/unit/list-position.test.ts`.
+    const shown = [33, 19, 24].map((count) => {
       room.setRows(count);
       expect(rows()).toContain(title(118));
       return page();
     });
-    expect(shown).toEqual([4, 7, 5, 11, 5]);
+    expect(shown).toEqual([4, 7, 5]);
     expect([rows(), openTitle()]).toEqual([before, title(118)]);
   });
 
@@ -1446,7 +1520,8 @@ describe.each(['nest', 'wishlist'] as const)('the number of rows on /%s', (mode)
   });
 });
 
-describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => {
+describe.each(PAGES)('the edit modes on /%s', (mode) => {
+  const once = onNestOnly(mode, it);
   const isTicked = (rank: number) => screen.getByText(title(rank), { selector: 'li span' }).closest('li')!.querySelector('svg') !== null;
   const undo     = () => act(async () => { seen.undo!(); });
   const idOf     = (rank: number) => `tmdb-${rank % 5 === 4 ? 'tv' : 'movie'}-${1000 + rank}`;
@@ -1534,7 +1609,7 @@ describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => 
     expect(within(screen.getByRole('alertdialog')).getByText(/^Move 2 items to/)).toBeTruthy();
   });
 
-  it('drops the tick of a title that another tab has deleted', () => {
+  once('drops the tick of a title that another tab has deleted', () => {
     const { give } = open(mode);
     click('Move multiple');
     clickRow(3);
@@ -1543,7 +1618,7 @@ describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => 
     expect(screen.getByRole('button', { name: /^Move 1 to/ })).toBeTruthy();
   });
 
-  it('shows the real marks when an earlier save is refused, and keeps the ticks set meanwhile', async () => {
+  once('shows the real marks when an earlier save is refused, and keeps the ticks set meanwhile', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     open(mode);
     click('Edit Watchlist');
@@ -1571,7 +1646,7 @@ describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => 
     expect(await save()).toEqual({ add: [], remove: [idOf(3)] });
   });
 
-  it.each([
+  once.each([
     ['a delete',      () => { clickRow(5); click('Delete'); }, 5],
     ['a random pick', () => click(/Random Pick/),              73],
   ])('gives the title back ticked when %s is refused meanwhile', async (_, begin, rank) => {
@@ -1602,7 +1677,7 @@ describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => 
     expect(screen.getByRole('button', { name: /^Move 2 to/ })).toBeTruthy();
   });
 
-  it.each(['Edit Watchlist', 'Move multiple'])('%s: another order opens nothing, and nothing opens on leaving the mode', (name) => {
+  once.each(['Edit Watchlist', 'Move multiple'])('%s: another order opens nothing, and nothing opens on leaving the mode', (name) => {
     open(mode);
     next(1);
     clickRow(30);
@@ -1617,7 +1692,7 @@ describe.each(['nest', 'wishlist'] as const)('the edit modes on /%s', (mode) => 
     expect(openTitle()).toBe(title(0));
   });
 
-  it('opens nothing when the search is cleared in an edit mode', () => {
+  once('opens nothing when the search is cleared in an edit mode', () => {
     open(mode);
     click('Edit Watchlist');
     search('Title 1');

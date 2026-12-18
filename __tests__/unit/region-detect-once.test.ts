@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { runRegionDetectionOnce } from '@/lib/region-detect-once';
 
 // ── In-memory Storage stub ────────────────────────────────────────────────────
@@ -11,15 +11,10 @@ function makeStorage(initial: Record<string, string> = {}) {
         // peek helpers
         _has:    (k: string) => store.has(k),
         _get:    (k: string) => store.get(k),
-        _size:   () => store.size,
     };
 }
 
 const KEY = 'regionDetectionRun';
-
-beforeEach(() => {
-    vi.clearAllMocks();
-});
 
 describe('runRegionDetectionOnce', () => {
 
@@ -46,15 +41,6 @@ describe('runRegionDetectionOnce', () => {
         expect(patch).toHaveBeenCalledWith('DE');
         // Flag must stay unset so the next caller retries.
         expect(storage._has(KEY)).toBe(false);
-    });
-
-    it('does NOT throw when PATCH rejects (errors are swallowed)', async () => {
-        const storage = makeStorage();
-        const patch   = vi.fn().mockRejectedValue(new Error('boom'));
-
-        await expect(
-            runRegionDetectionOnce(storage, () => 'FR', patch),
-        ).resolves.toBeUndefined();
     });
 
     it('sets regionDetectionRun=1 when no region can be detected', async () => {

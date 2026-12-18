@@ -2,145 +2,121 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { useState } from 'react';
-import '@testing-library/jest-dom/vitest';
-import {
-  MediaStatusProvider,
-  useMediaStatus,
-  useMediaStatusStore,
-} from '@/contexts/media-status-context';
+import { act, render, screen, within } from '@testing-library/react';
+import { useEffect } from 'react';
+import { FilmoCard } from '@/components/people/filmo-card';
+import { MediaStatusProvider, useMediaStatusStore } from '@/contexts/media-status-context';
+import type { FilmoItem } from '@/components/people/people-types';
 import type { TLibraryStatus } from '@/types/library-status';
 
-// PeopleExplorer status regression (Phase F release-prep).
+// The library status a filmography card of /people shows.
 //
-// The original PeopleExplorer bug class: a status mutation fired from
-// another surface (Dashboard, DeepDive, /discover) while the
-// Filmography tab was INACTIVE/unmounted was missed — when the user
-// later switched to Filmography, the row still showed "Add" for a
-// title that was actually now in the library.
+// The bug this stands for: a title was added or moved on another surface
+// (Dashboard, a DeepDive window, /discover) while the Filmography tab was not
+// on screen, and its card still offered to add it when the tab was opened.
+// Since then every card reads the app-wide status store itself: the value
+// that is there when the card mounts, and each later change for its own title.
 //
-// The fix (Phase C.1) replaced the bespoke `statusOverrides` listener
-// with a per-card `useMediaStatus` read inside `FilmoCard`. The store
-// is app-level and persists across tab switches, so a card mounting
-// AFTER the event reads the latest value via `getStatus` on mount.
-//
-// This test exercises that exact mechanism against the REAL
-// `MediaStatusProvider` + `useMediaStatus` hook, using a faithful
-// reproduction of FilmoCard's status derivation:
-//
-//   fallback   = { inNest: inLibrary && !inWishList, inWishlist: inWishList }
-//   liveStatus = useMediaStatus(mediaType, tmdbId, fallback) ?? fallback
-//
-// Why not render the full 761-line PeopleExplorer: doing so requires
-// mocking next/navigation, next/image, useDeepDive (DeepDiveProvider),
-// useToast, and the people fetch — heavy harness that tests framework
-// plumbing, not the regression. The regression lives entirely in the
-// per-card `useMediaStatus` seam reproduced here (the same three lines
-// FilmoCard runs). See the skip note in the Phase F report.
+// FilmoCard, the MovieCard inside it, the status hook and the store are the
+// real ones. Nothing is replaced: the credits have no poster, so no image is
+// loaded, and no button is pressed, so nothing is sent and nothing animates.
 
-type Credit = {
-  tmdbId:      number;
-  mediaType:   'movie' | 'tv';
-  title:       string;
-  inLibrary:   boolean;
-  inWishList:  boolean;
-};
-
-// Faithful reproduction of FilmoCard's status logic + a readable label.
-function FilmoCardLike({ credit }: { credit: Credit }) {
-  const mediaType: 'movie' | 'tv' = credit.mediaType === 'tv' ? 'tv' : 'movie';
-  const fallback: TLibraryStatus = {
-    inNest:     credit.inLibrary && !credit.inWishList,
-    inWishlist: credit.inWishList,
+function credit(mediaType: 'movie' | 'tv', tmdbId: number, title: string, inLibrary = false): FilmoItem {
+  return {
+    key: `${mediaType}-${tmdbId}`,
+    tmdbId,
+    mediaType,
+    title,
+    posterPath: null,
+    releaseDate: null,
+    voteAverage: null,
+    voteCount: null,
+    episodeCount: null,
+    numberOfEpisodes: null,
+    roles: [],
+    libraryStatus: { mediaItemId: null, userMediaId: null, inLibrary, inWatchList: false, inWishList: false },
   };
-  const status = useMediaStatus(mediaType, credit.tmdbId, fallback) ?? fallback;
-  const label = status.inWishlist ? 'In Wishlist' : status.inNest ? 'In Nest' : 'Add';
-  return <div>{`${credit.title} [${mediaType}/${credit.tmdbId}]: ${label}`}</div>;
 }
 
-// Harness: a "publisher" surface + a toggle that mounts the
-// "Filmography" card on demand (simulating tab activation).
-function Harness({ credits }: { credits: Credit[] }) {
+// The filmography as the server gave it. Two credits share the TMDb id 603:
+// a movie and a series with one id are different titles.
+const CREDITS = [
+  credit('movie', 603, 'The Matrix'),
+  credit('tv',    603, 'Some Series', true),
+  credit('movie', 604, 'Another Movie'),
+];
+
+// Another surface of the app: it publishes a change of status to the store.
+const elsewhere = { store: null as ReturnType<typeof useMediaStatusStore> | null };
+function Elsewhere() {
   const store = useMediaStatusStore();
-  const [filmographyActive, setFilmographyActive] = useState(false);
-
-  return (
-    <div>
-      <button
-        onClick={() =>
-          // External mutation: movie/603 → Wishlist, fired while
-          // Filmography is inactive (card not mounted).
-          store.setStatus({
-            tmdbId: 603,
-            mediaType: 'movie',
-            status: { inNest: false, inWishlist: true },
-          })
-        }
-      >
-        mutate-elsewhere
-      </button>
-      <button onClick={() => setFilmographyActive(true)}>show-filmography</button>
-      {filmographyActive &&
-        credits.map((c) => <FilmoCardLike key={`${c.mediaType}-${c.tmdbId}`} credit={c} />)}
-    </div>
-  );
+  useEffect(() => { elsewhere.store = store; }, [store]);
+  return null;
 }
+const publish = (mediaType: 'movie' | 'tv', tmdbId: number, status: TLibraryStatus) =>
+  act(() => elsewhere.store!.setStatus({ tmdbId, mediaType, status }));
 
-describe('PeopleExplorer per-card status regression', () => {
-  // Two credits sharing tmdbId 603 across mediaTypes — composite
-  // identity must isolate the movie mutation from the tv row.
-  const credits: Credit[] = [
-    { tmdbId: 603, mediaType: 'movie', title: 'The Matrix', inLibrary: false, inWishList: false },
-    { tmdbId: 603, mediaType: 'tv',    title: 'Some Series', inLibrary: false, inWishList: false },
-  ];
+// The People page with the Filmography tab open or closed. The store belongs
+// to the app, not to the tab: it is there before the cards are.
+const page = (filmographyOpen: boolean) => (
+  <MediaStatusProvider>
+    <Elsewhere />
+    {filmographyOpen && (
+      <ul>
+        {CREDITS.map((item) => <FilmoCard key={item.key} item={item} onPreview={() => {}} />)}
+      </ul>
+    )}
+  </MediaStatusProvider>
+);
 
-  it('a card mounting AFTER an inactive-surface event shows the latest status (the regression)', () => {
-    render(
-      <MediaStatusProvider>
-        <Harness credits={credits} />
-      </MediaStatusProvider>,
-    );
+// What a card says of its title's place in the library: the badge, if it has
+// one, and its buttons.
+function shown(title: string) {
+  const card = within(screen.getAllByText(title)[0].closest('li')!);
+  return {
+    badge:   card.queryAllByTitle(/^In your /)[0]?.textContent ?? null,
+    buttons: card.getAllByRole('button').map((button) => button.textContent),
+  };
+}
+const NOT_ADDED = { badge: null,      buttons: ['Nest', 'Planned', 'Details'] };
+const PLANNED   = { badge: 'Planned', buttons: ['Nest', 'Details'] };
+const IN_NEST   = { badge: 'In Nest', buttons: ['Details'] };
 
-    // 1. Filmography inactive — fire the external mutation now.
-    fireEvent.click(screen.getByText('mutate-elsewhere'));
+const TO_PLANNED: TLibraryStatus = { inNest: false, inWishlist: true };
+const TO_NEST:    TLibraryStatus = { inNest: true,  inWishlist: false };
+const REMOVED:    TLibraryStatus = { inNest: false, inWishlist: false };
 
-    // 2. Switch to Filmography (card mounts AFTER the event).
-    fireEvent.click(screen.getByText('show-filmography'));
+describe('the library status on a filmography card', () => {
+  it('shows a change that was made elsewhere while the tab was closed', () => {
+    const { rerender } = render(page(false));
+    publish('movie', 603, TO_PLANNED);
 
-    // 3. The movie row reflects the mutation — Wishlist, NOT a stale Add.
-    expect(screen.getByText('The Matrix [movie/603]: In Wishlist')).toBeInTheDocument();
-    expect(
-      screen.queryByText('The Matrix [movie/603]: Add'),
-    ).not.toBeInTheDocument();
+    rerender(page(true));
+    expect(shown('The Matrix')).toEqual(PLANNED);
   });
 
-  it('composite identity: the movie mutation does NOT flip the tv row with the same tmdbId', () => {
-    render(
-      <MediaStatusProvider>
-        <Harness credits={credits} />
-      </MediaStatusProvider>,
-    );
+  it('shows what the server said, then each change made elsewhere while the tab is open', () => {
+    render(page(true));
+    expect(shown('The Matrix')).toEqual(NOT_ADDED);
 
-    fireEvent.click(screen.getByText('mutate-elsewhere'));
-    fireEvent.click(screen.getByText('show-filmography'));
-
-    // tv/603 was never mutated → still its fallback "Add".
-    expect(screen.getByText('Some Series [tv/603]: Add')).toBeInTheDocument();
+    publish('movie', 603, TO_PLANNED);
+    expect(shown('The Matrix')).toEqual(PLANNED);
+    publish('movie', 603, TO_NEST);
+    expect(shown('The Matrix')).toEqual(IN_NEST);
+    publish('movie', 603, REMOVED);
+    expect(shown('The Matrix')).toEqual(NOT_ADDED);
   });
 
-  it('a card already mounted re-renders on a later event (per-key subscription)', () => {
-    render(
-      <MediaStatusProvider>
-        <Harness credits={credits} />
-      </MediaStatusProvider>,
-    );
+  it('takes a change for its own title only: not for another one, not for the series with the same TMDb id', () => {
+    const { rerender } = render(page(false));
+    publish('movie', 603, TO_PLANNED);
 
-    // Mount first (active), THEN mutate.
-    fireEvent.click(screen.getByText('show-filmography'));
-    expect(screen.getByText('The Matrix [movie/603]: Add')).toBeInTheDocument();
+    // A change from before the cards were there.
+    rerender(page(true));
+    expect([shown('Some Series'), shown('Another Movie')]).toEqual([IN_NEST, NOT_ADDED]);
 
-    fireEvent.click(screen.getByText('mutate-elsewhere'));
-    expect(screen.getByText('The Matrix [movie/603]: In Wishlist')).toBeInTheDocument();
+    // A change that finds them on screen.
+    publish('tv', 603, REMOVED);
+    expect([shown('The Matrix'), shown('Some Series'), shown('Another Movie')]).toEqual([PLANNED, NOT_ADDED, NOT_ADDED]);
   });
 });

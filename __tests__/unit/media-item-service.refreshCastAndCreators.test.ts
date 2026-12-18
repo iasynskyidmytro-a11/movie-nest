@@ -33,6 +33,11 @@ function makeCastBlock(): { id: number; name: string; credit_id: string; charact
   ];
 }
 
+// The stored cast before the cap was raised (the first five) and after it
+// (the first ten of makeCastBlock).
+const TOP_5_CAST  = 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five';
+const TOP_10_CAST = 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten';
+
 function movieDetailsWithFullCast() {
   return {
     id: 999,
@@ -107,7 +112,7 @@ function makeExistingMovieRow(overrides: Record<string, unknown> = {}) {
     director:         'The Director',
     writer:           null,
     // pre-cap-raise state: top-5 only
-    actors:           'Actor One * Actor Two * Actor Three * Actor Four * Actor Five',
+    actors:           TOP_5_CAST,
     ...overrides,
   };
 }
@@ -127,19 +132,24 @@ function makeExistingTvRow(overrides: Record<string, unknown> = {}) {
     director:         'Creator A',
     writer:           null,
     // pre-cap-raise state: top-5 only
-    actors:           'Actor One * Actor Two * Actor Three * Actor Four * Actor Five',
+    actors:           TOP_5_CAST,
     ...overrides,
   };
 }
 
+const db = prisma as any;
+
+/** What was written to the MediaItem row: `where` and `data` of the one update. */
+const written = () => db.mediaItem.update.mock.calls[0][0];
+
 beforeEach(() => {
   vi.clearAllMocks();
   // syncPeopleCreditsForMediaItem upsert paths return non-throwing values.
-  (prisma.person.upsert as ReturnType<typeof vi.fn>).mockImplementation(
+  db.person.upsert.mockImplementation(
     async ({ where }: any) => ({ id: `p_${where.tmdbPersonId}`, ...where }),
   );
-  (prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({});
-  (prisma.mediaItem.update    as ReturnType<typeof vi.fn>).mockResolvedValue({});
+  db.personCredit.upsert.mockResolvedValue({});
+  db.mediaItem.update.mockResolvedValue({});
 });
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -152,13 +162,12 @@ describe('refreshCastAndCreators — movies', () => {
 
     expect(result).toBe('updated');
     expect(prisma.mediaItem.update).toHaveBeenCalledTimes(1);
-    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(updateCall.where).toEqual({ id: 'mi_movie' });
+    expect(written().where).toEqual({ id: 'mi_movie' });
     // New string should now contain Actor Six..Ten (not yet Eleven/Twelve — cap=10).
-    expect(updateCall.data.actors).toContain('Actor Six');
-    expect(updateCall.data.actors).toContain('Actor Ten');
-    expect(updateCall.data.actors).not.toContain('Actor 11');
-    expect(updateCall.data.actors).not.toContain('Actor 12');
+    expect(written().data.actors).toContain('Actor Six');
+    expect(written().data.actors).toContain('Actor Ten');
+    expect(written().data.actors).not.toContain('Actor 11');
+    expect(written().data.actors).not.toContain('Actor 12');
   });
 
   it('does NOT include director in the patch (movies director unchanged)', async () => {
@@ -166,8 +175,7 @@ describe('refreshCastAndCreators — movies', () => {
 
     await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
 
-    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(updateCall.data.director).toBeUndefined();
+    expect(written().data.director).toBeUndefined();
   });
 
   it('regression: only actors is patched — no genre / runtime / posterPath / overview', async () => {
@@ -175,13 +183,12 @@ describe('refreshCastAndCreators — movies', () => {
 
     await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
 
-    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
-    expect(Object.keys(data).sort()).toEqual(['actors']);
+    expect(Object.keys(written().data).sort()).toEqual(['actors']);
   });
 
   it('idempotent: a row already at top-10 returns unchanged with no UPDATE', async () => {
     const row = makeExistingMovieRow({
-      actors: 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+      actors: TOP_10_CAST,
     });
 
     const result = await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
@@ -198,8 +205,7 @@ describe('refreshCastAndCreators — TV', () => {
     const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
 
     expect(result).toBe('updated');
-    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
-    expect(data.director).toBe('Creator A * Creator B');
+    expect(written().data.director).toBe('Creator A * Creator B');
   });
 
   it('also widens the cast in the same call', async () => {
@@ -207,9 +213,8 @@ describe('refreshCastAndCreators — TV', () => {
 
     await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
 
-    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
-    expect(data.actors).toContain('Actor Ten');
-    expect(data.actors).not.toContain('Actor 11');
+    expect(written().data.actors).toContain('Actor Ten');
+    expect(written().data.actors).not.toContain('Actor 11');
   });
 
   it('regression: only actors and director are patched, nothing else', async () => {
@@ -217,14 +222,13 @@ describe('refreshCastAndCreators — TV', () => {
 
     await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
 
-    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
-    expect(Object.keys(data).sort()).toEqual(['actors', 'director']);
+    expect(Object.keys(written().data).sort()).toEqual(['actors', 'director']);
   });
 
   it('idempotent: a row already at full creators + top-10 cast returns unchanged', async () => {
     const row = makeExistingTvRow({
       director: 'Creator A * Creator B',
-      actors:   'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+      actors:   TOP_10_CAST,
     });
 
     const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
@@ -236,14 +240,13 @@ describe('refreshCastAndCreators — TV', () => {
   it('director-only change (cast already correct): patches director, NOT actors', async () => {
     const row = makeExistingTvRow({
       director: 'Creator A',   // single — needs widening
-      actors:   'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten',
+      actors:   TOP_10_CAST,
     });
 
     await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
 
-    const data = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0].data;
-    expect(data.director).toBe('Creator A * Creator B');
-    expect(data.actors).toBeUndefined();
+    expect(written().data.director).toBe('Creator A * Creator B');
+    expect(written().data.actors).toBeUndefined();
   });
 });
 
@@ -254,9 +257,9 @@ describe('refreshCastAndCreators — PersonCredit sync side-effect', () => {
     await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
 
     // Top-10 cast + 1 director ⇒ at least 11 person upserts.
-    expect((prisma.person.upsert as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(11);
+    expect(db.person.upsert.mock.calls.length).toBeGreaterThanOrEqual(11);
     // Same number of personCredit upserts (one per credit).
-    expect((prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(11);
+    expect(db.personCredit.upsert.mock.calls.length).toBeGreaterThanOrEqual(11);
   });
 
   it('PersonCredit upserts use update: {} (idempotent — no overwrite)', async () => {
@@ -264,7 +267,6 @@ describe('refreshCastAndCreators — PersonCredit sync side-effect', () => {
 
     await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
 
-    const upsertCall = (prisma.personCredit.upsert as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(upsertCall.update).toEqual({});
+    expect(db.personCredit.upsert.mock.calls[0][0].update).toEqual({});
   });
 });

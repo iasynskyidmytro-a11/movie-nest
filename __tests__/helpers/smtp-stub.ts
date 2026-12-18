@@ -68,7 +68,9 @@ export function startSmtp(first: SmtpScript = {}): Promise<SmtpStub> {
         sockets.add(socket);
         socket.on("close", () => sockets.delete(socket));
         socket.on("error", () => {});
-        const say = (line: string) => setTimeout(() => { if (!socket.destroyed) socket.write(line + "\r\n"); }, does.delayMs ?? 0);
+        // An answer goes out at once; a timer only for a script that asks for a delay.
+        const write = (line: string) => { if (!socket.destroyed) socket.write(line + "\r\n"); };
+        const say = (line: string) => { if (does.delayMs) setTimeout(() => write(line), does.delayMs); else write(line); };
 
         if (does.greet === false) return;
         say(typeof does.greet === "string" ? does.greet : "220 stub ESMTP");

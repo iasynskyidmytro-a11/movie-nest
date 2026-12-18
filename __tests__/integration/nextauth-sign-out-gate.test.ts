@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import fs from "fs";
-import path from "path";
 import { NextRequest } from "next/server";
+import { readSource } from "../helpers/source-code";
 
 // NextAuth itself is replaced by a recorder: what is tested here is which
 // requests reach it, and which are answered before it.
@@ -68,8 +67,7 @@ describe("gateSignOut - reads, decides, changes nothing", () => {
     });
 
     it("it has no way to change the database: it imports the read-only helper and nothing that writes", () => {
-        const source = fs.readFileSync(path.join(process.cwd(), "lib", "auth", "sign-out-gate.ts"), "utf8")
-            .replace(/\/\*[\s\S]*?\*\//g, "");
+        const source = readSource("lib/auth/sign-out-gate.ts").replace(/\/\*[\s\S]*?\*\//g, "");
 
         const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]).sort();
         expect(imports).toEqual(["@/lib/auth/session-state", "next/server"]);

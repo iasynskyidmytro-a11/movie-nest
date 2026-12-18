@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NextRequest } from 'next/server';
+import { signedInAs, jsonRequest } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -12,9 +12,8 @@ vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 // importOriginal note in AI_DEVELOPMENT_GUIDELINES (mock-drift hazard).
 vi.mock('@/lib/media-item-service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/media-item-service')>()),
-  getOrCreateMediaItem:  vi.fn(),
-  fetchPeopleForMedia:   vi.fn(async () => null),
-  fetchPeopleForMediaBatch: vi.fn(async () => new Map()),
+  getOrCreateMediaItem: vi.fn(),
+  fetchPeopleForMedia:  vi.fn(async () => null),
 }));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -32,47 +31,21 @@ vi.mock('@/lib/prisma', () => ({
 import { POST as POST_ADD }  from '@/app/api/movies/route';
 import { PATCH }              from '@/app/api/movies/[id]/route';
 import { POST as POST_BULK_MOVE } from '@/app/api/movies/move/bulk/route';
-import { getServerSession }   from 'next-auth';
 import { prisma }             from '@/lib/prisma';
 import { getOrCreateMediaItem } from '@/lib/media-item-service';
 
 // ── Constants & helpers ──────────────────────────────────────────────────────
 
 const USER_ID = 'user_test_bucket';
-const ORIGIN  = 'http://localhost:3000';
 
-function setSession() {
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as never);
-}
-
-function makeMediaItem(tmdbId: number, mediaType: 'movie' | 'tv' = 'movie') {
-  return {
-    id:           `mi_${tmdbId}_${mediaType}`,
-    tmdbId,
-    mediaType,
-    title:        'Test Title',
-    // The full payload mapper reads many fields; nulls are fine here because
-    // we only assert on what was passed to prisma writes, not on the
-    // response body shape.
-    imdbId:           null, originalTitle: null, overview: null,
-    releaseDate:      null, posterPath:    null, backdropPath: null,
-    tmdbRating:       null, tmdbVoteCount: null, runtime:    null,
-    genre:            null, director:      null, writer:     null,
-    actors:           null, country:       null, originalLanguage: null,
-    year:             null, tmdbSyncedAt:  null, trailerSite: null,
-    trailerKey:       null, trailerType:   null, trailerName: null,
-    trailerOfficial:  null, trailerPublishedAt: null,
-    tagline:          null, productionCompanies: null,
-    budget:           null, revenue:       null,
-    numberOfSeasons:  null, numberOfEpisodes: null, episodeRunTime: null,
-    createdAt:        new Date('2026-04-01T00:00:00.000Z'),
-    updatedAt:        new Date('2026-04-01T00:00:00.000Z'),
-  };
-}
+// The catalog row of the title. The mapper of the answer reads many more
+// fields; they may be missing here, because the tests assert on what was
+// passed to the prisma writes, not on the shape of the response body.
+const makeMediaItem = (tmdbId: number) => ({ id: `mi_${tmdbId}_movie`, tmdbId, mediaType: 'movie', title: 'Test Title' });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  setSession();
+  signedInAs(USER_ID);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -94,11 +67,7 @@ describe('POST /api/movies — bucketEnteredAt on insert', () => {
     } as never);
 
     const before = Date.now();
-    const res = await POST_ADD(new NextRequest(`${ORIGIN}/api/movies`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ id: 'tmdb-movie-603', inWishList: false }),
-    }));
+    const res = await POST_ADD(jsonRequest('POST', '/api/movies', { id: 'tmdb-movie-603', inWishList: false }));
     const after = Date.now();
 
     expect(res.status).toBe(200);
@@ -143,16 +112,8 @@ describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
     return row;
   }
 
-  async function callPatch(body: Record<string, unknown>) {
-    return PATCH(
-      new NextRequest(`${ORIGIN}/api/movies/tmdb-movie-603`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-      { params: Promise.resolve({ id: 'tmdb-movie-603' }) },
-    );
-  }
+  const callPatch = (body: Record<string, unknown>) =>
+    PATCH(jsonRequest('PATCH', '/api/movies/tmdb-movie-603', body), { params: Promise.resolve({ id: 'tmdb-movie-603' }) });
 
   it('stamps bucketEnteredAt when inWishList actually flips (true → false)', async () => {
     seedExistingRow({ inWishList: true });
@@ -267,13 +228,9 @@ describe('POST /api/movies/move/bulk — bucketEnteredAt unconditional', () => {
     vi.mocked(prisma.userMedia.updateMany).mockResolvedValue({ count: 2 } as never);
 
     const before = Date.now();
-    const res = await POST_BULK_MOVE(new NextRequest(`${ORIGIN}/api/movies/move/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fromWishList: true,
-        ids:          ['tmdb-movie-603', 'tmdb-movie-604'],
-      }),
+    const res = await POST_BULK_MOVE(jsonRequest('POST', '/api/movies/move/bulk', {
+      fromWishList: true,
+      ids:          ['tmdb-movie-603', 'tmdb-movie-604'],
     }));
     const after = Date.now();
 
@@ -293,11 +250,7 @@ describe('POST /api/movies/move/bulk — bucketEnteredAt unconditional', () => {
   it('returns 0 without touching updateMany when there are no matching rows', async () => {
     vi.mocked(prisma.userMedia.findMany).mockResolvedValue([] as never);
 
-    const res = await POST_BULK_MOVE(new NextRequest(`${ORIGIN}/api/movies/move/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fromWishList: true, ids: ['tmdb-movie-999'] }),
-    }));
+    const res = await POST_BULK_MOVE(jsonRequest('POST', '/api/movies/move/bulk', { fromWishList: true, ids: ['tmdb-movie-999'] }));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ moved: 0 });

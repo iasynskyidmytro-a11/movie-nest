@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { codeOf, sourceFiles } from "../helpers/source-code";
 import { emailLimitKey } from "@/lib/email-limit-key";
 import { normalizeEmail } from "@/lib/utils";
 
@@ -120,27 +119,17 @@ describe("the account's own form of an address is not touched", () => {
     });
 
     it("the limit key is used by the request limits only - not where an account is found, created or linked", () => {
-        // Without comments.
-        const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8")
-            .replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-        const sources: string[] = [];
-        const walk = (dir: string) => {
-            for (const entry of fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true })) {
-                const file = `${dir}/${entry.name}`;
-                if (entry.isDirectory()) walk(file);
-                else if (/\.(ts|tsx)$/.test(entry.name)) sources.push(file);
-            }
-        };
-        for (const dir of ["app", "lib", "components"]) walk(dir);
+        // The code is read without its comments.
+        const sources = ["app", "lib", "components"].flatMap(sourceFiles);
 
-        const users = sources.filter((file) => /\bemailLimitKey\b/.test(read(file)) && file !== "lib/email-limit-key.ts").sort();
+        const users = sources.filter((file) => /\bemailLimitKey\b/.test(codeOf(file)) && file !== "lib/email-limit-key.ts").sort();
 
         expect(users).toEqual(["app/api/account/delete/request/route.ts", "app/api/email-signin/request/route.ts"]);
         // In both it is only ever the `id` of a limit.
         for (const file of users) {
-            for (const use of read(file).match(/.*\bemailLimitKey\(.*/g)!) expect(use).toMatch(/scope:\s*"[a-z:-]+",\s*id:\s*emailLimitKey\(/);
+            for (const use of codeOf(file).match(/.*\bemailLimitKey\(.*/g)!) expect(use).toMatch(/scope:\s*"[a-z:-]+",\s*id:\s*emailLimitKey\(/);
         }
         // The module that owns the accounts does not know it.
-        for (const file of ["lib/auth/email-signin.ts", "lib/auth.ts", "lib/utils.ts"]) expect(read(file)).not.toMatch(/emailLimitKey/);
+        for (const file of ["lib/auth/email-signin.ts", "lib/auth.ts", "lib/utils.ts"]) expect(codeOf(file)).not.toMatch(/emailLimitKey/);
     });
 });

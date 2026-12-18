@@ -53,7 +53,7 @@ type Send = {
 
 /** One message through lib/mailer.ts, in a process of its own. */
 function send(options: Send): Promise<Result> {
-    const env: Record<string, string | undefined> = { ...process.env };
+    const env: NodeJS.ProcessEnv = { ...process.env };
     for (const name of Object.keys(env)) {
         if (/^(SMTP_|MAIL_TEST_|VITEST|FROM_EMAIL$|NODE_ENV$|NODE_OPTIONS$|NODE_EXTRA_CA_CERTS$|NODE_TLS_REJECT_UNAUTHORIZED$)/.test(name)) delete env[name];
     }
@@ -93,6 +93,11 @@ const encrypted = (connection: TlsConnection) => connection.commands.filter((com
 /** Nothing that must stay secret arrived in plain text. */
 const noSecretInTheClear = (connection: TlsConnection) => SECRETS.every((secret) => !connection.plainText.includes(secret));
 const first = (stub: { connections: TlsConnection[] }) => stub.connections[0];
+/** Is the connection closed on the server's side? The server learns of it a moment after the client - waits that moment. */
+async function closed(connection: TlsConnection): Promise<boolean> {
+    for (let i = 0; i < 200 && connection.open; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    return !connection.open;
+}
 
 /** Can this computer listen on port 465? (Not without special rights on some systems, and not when something uses it.) */
 const port465 = await new Promise<boolean>((resolve) => {
@@ -161,7 +166,7 @@ describe("any port but 465: the switch to TLS is required before anything else i
     it("a server that does NOT offer TLS: it is asked for it all the same, says no - and hears nothing more. No sign-in, no password, no envelope, no message", async () => {
         const stub = await startTlsSmtp("no-starttls");                       // it would take a sign-in in plain text
 
-        const result = await send({ host: "localhost", port: stub.port, trust: true, stayMs: 800 });
+        const result = await send({ host: "localhost", port: stub.port, trust: true });
 
         const connection = first(stub);
         expect(result).toMatchObject({ sent: false, isMailSendError: true, outcome: "not_accepted", kind: "ETLS 502 at STARTTLS" });
@@ -169,7 +174,7 @@ describe("any port but 465: the switch to TLS is required before anything else i
         expect(connection.message).toBeNull();
         expect(noSecretInTheClear(connection)).toBe(true);
         expect(stub.connections).toHaveLength(1);                               // no second try, with or without TLS
-        expect(connection.open).toBe(false);
+        expect(await closed(connection)).toBe(true);
     });
 
     it("a server that offers TLS and then refuses it: the same - nothing follows", async () => {
@@ -185,12 +190,12 @@ describe("any port but 465: the switch to TLS is required before anything else i
     it("a server that agrees to TLS and never starts it: given up after the limit, nothing sent meanwhile", async () => {
         const stub = await startTlsSmtp("starttls-silent");
 
-        const result = await send({ host: "localhost", port: stub.port, trust: true, limits: { connection: 900, greeting: 900, socket: 3000, dns: 900, deadline: 8000 }, stayMs: 500 });
+        const result = await send({ host: "localhost", port: stub.port, trust: true, limits: { connection: 900, greeting: 900, socket: 3000, dns: 900, deadline: 8000 } });
 
         expect(result).toMatchObject({ sent: false, outcome: "not_accepted", kind: "ETIMEDOUT UPGRADE_TIMEOUT at CONN" });
         expect(first(stub).commands).toEqual(["EHLO[plain]", "STARTTLS[plain]"]);
         expect(first(stub).message).toBeNull();
-        expect(first(stub).open).toBe(false);
+        expect(await closed(first(stub))).toBe(true);
     });
 
     it("a certificate the process does not trust: the send ends at the handshake - before the sign-in", async () => {

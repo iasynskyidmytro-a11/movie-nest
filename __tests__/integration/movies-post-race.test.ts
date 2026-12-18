@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { NextRequest } from 'next/server';
+import { ORIGIN, signedInAs, jsonRequest } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -16,9 +16,8 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 vi.mock('@/lib/media-item-service', () => ({
-    getOrCreateMediaItem:      vi.fn(),
-    fetchPeopleForMedia:       vi.fn().mockResolvedValue({ directors: [], writers: [], cast: [], creators: [] }),
-    fetchPeopleForMediaBatch:  vi.fn(),
+    getOrCreateMediaItem: vi.fn(),
+    fetchPeopleForMedia:  vi.fn().mockResolvedValue({ directors: [], writers: [], cast: [], creators: [] }),
 }));
 
 vi.mock('@/lib/format-user-media', () => ({
@@ -30,38 +29,26 @@ vi.mock('@/lib/format-user-media', () => ({
 import { Prisma } from '@prisma/client';
 
 import { POST as moviesPostRoute } from '@/app/api/movies/route';
-import { getServerSession } from 'next-auth';
 import { prisma } from '@/lib/prisma';
 import { getOrCreateMediaItem } from '@/lib/media-item-service';
 
 const USER_ID = 'user_test_abc';
-const BASE = 'http://localhost:3000';
 
-// isSameOrigin compares request Origin to process.env.NEXT_PUBLIC_APP_URL.
-// Pin it to BASE so the same-origin path is deterministic in tests; the
-// F6 csrf-defense block below toggles Origin per case.
-const ORIG_APP_URL = process.env.NEXT_PUBLIC_APP_URL;
+// isSameOrigin (the real one here) compares the request's Origin to
+// NEXT_PUBLIC_APP_URL. Pin it to ORIGIN so the same-origin path is
+// deterministic in tests; the F6 csrf-defense block below toggles Origin
+// per case.
 beforeEach(() => {
-    process.env.NEXT_PUBLIC_APP_URL = BASE;
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', ORIGIN);
     vi.clearAllMocks();
-    vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
+    signedInAs(USER_ID);
 });
 afterEach(() => {
-    if (ORIG_APP_URL === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
-    else                            process.env.NEXT_PUBLIC_APP_URL = ORIG_APP_URL;
+    vi.unstubAllEnvs();
 });
 
-function makeRequest(body: unknown, originHeader?: string | null) {
-    const headers: HeadersInit = { 'content-type': 'application/json' };
-    if (originHeader !== undefined && originHeader !== null) {
-        (headers as Record<string, string>).origin = originHeader;
-    }
-    return new NextRequest(`${BASE}/api/movies`, {
-        method: 'POST',
-        body:   JSON.stringify(body),
-        headers,
-    });
-}
+const makeRequest = (body: unknown, origin?: string) =>
+    jsonRequest('POST', '/api/movies', body, origin ? { origin } : {});
 
 const FAKE_MEDIA_ITEM = {
     id:        'media_cuid_1',
@@ -70,9 +57,12 @@ const FAKE_MEDIA_ITEM = {
 };
 
 // F3 — race recovery on POST /api/movies when concurrent insert wins.
-describe('POST /api/movies — F3 race recovery on P2002', () => {
+// What the route does AFTER the database has refused an insert as a duplicate. The
+// refusal itself is scripted here; two requests really arriving at once, against
+// the real unique constraint, are in `__tests__/postgres/library-postgres.test.ts`.
+describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
 
-    it('returns 200 with existing UserMedia row when create hits P2002 (concurrent insert)', async () => {
+    it('answers 200 with the row that is there, as after a concurrent insert', async () => {
         vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
         // First findUnique (line ~108): no existing row → proceeds to create.
         // Second findUnique (in catch P2002 branch): the concurrent insert
@@ -162,7 +152,7 @@ describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
         } as any);
 
         const res = await moviesPostRoute(
-            makeRequest({ id: 'tmdb-movie-550' }, BASE),
+            makeRequest({ id: 'tmdb-movie-550' }, ORIGIN),
         );
 
         // Not 403 — origin matches; not 401 — session is mocked.

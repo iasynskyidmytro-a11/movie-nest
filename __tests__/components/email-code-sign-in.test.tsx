@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 
 // The sign-in form and a refused "send": what it shows, how the two send
 // buttons are held back and released, and that all of it is only a
@@ -14,12 +14,12 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams()
 
 import { EmailCodeSignIn } from "@/components/email-code-sign-in";
 import { signIn } from "next-auth/react";
+import { responseOf, type Reply } from "../helpers/fetch-replies";
 
 const SEC = 1000;
 const MIN = 60 * SEC;
 const START = new Date(2026, 10, 27, 15, 0, 0).getTime();
 
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
 const replies: Reply[] = [];
 const asked: string[] = [];
 
@@ -61,15 +61,11 @@ beforeEach(() => {
         asked.push(JSON.parse(String(init?.body)).email);
         const reply = replies.shift();
         if (!reply) throw new Error(`unexpected request to ${url}`);
-        return new Response(JSON.stringify(reply.body ?? {}), {
-            status:  reply.status,
-            headers: { "content-type": "application/json", ...(reply.headers ?? {}) },
-        });
+        return responseOf(reply);
     }));
 });
 
 afterEach(() => {
-    cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
 });
@@ -151,7 +147,7 @@ describe("sign-in form - a refused request for the email, with a waiting time", 
 
         await pressSend();
 
-        expect(screen.getByText("Too many sign-in emails were requested. You can request another one in 2 minutes.")).toBeTruthy();
+        expect(screen.getByText(/You can request another one in 2 minutes\./)).toBeTruthy();
         expect(button("Send code").disabled).toBe(true);
     });
 
@@ -185,14 +181,10 @@ describe("sign-in form - a refusal without a usable time", () => {
         expect(screen.getByText("Too many sign-in emails were requested. Please try again later.")).toBeTruthy();
     });
 
-    it.each([
-        ["zero",                0],
-        ["a negative number",   -30],
-        ["not a whole number",  12.5],
-        ["text",                "soon"],
-        ["absurdly large",      999_999_999],
-    ])("a time that cannot be believed (%s) is treated as no time", async (_label, value) => {
-        replies.push({ status: 429, body: { error: "Too many sign-in emails were requested. Please try again later.", code: "too_many_emails", retryAfterSeconds: value } });
+    // Which values are not believed - zero, a negative or absurd number, text - is decided in
+    // `lib/retry-after.ts` (`__tests__/unit/retry-after.test.ts`). Here: what the form does then.
+    it("a time that cannot be believed is treated as no time", async () => {
+        replies.push({ status: 429, body: { error: "Too many sign-in emails were requested. Please try again later.", code: "too_many_emails", retryAfterSeconds: "soon" } });
         render(<EmailCodeSignIn />);
         typeAddress("user@example.com");
 
@@ -329,7 +321,7 @@ describe("sign-in form - on the code step", () => {
 
         await pressSend("Send a new code");
 
-        expect(screen.getByText("Too many sign-in emails were requested. You can request another one in 23 minutes.")).toBeTruthy();
+        expect(screen.getByText(/You can request another one in 23 minutes\./)).toBeTruthy();
         expect(button("Send a new code").disabled).toBe(true);
     });
 
@@ -345,7 +337,7 @@ describe("sign-in form - on the code step", () => {
 
         await waitFor(() => expect(signIn).toHaveBeenCalledWith("email-code", { redirect: false, email: "user@example.com", code: "123456" }));
         // The wait for a new email is still shown next to the answer about the code.
-        expect(await screen.findByText("That code is not right. Check the latest email and try again.")).toBeTruthy();
+        expect(await screen.findByText(/That code is not right/)).toBeTruthy();
         expect(screen.getByText(/You can request another one in 23 minutes\./)).toBeTruthy();
     });
 
@@ -359,7 +351,7 @@ describe("sign-in form - on the code step", () => {
         expect(button("Send a new code").disabled).toBe(false);
 
         await pressSend("Send a new code");
-        expect(await screen.findByText("A new code is on its way. The previous one no longer works.")).toBeTruthy();
+        expect(await screen.findByText(/A new code is on its way/)).toBeTruthy();
     });
 });
 

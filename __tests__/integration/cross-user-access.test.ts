@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { signedInAs, jsonRequest } from "../helpers/route-call";
 
 /**
  * Cross-user access: one signed-in user trying to read or change another
@@ -24,8 +24,7 @@ const ALICE_ROW = {
     mediaItem: { id: "mi_603", tmdbId: 603, mediaType: "movie", title: "The Matrix" },
 };
 
-const { getServerSession, readSessionState, db } = vi.hoisted(() => ({
-    getServerSession: vi.fn(),
+const { readSessionState, db } = vi.hoisted(() => ({
     readSessionState: vi.fn(),
     db: {
         userSession:         { findMany: vi.fn(), deleteMany: vi.fn() },
@@ -37,28 +36,17 @@ const { getServerSession, readSessionState, db } = vi.hoisted(() => ({
     },
 }));
 
-vi.mock("next-auth", () => ({ getServerSession }));
+vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 // The session routes learn who is asking from this helper (it decodes the
 // caller's own cookie); the registry module behind them is the real one,
 // talking to the mocked database above.
 vi.mock("@/lib/auth/session-state", () => ({ readSessionState }));
-vi.mock("@/lib/request-security", () => ({
-    isSameOrigin:      () => true,
-    forbiddenResponse: () => new Response('{"error":"Forbidden"}', { status: 403 }),
-}));
-vi.mock("@/lib/rate-limit", () => ({
-    allow:               vi.fn(async () => true),
-    limitRefusal:        vi.fn(async () => null),
-    RateLimitUnavailableError: class extends Error {},
-    rateLimitedResponse: () => new Response(null, { status: 429 }),
-}));
+vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
+vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 // The caller's network address is not what these tests are about.
-vi.mock("@/lib/client-ip", () => ({
-    ipLimitKey:    (scope: string) => ({ scope, id: "203.0.113.7" }),
-    clientAddress: () => "203.0.113.7",
-}));
+vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id: "203.0.113.7" }) }));
 vi.mock("@/lib/media-item-service", () => ({ fetchPeopleForMedia: vi.fn(async () => []) }));
 vi.mock("@/lib/format-user-media", () => ({ formatUserMedia: (um: { id: string }) => ({ rowId: um.id }) }));
 
@@ -72,15 +60,6 @@ import { PATCH as posterOverridePatch } from "@/app/api/collections/[id]/poster-
 import * as sessionsRoute from "@/app/api/account/sessions/route";
 import { DELETE as sessionDelete } from "@/app/api/account/sessions/[id]/route";
 
-const signInAs = (id: string) => getServerSession.mockResolvedValue({ user: { id } });
-
-function request(path: string, method: string, body?: unknown) {
-    return new NextRequest(`http://localhost:3000${path}`, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
-}
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
@@ -105,18 +84,18 @@ describe("another user's library item (/api/movies/[id])", () => {
     const ID = "tmdb-movie-603";
 
     it("control: the owner can read it", async () => {
-        signInAs(ALICE);
+        signedInAs(ALICE);
 
-        const res = await movieById.GET(request(`/api/movies/${ID}`, "GET"), params(ID));
+        const res = await movieById.GET(jsonRequest("GET", `/api/movies/${ID}`), params(ID));
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ rowId: ALICE_ROW.id });
     });
 
     it("read: not found for anyone else, and the lookup is filtered by the session's user", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await movieById.GET(request(`/api/movies/${ID}`, "GET"), params(ID));
+        const res = await movieById.GET(jsonRequest("GET", `/api/movies/${ID}`), params(ID));
 
         expect(res.status).toBe(404);
         expect(await res.json()).toEqual({ error: "Not found" });
@@ -124,28 +103,28 @@ describe("another user's library item (/api/movies/[id])", () => {
     });
 
     it("change: not found, nothing is updated", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await movieById.PATCH(request(`/api/movies/${ID}`, "PATCH", { inWishList: true }), params(ID));
+        const res = await movieById.PATCH(jsonRequest("PATCH", `/api/movies/${ID}`, { inWishList: true }), params(ID));
 
         expect(res.status).toBe(404);
         expect(db.userMedia.update).not.toHaveBeenCalled();
     });
 
     it("delete: not found, nothing is deleted", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await movieById.DELETE(request(`/api/movies/${ID}`, "DELETE"), params(ID));
+        const res = await movieById.DELETE(jsonRequest("DELETE", `/api/movies/${ID}`), params(ID));
 
         expect(res.status).toBe(404);
         expect(db.userMedia.delete).not.toHaveBeenCalled();
     });
 
     it("naming the owner in the body or the URL changes nothing", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
         const res = await movieById.PATCH(
-            request(`/api/movies/${ID}?userId=${ALICE}`, "PATCH", { inWishList: true, userId: ALICE, id: ALICE_ROW.id }),
+            jsonRequest("PATCH", `/api/movies/${ID}?userId=${ALICE}`, { inWishList: true, userId: ALICE, id: ALICE_ROW.id }),
             params(ID),
         );
 
@@ -155,19 +134,19 @@ describe("another user's library item (/api/movies/[id])", () => {
     });
 
     it("the answer for someone else's item is the same as for an item nobody has (no hint that it exists)", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const theirs = await movieById.GET(request(`/api/movies/${ID}`, "GET"), params(ID));
-        const nobodys = await movieById.GET(request("/api/movies/tmdb-movie-999999", "GET"), params("tmdb-movie-999999"));
+        const theirs = await movieById.GET(jsonRequest("GET", `/api/movies/${ID}`), params(ID));
+        const nobodys = await movieById.GET(jsonRequest("GET", "/api/movies/tmdb-movie-999999"), params("tmdb-movie-999999"));
 
         expect(theirs.status).toBe(nobodys.status);
         expect(await theirs.json()).toEqual(await nobodys.json());
     });
 
     it("control: the owner's change goes to the owner's own row", async () => {
-        signInAs(ALICE);
+        signedInAs(ALICE);
 
-        const res = await movieById.PATCH(request(`/api/movies/${ID}`, "PATCH", { inWishList: true }), params(ID));
+        const res = await movieById.PATCH(jsonRequest("PATCH", `/api/movies/${ID}`, { inWishList: true }), params(ID));
 
         expect(res.status).toBe(200);
         expect(db.userMedia.update.mock.calls[0][0].where).toEqual({ id: ALICE_ROW.id });
@@ -178,9 +157,9 @@ describe("another user's library item (/api/movies/[id])", () => {
 
 describe("another user's library in bulk operations", () => {
     it("mark watched / unwatched (/api/movies/watchlist): only the session user's rows are in the filter", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await watchlistPatch(request("/api/movies/watchlist", "PATCH", { inWatchList: false, inWishList: false, userId: ALICE }));
+        const res = await watchlistPatch(jsonRequest("PATCH", "/api/movies/watchlist", { inWatchList: false, inWishList: false, userId: ALICE }));
 
         expect(res.status).toBe(200);
         expect(db.userMedia.updateMany).toHaveBeenCalledTimes(1);
@@ -188,9 +167,9 @@ describe("another user's library in bulk operations", () => {
     });
 
     it("move between lists (/api/movies/move/bulk): someone else's ids move nothing", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await moveBulk(request("/api/movies/move/bulk", "POST", { fromWishList: false, ids: ["tmdb-movie-603"], userId: ALICE }));
+        const res = await moveBulk(jsonRequest("POST", "/api/movies/move/bulk", { fromWishList: false, ids: ["tmdb-movie-603"], userId: ALICE }));
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ moved: 0 });
@@ -199,9 +178,9 @@ describe("another user's library in bulk operations", () => {
     });
 
     it("sync watched flags (/api/movies/watchlist/sync): someone else's ids change nothing", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await watchlistSync(request("/api/movies/watchlist/sync", "POST", {
+        const res = await watchlistSync(jsonRequest("POST", "/api/movies/watchlist/sync", {
             inWishList: false, add: ["tmdb-movie-603"], remove: [], userId: ALICE,
         }));
 
@@ -214,10 +193,10 @@ describe("another user's library in bulk operations", () => {
     });
 
     it("control: the owner's own ids are found and moved", async () => {
-        signInAs(ALICE);
+        signedInAs(ALICE);
         db.userMedia.updateMany.mockResolvedValue({ count: 1 });
 
-        const res = await moveBulk(request("/api/movies/move/bulk", "POST", { fromWishList: false, ids: ["tmdb-movie-603"] }));
+        const res = await moveBulk(jsonRequest("POST", "/api/movies/move/bulk", { fromWishList: false, ids: ["tmdb-movie-603"] }));
 
         expect(await res.json()).toEqual({ moved: 1 });
         expect(db.userMedia.updateMany.mock.calls[0][0].where.id).toEqual({ in: [ALICE_ROW.id] });
@@ -228,9 +207,9 @@ describe("another user's library in bulk operations", () => {
 
 describe("another user's settings", () => {
     it("nickname: the row updated is the session user's, whatever id the body names", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await nicknamePatch(request(`/api/account/nickname?userId=${ALICE}`, "PATCH", { nickname: "Mallory", userId: ALICE, id: ALICE }));
+        const res = await nicknamePatch(jsonRequest("PATCH", `/api/account/nickname?userId=${ALICE}`, { nickname: "Mallory", userId: ALICE, id: ALICE }));
 
         expect(res.status).toBe(200);
         expect(db.user.update).toHaveBeenCalledTimes(1);
@@ -238,9 +217,9 @@ describe("another user's settings", () => {
     });
 
     it("region: the row updated is the session user's, whatever id the body names", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
-        const res = await regionPatch(request("/api/account/region", "PATCH", { region: "PL", userId: ALICE, id: ALICE }));
+        const res = await regionPatch(jsonRequest("PATCH", "/api/account/region", { region: "PL", userId: ALICE, id: ALICE }));
 
         expect(res.status).toBe(200);
         expect(db.user.update.mock.calls[0][0].where).toEqual({ id: MALLORY });
@@ -248,10 +227,10 @@ describe("another user's settings", () => {
     });
 
     it("franchise poster choice: stored under the session user only", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
         const res = await posterOverridePatch(
-            request("/api/collections/10/poster-override", "PATCH", { posterPath: "/abc123.jpg", userId: ALICE }),
+            jsonRequest("PATCH", "/api/collections/10/poster-override", { posterPath: "/abc123.jpg", userId: ALICE }),
             params("10"),
         );
 
@@ -262,10 +241,10 @@ describe("another user's settings", () => {
     });
 
     it("franchise poster reset: removes the session user's choice only", async () => {
-        signInAs(MALLORY);
+        signedInAs(MALLORY);
 
         const res = await posterOverridePatch(
-            request("/api/collections/10/poster-override", "PATCH", { posterPath: null, userId: ALICE }),
+            jsonRequest("PATCH", "/api/collections/10/poster-override", { posterPath: null, userId: ALICE }),
             params("10"),
         );
 
@@ -288,14 +267,7 @@ describe("another user's sessions (/api/account/sessions)", () => {
     const asUser = (userId: string, sessionId: string) =>
         readSessionState.mockResolvedValue({ status: "valid", userId, sessionId });
     const del = (id: string, extra = "", body?: unknown) =>
-        sessionDelete(
-            new NextRequest(`http://localhost:3000/api/account/sessions/${id}${extra}`, {
-                method:  "DELETE",
-                headers: { "Content-Type": "application/json" },
-                body:    body === undefined ? undefined : JSON.stringify(body),
-            }),
-            { params: Promise.resolve({ id }) },
-        );
+        sessionDelete(jsonRequest("DELETE", `/api/account/sessions/${id}${extra}`, body), params(id));
 
     beforeEach(() => {
         rows = SESSIONS.map((row) => ({ ...row }));
@@ -320,7 +292,7 @@ describe("another user's sessions (/api/account/sessions)", () => {
     });
 
     it("the list holds the caller's sessions only", async () => {
-        const res = await sessionsRoute.GET(new NextRequest("http://localhost:3000/api/account/sessions?userId=" + ALICE));
+        const res = await sessionsRoute.GET(jsonRequest("GET", `/api/account/sessions?userId=${ALICE}`));
         const body = await res.json();
 
         expect(body.count).toBe(1);
@@ -355,13 +327,7 @@ describe("another user's sessions (/api/account/sessions)", () => {
     });
 
     it("'sign out from all devices' ends the caller's sessions and leaves everybody else's", async () => {
-        const res = await sessionsRoute.DELETE(
-            new NextRequest("http://localhost:3000/api/account/sessions?userId=" + ALICE, {
-                method:  "DELETE",
-                headers: { "Content-Type": "application/json" },
-                body:    JSON.stringify({ userId: ALICE }),
-            }),
-        );
+        const res = await sessionsRoute.DELETE(jsonRequest("DELETE", `/api/account/sessions?userId=${ALICE}`, { userId: ALICE }));
 
         expect(res.status).toBe(200);
         expect(rows.map((r) => r.id)).toEqual(["sess_alice_laptop", "sess_alice_phone"]);

@@ -44,12 +44,9 @@ const deleteAll = (options?: { origin?: string | null; body?: unknown }, path = 
 const deleteOne = (id: string, options?: { origin?: string | null; body?: unknown }, query = "") =>
     single.DELETE(request("DELETE", `/api/account/sessions/${encodeURIComponent(id)}${query}`, options), params(id));
 
-beforeAll(() => {
-    process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
-});
-afterAll(() => {
-    delete process.env.NEXT_PUBLIC_APP_URL;
-});
+// The origin check of the routes is the real one: it compares with this.
+beforeAll(() => { vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN); });
+afterAll(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(readSessionState).mockResolvedValue(VALID);
@@ -209,7 +206,7 @@ describe("DELETE /api/account/sessions/[id]", () => {
         expect(revokeSession).not.toHaveBeenCalled();
     });
 
-    it("an id made of odd characters is just an id that does not exist", async () => {
+    it("an id made of odd characters is handed to the registry as it is, and answered like any id that is not there", async () => {
         vi.mocked(revokeSession).mockResolvedValue(false);
 
         const res = await deleteOne("'; DROP TABLE \"UserSession\"; --");

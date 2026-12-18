@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { ORIGIN, signedInAs, notSignedIn } from '../helpers/route-call';
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
@@ -10,23 +11,15 @@ vi.mock('@/lib/people-leaderboard', () => ({
 }));
 
 import { GET } from '@/app/api/people/top/route';
-import { getServerSession } from 'next-auth';
 import { getTopPeople, type TopPerson } from '@/lib/people-leaderboard';
 
-const BASE_URL = 'http://localhost:3000';
-const USER_ID = 'user_test_abc';
-
+// Unless a test says otherwise: signed in.
 beforeEach(() => {
   vi.clearAllMocks();
+  signedInAs('user_test_abc');
 });
 
-function setSession() {
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
-}
-
-function makeRequest(qs: string) {
-  return new NextRequest(`${BASE_URL}/api/people/top?${qs}`);
-}
+const makeRequest = (qs: string) => new NextRequest(`${ORIGIN}/api/people/top?${qs}`);
 
 function makePerson(i: number): TopPerson {
   return {
@@ -43,7 +36,6 @@ function makePerson(i: number): TopPerson {
 
 describe('GET /api/people/top', () => {
   it('returns top directors with limit=5 (status 200, array length ≤ 5)', async () => {
-    setSession();
     const fixture = Array.from({ length: 5 }, (_, i) => makePerson(i + 1));
     vi.mocked(getTopPeople).mockResolvedValueOnce(fixture);
 
@@ -53,7 +45,6 @@ describe('GET /api/people/top', () => {
     const body = await res.json();
     expect(body.role).toBe('director');
     expect(body.results).toHaveLength(5);
-    expect(body.results.length).toBeLessThanOrEqual(5);
     expect(body.results[0]).toMatchObject({
       id: 'p1',
       name: 'Person 1',
@@ -63,7 +54,6 @@ describe('GET /api/people/top', () => {
   });
 
   it('defaults limit to 20 when omitted', async () => {
-    setSession();
     vi.mocked(getTopPeople).mockResolvedValueOnce([]);
 
     const res = await GET(makeRequest('role=actor'));
@@ -73,7 +63,7 @@ describe('GET /api/people/top', () => {
   });
 
   it('rejects unauthenticated requests with 401', async () => {
-    vi.mocked(getServerSession).mockResolvedValueOnce(null);
+    notSignedIn();
 
     const res = await GET(makeRequest('role=director'));
 
@@ -82,8 +72,6 @@ describe('GET /api/people/top', () => {
   });
 
   it('rejects invalid role with 400', async () => {
-    setSession();
-
     const res = await GET(makeRequest('role=writer'));
 
     expect(res.status).toBe(400);
@@ -93,8 +81,6 @@ describe('GET /api/people/top', () => {
   });
 
   it('rejects missing role with 400', async () => {
-    setSession();
-
     const res = await GET(makeRequest(''));
 
     expect(res.status).toBe(400);
@@ -102,8 +88,6 @@ describe('GET /api/people/top', () => {
   });
 
   it('rejects limit outside 1..50 with 400', async () => {
-    setSession();
-
     const tooLow  = await GET(makeRequest('role=director&limit=0'));
     const tooHigh = await GET(makeRequest('role=director&limit=51'));
     const garbage = await GET(makeRequest('role=director&limit=abc'));
@@ -115,7 +99,6 @@ describe('GET /api/people/top', () => {
   });
 
   it('returns 500 with safe error message when helper throws', async () => {
-    setSession();
     vi.mocked(getTopPeople).mockRejectedValueOnce(new Error('DB exploded'));
 
     const res = await GET(makeRequest('role=director&limit=10'));

@@ -65,9 +65,8 @@ export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 //                       all instances share and a restart does not lose.
 //                       Nothing is chosen silently.
 //      everywhere else: "memory" when unset (this process only: development
-//                       and tests), "postgres", or "redis" (the older store:
-//                       it lets every request through when Redis fails, so
-//                       production refuses it).
+//                       and tests), or "postgres". (Originally also "redis",
+//                       an older store; removed on 2026-12-18.)
 //  - RATE_LIMIT_KEY_SECRET - the HMAC key under which the limiter stores its
 //      keys (no address or IP is kept as it is). Required with "postgres"
 //      (so always in production), at least 32 characters, not the value of
@@ -76,18 +75,17 @@ export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 //
 // Messages name the variable and never print the secret.
 
-export type RateLimitStoreName = "memory" | "postgres" | "redis";
+export type RateLimitStoreName = "memory" | "postgres";
 
 export type RateLimitConfig = {
     store:     RateLimitStoreName;
     /** null: no secret configured - the limiter makes one up for this process. */
     keySecret: string | null;
-    redisUrl:  string | undefined;
 };
 
 export const RATE_LIMIT_KEY_SECRET_MIN_LENGTH = 32;
 
-const STORE_NAMES: readonly string[] = ["memory", "postgres", "redis"];
+const STORE_NAMES: readonly string[] = ["memory", "postgres"];
 
 export function readRateLimitConfig(
     env: Record<string, string | undefined> = process.env,
@@ -104,7 +102,7 @@ export function readRateLimitConfig(
     }
     if (raw !== undefined && !STORE_NAMES.includes(raw)) {
         throw new Error(
-            `[env] Invalid RATE_LIMIT_STORE="${raw}". Allowed values: "memory", "postgres", "redis".`,
+            `[env] Invalid RATE_LIMIT_STORE="${raw}". Allowed values: "memory", "postgres".`,
         );
     }
     const store = (raw ?? "memory") as RateLimitStoreName;
@@ -126,12 +124,7 @@ export function readRateLimitConfig(
         }
     }
 
-    const redisUrl = env.REDIS_URL || undefined;
-    if (store === "redis" && redisUrl === undefined) {
-        throw new Error("[env] Missing required env var: REDIS_URL (required when RATE_LIMIT_STORE=redis)");
-    }
-
-    return { store, keySecret: secret ?? null, redisUrl };
+    return { store, keySecret: secret ?? null };
 }
 
 let rateLimitConfigRead: RateLimitConfig | undefined;

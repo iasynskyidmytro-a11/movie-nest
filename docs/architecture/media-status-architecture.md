@@ -147,7 +147,7 @@ These invariants are LOAD-BEARING. Violating any of them is a bug.
 |---|---|
 | `types/media-status.ts` | `MediaStatusEvent`, `MediaStatusListener`, `MediaStatusStore` types. No React. |
 | `lib/media-status-store.ts` | `createMediaStatusStore()` — pure factory. No React. |
-| `lib/media-status-overlay.ts` | Pure overlay helpers (`overlayStatusOnMovieFromSearch`, `overlayStatusOnTopMovieItem`, `overlayStatusOnCollectionPart`). No React. |
+| `lib/media-status-overlay.ts` | Pure overlay helper `overlayStatusOnTopMovieItem` and the mapper `statusToWireFields`. No React. (Originally also `overlayStatusOnMovieFromSearch` and `overlayStatusOnCollectionPart`; they had no caller and were removed on 2026-12-18.) |
 | `contexts/media-status-context.tsx` | `MediaStatusProvider`, `useMediaStatusStore`, `useMediaStatus`, `useMediaStatusOverlay`. React boundary. |
 
 Provider is mounted at `app/(app)/layout.tsx` ABOVE `DeepDiveProvider`
@@ -1050,9 +1050,10 @@ function overlayStatusOnMovieFromSearch(
 ```
 
 Same pattern applies to `overlayStatusOnTopMovieItem` (compare
-`inLibrary`, `inWatchList`, `inWishList`) and
-`overlayStatusOnCollectionPart` (compare `libraryStatus`'s three
-fields).
+`inLibrary`, `inWatchList`, `inWishList`) - the one overlay helper that
+is left in `lib/media-status-overlay.ts`. The function of the example
+above and `overlayStatusOnCollectionPart` had no caller and were
+removed on 2026-12-18; the example is kept for the pattern.
 
 ### Rationale
 

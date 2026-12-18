@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { codeOf as code } from "../helpers/source-code";
 
 /**
  * When an outcome could not be confirmed - a 503, a time limit, no answer -
@@ -8,11 +7,10 @@ import path from "path";
  * out after the time limit, and a session that could not be checked may or
  * may not be good. (The header's log-out message is pinned in
  * `log-out-paths.test.ts`, the Active sessions block in its own tests.)
+ *
+ * The files are read without their comments (`code`): the comments explain
+ * exactly these phrases.
  */
-const ROOT = process.cwd();
-const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
-// Without comments: the comments explain exactly these phrases.
-const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("messages about an outcome that is not known", () => {
     it("/session-expired, session not checked: no claim that the visitor is still signed in", () => {

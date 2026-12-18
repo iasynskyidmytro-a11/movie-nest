@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
 import { createRequire } from "module";
 import { NextRequest } from "next/server";
 
@@ -41,7 +41,7 @@ let nextHeadersBefore: NodeJS.Module | undefined;
 
 vi.mock("@/lib/prisma", () => ({
     prisma: {
-        user:    { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
+        user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
         account: { findUnique: vi.fn(), create: vi.fn() },
     },
 }));
@@ -160,20 +160,19 @@ function expectNothingInternal(answer: Answer) {
     for (const inside of NEVER_IN_AN_ANSWER) expect(answer.raw).not.toContain(inside);
 }
 
-let logged: ReturnType<typeof vi.spyOn>;
+let logged: MockInstance<typeof console.error>;
 const logText = () => logged.mock.calls.map((call: unknown[]) => call.map(String).join(" ")).join("\n");
 
 beforeAll(async () => {
-    process.env.NEXTAUTH_SECRET = "test-secret-32-chars-long-enough!";
-    process.env.NEXTAUTH_URL    = ORIGIN;
+    vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!");
+    vi.stubEnv("NEXTAUTH_URL", ORIGIN);
     nextHeadersBefore = nodeRequire.cache[NEXT_HEADERS_FILE];
     nodeRequire.cache[NEXT_HEADERS_FILE] = { id: NEXT_HEADERS_FILE, filename: NEXT_HEADERS_FILE, loaded: true, exports: nextHeaders } as unknown as NodeJS.Module;
     route = await import("@/app/api/auth/[...nextauth]/route");
 });
 
 afterAll(() => {
-    delete process.env.NEXTAUTH_SECRET;
-    delete process.env.NEXTAUTH_URL;
+    vi.unstubAllEnvs();
     if (nextHeadersBefore) nodeRequire.cache[NEXT_HEADERS_FILE] = nextHeadersBefore;
     else delete nodeRequire.cache[NEXT_HEADERS_FILE];
 });

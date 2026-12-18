@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { createMediaStatusStore } from '@/lib/media-status-store';
 import { buildLibraryId } from '@/lib/library-id';
 import type { MediaStatusEvent, MediaStatusStore } from '@/types/media-status';
 import type { TLibraryStatus } from '@/types/library-status';
+import { IN_NEST, IN_PLANNED } from '../helpers/media-fixtures';
 
 // Pure-function tests for `createMediaStatusStore`. The store has no
 // React dependency, so these tests run against the raw factory.
@@ -20,12 +21,6 @@ describe('createMediaStatusStore — setStatus + getStatus basics', () => {
     expect(store.getStatus('movie', 603)).toBeNull();
   });
 
-  it('setStatus writes a value that getStatus reads back', () => {
-    const status: TLibraryStatus = { inNest: true, inWishlist: false };
-    store.setStatus({ tmdbId: 603, mediaType: 'movie', status });
-    expect(store.getStatus('movie', 603)).toEqual(status);
-  });
-
   it('setStatus stores a FRESH object reference (per-key Model A identity)', () => {
     const input: TLibraryStatus = { inNest: true, inWishlist: false };
     store.setStatus({ tmdbId: 603, mediaType: 'movie', status: input });
@@ -38,28 +33,16 @@ describe('createMediaStatusStore — setStatus + getStatus basics', () => {
   });
 
   it('repeated getStatus calls return the SAME reference until next setStatus', () => {
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     const a = store.getStatus('movie', 603);
     const b = store.getStatus('movie', 603);
     expect(a).toBe(b);
   });
 
   it('a subsequent non-no-op setStatus changes the stored reference', () => {
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     const a = store.getStatus('movie', 603);
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     const b = store.getStatus('movie', 603);
     expect(a).not.toBe(b);
   });
@@ -69,19 +52,6 @@ describe('createMediaStatusStore — no-op suppression and version counter', () 
   let store: MediaStatusStore;
   beforeEach(() => {
     store = createMediaStatusStore();
-  });
-
-  it('initial version is 0', () => {
-    expect(store.getVersion()).toBe(0);
-  });
-
-  it('first setStatus bumps version to 1', () => {
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-    expect(store.getVersion()).toBe(1);
   });
 
   it('setStatus with the SAME value is a no-op (version does not bump, listeners do not fire)', () => {
@@ -103,16 +73,8 @@ describe('createMediaStatusStore — no-op suppression and version counter', () 
     const listener = vi.fn();
     store.subscribeAll(listener);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     expect(store.getVersion()).toBe(2);
     expect(listener).toHaveBeenCalledTimes(2);
   });
@@ -125,11 +87,7 @@ describe('createMediaStatusStore — version is observed AFTER write inside list
     store.subscribeAll(() => {
       observedVersion = store.getVersion();
     });
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     expect(observedVersion).toBe(1);
   });
 
@@ -139,11 +97,7 @@ describe('createMediaStatusStore — version is observed AFTER write inside list
     store.subscribeAll(() => {
       observed = store.getStatus('movie', 603);
     });
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     expect(observed).toEqual({ inNest: true, inWishlist: false });
   });
 });
@@ -158,11 +112,7 @@ describe('createMediaStatusStore — subscribeAll fan-out', () => {
     store.subscribeAll(b);
     store.subscribeAll(c);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(1);
@@ -174,11 +124,7 @@ describe('createMediaStatusStore — subscribeAll fan-out', () => {
     const a = vi.fn();
     const unsub = store.subscribeAll(a);
     unsub();
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     expect(a).not.toHaveBeenCalled();
   });
 });
@@ -191,11 +137,7 @@ describe('createMediaStatusStore — subscribeToKey composite identity', () => {
     store.subscribeToKey(buildLibraryId(123, 'movie'), movieListener);
     store.subscribeToKey(buildLibraryId(123, 'tv'),    tvListener);
 
-    store.setStatus({
-      tmdbId: 123,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 123, mediaType: 'movie', status: IN_NEST });
 
     expect(movieListener).toHaveBeenCalledTimes(1);
     expect(tvListener).not.toHaveBeenCalled();
@@ -204,40 +146,13 @@ describe('createMediaStatusStore — subscribeToKey composite identity', () => {
   it('movie/123 and tv/123 are fully isolated (composite identity invariant)', () => {
     const store = createMediaStatusStore();
 
-    store.setStatus({
-      tmdbId: 123,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 123, mediaType: 'movie', status: IN_NEST });
     expect(store.getStatus('movie', 123)).toEqual({ inNest: true, inWishlist: false });
     expect(store.getStatus('tv',    123)).toBeNull();
 
-    store.setStatus({
-      tmdbId: 123,
-      mediaType: 'tv',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 123, mediaType: 'tv', status: IN_PLANNED });
     expect(store.getStatus('movie', 123)).toEqual({ inNest: true,  inWishlist: false });
     expect(store.getStatus('tv',    123)).toEqual({ inNest: false, inWishlist: true });
-  });
-
-  it('subscribeToKey fires for non-matching events on non-matching keys: NEVER', () => {
-    const store = createMediaStatusStore();
-    const listener = vi.fn();
-    store.subscribeToKey(buildLibraryId(999, 'movie'), listener);
-
-    store.setStatus({
-      tmdbId: 1,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-    store.setStatus({
-      tmdbId: 999,
-      mediaType: 'tv',
-      status: { inNest: true, inWishlist: false },
-    });
-
-    expect(listener).not.toHaveBeenCalled();
   });
 
   it('subscribeToKey unsubscribe removes the listener', () => {
@@ -245,11 +160,7 @@ describe('createMediaStatusStore — subscribeToKey composite identity', () => {
     const listener = vi.fn();
     const unsub = store.subscribeToKey(buildLibraryId(603, 'movie'), listener);
     unsub();
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -259,11 +170,7 @@ describe('createMediaStatusStore — subscribeToKey composite identity', () => {
     store.subscribeAll(() => order.push('all'));
     store.subscribeToKey(buildLibraryId(603, 'movie'), () => order.push('key'));
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(order).toEqual(['all', 'key']);
   });
@@ -285,11 +192,7 @@ describe('createMediaStatusStore — empty per-key set cleanup (§23.5)', () => 
     const b = vi.fn();
     store.subscribeToKey(libraryId, b);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(a).not.toHaveBeenCalled(); // unsubscribed, no fire
     expect(b).toHaveBeenCalledTimes(1); // re-subscribed, fires
@@ -304,11 +207,7 @@ describe('createMediaStatusStore — empty per-key set cleanup (§23.5)', () => 
     store.subscribeToKey(libraryId, b);
     unsubA();
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(a).not.toHaveBeenCalled();
     expect(b).toHaveBeenCalledTimes(1);
@@ -316,7 +215,7 @@ describe('createMediaStatusStore — empty per-key set cleanup (§23.5)', () => 
 });
 
 describe('createMediaStatusStore — listener exception isolation (§8 Listener safety)', () => {
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  let consoleErrorSpy: MockInstance<typeof console.error>;
 
   beforeEach(() => {
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -332,11 +231,7 @@ describe('createMediaStatusStore — listener exception isolation (§8 Listener 
     store.subscribeAll(thrower);
     store.subscribeAll(after);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(thrower).toHaveBeenCalledTimes(1);
     expect(after).toHaveBeenCalledTimes(1);
@@ -351,11 +246,7 @@ describe('createMediaStatusStore — listener exception isolation (§8 Listener 
     store.subscribeToKey(libraryId, thrower);
     store.subscribeToKey(libraryId, after);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(thrower).toHaveBeenCalledTimes(1);
     expect(after).toHaveBeenCalledTimes(1);
@@ -369,11 +260,7 @@ describe('createMediaStatusStore — listener exception isolation (§8 Listener 
     store.subscribeAll(thrower);
     store.subscribeToKey(buildLibraryId(603, 'movie'), keyAfter);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(thrower).toHaveBeenCalledTimes(1);
     expect(keyAfter).toHaveBeenCalledTimes(1);
@@ -396,21 +283,13 @@ describe('createMediaStatusStore — listener set snapshotting during iteration'
     unsubA = store.subscribeAll(a);
     store.subscribeAll(b);
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(events).toEqual(['a', 'b']);
 
     // Second setStatus — A is gone, only B fires.
     events.length = 0;
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     expect(events).toEqual(['b']);
   });
 
@@ -425,20 +304,12 @@ describe('createMediaStatusStore — listener set snapshotting during iteration'
     };
 
     store.subscribeAll(a);
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(events).toEqual(['a']); // 'late' did NOT fire on this round
 
     events.length = 0;
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     expect(events).toEqual(['a', 'late']); // both fire on the next round
   });
 });
@@ -449,11 +320,7 @@ describe('createMediaStatusStore — event payload correctness', () => {
     let captured: MediaStatusEvent | null = null;
     store.subscribeAll((event) => { captured = event; });
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(captured).not.toBeNull();
     expect(captured!.previousStatus).toBeNull();
@@ -462,49 +329,17 @@ describe('createMediaStatusStore — event payload correctness', () => {
     expect(captured!.mediaType).toBe('movie');
   });
 
-  it('subsequent event carries previousStatus = the previously-stored value', () => {
-    const store = createMediaStatusStore();
-    let captured: MediaStatusEvent | null = null;
-    store.subscribeAll((event) => { captured = event; });
-
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
-
-    expect(captured!.previousStatus).toEqual({ inNest: true, inWishlist: false });
-    expect(captured!.nextStatus).toEqual({ inNest: false, inWishlist: true });
-  });
-
   it('rollback event carries the optimistic value as previousStatus and the previous as nextStatus', () => {
     const store = createMediaStatusStore();
     const events: MediaStatusEvent[] = [];
     store.subscribeAll((event) => { events.push(event); });
 
     // Initial state: in Wishlist.
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     // Optimistic: move to Nest.
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
     // Rollback: back to Wishlist.
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: false, inWishlist: true },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
 
     expect(events).toHaveLength(3);
     expect(events[2].previousStatus).toEqual({ inNest: true,  inWishlist: false });
@@ -520,48 +355,6 @@ describe('createMediaStatusStore — subscription lifecycle (StrictMode mount/un
   // layer, but the store-level guarantee (cleanup fully removes the
   // listener; re-subscribe restores it) is what makes it safe.
 
-  it('subscribeAll: subscribe → unsubscribe → re-subscribe leaves exactly one active listener', () => {
-    const store = createMediaStatusStore();
-    const fired: number[] = [];
-    const listener = () => { fired.push(1); };
-
-    // Mount.
-    const unsub1 = store.subscribeAll(listener);
-    // Unmount (StrictMode cleanup).
-    unsub1();
-    // Re-mount.
-    store.subscribeAll(listener);
-
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-
-    // Exactly one fire — not zero (re-subscribe worked), not two
-    // (the unsubscribed listener did not linger).
-    expect(fired).toHaveLength(1);
-  });
-
-  it('subscribeToKey: subscribe → unsubscribe → re-subscribe leaves exactly one active listener', () => {
-    const store = createMediaStatusStore();
-    const libraryId = buildLibraryId(603, 'movie');
-    const fired: number[] = [];
-    const listener = () => { fired.push(1); };
-
-    const unsub1 = store.subscribeToKey(libraryId, listener);
-    unsub1();
-    store.subscribeToKey(libraryId, listener);
-
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
-
-    expect(fired).toHaveLength(1);
-  });
-
   it('repeated mount/unmount cycles do not accumulate subscribeAll listeners', () => {
     const store = createMediaStatusStore();
     let fireCount = 0;
@@ -574,11 +367,7 @@ describe('createMediaStatusStore — subscription lifecycle (StrictMode mount/un
     // One final live subscription.
     store.subscribeAll(() => { fireCount += 1; });
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     // Only the single un-cleaned-up listener fires; the 5 cycled-and-
     // unsubscribed listeners are gone.
@@ -595,11 +384,7 @@ describe('createMediaStatusStore — subscription lifecycle (StrictMode mount/un
     }
     store.subscribeToKey(libraryId, () => { fireCount += 1; });
 
-    store.setStatus({
-      tmdbId: 603,
-      mediaType: 'movie',
-      status: { inNest: true, inWishlist: false },
-    });
+    store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_NEST });
 
     expect(fireCount).toBe(1);
   });

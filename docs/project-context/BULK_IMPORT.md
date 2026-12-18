@@ -184,8 +184,6 @@ Pure functions, no I/O. Two main entry points:
   or folder name.
 - `analyzeDirectory(entries)` → `{ items: ImportItem[], skipped: SkippedFile[] }`
   for a full directory walk.
-- `groupIntoImportItems(entries)` → `ImportItem[]` is a legacy slim
-  variant used only by tests.
 
 ### Supported video extensions
 
@@ -439,7 +437,7 @@ Per-item flow (concurrency 5):
 event carries `{ added, alreadyInLibrary, noMatch, failed }`.
 
 **Sanitised errors.** Raw exceptions (Prisma `Unique constraint failed
-on the fields: ...`, ioredis errors, TMDB stack traces) never reach the
+on the fields: ...`, TMDB stack traces) never reach the
 client. `friendlyErrorMessage(err)` maps them:
 - `Prisma.PrismaClientKnownRequestError` → "Database error while saving the row."
 - `TMDb request failed: ...` → "TMDB lookup failed."
@@ -578,30 +576,39 @@ locking the row's editable fields and auto-unchecking it during preview
 
 ## Tests
 
-- `__tests__/unit/bulk-import-parser.test.ts` — 64 tests covering
-  filename parsing, year extraction, multi-year handling, episode-marker
-  rejection, disc-backup detection (single + multi-disc / box-set), dedup,
-  no-year filtering, generic-stem filename rejection, tech-tagged disc
-  folder names.
-- `__tests__/unit/title-equivalence.test.ts` — 21 tests for
-  `areMovieTitlesEquivalent`: positive cases (article-strip / colon-strip
-  / diacritics / case-insensitive), negative cases (substring / sequel /
-  superset titles), degenerate inputs (null / empty / article-only).
-- `__tests__/integration/bulk-import.test.ts` — POST endpoint: gating
-  (401/403/429), validation (400 for invalid bodies / missing year /
-  >500 items), per-item flow (added/already-in-library/no-match/failed),
-  pre-resolved tmdbId path, sanitised error messages, **TV-search
-  gating** (Pass 3 only fires on movie no-match).
-- `__tests__/integration/bulk-import-preview.test.ts` — preview endpoint:
-  same gating, read-only contract verified, `alreadyIn` bucket semantics,
-  Pass 1 exact-title preference (Pinocchio regression), ±1-year tolerance,
-  TMDB-search-cache short-circuit, ambiguity flow, **TV-fallback flow**
-  (Langoliers / Hitler resolve to TV catalog with `matchReason: 'tv fallback'`).
+Each rule has one owner:
 
-Run all: `npx vitest run`. Targeted suites:
+- `__tests__/unit/bulk-import-parser.test.ts` - a file name to a title
+  and a year: year extraction, several years, episode markers, disc
+  backups, dedup, files without a year, generic file names.
+- `__tests__/unit/title-equivalence.test.ts` - `areMovieTitlesEquivalent`:
+  articles, colons, diacritics, case; substrings, sequels and longer
+  titles do not match.
+- `__tests__/unit/bulk-import-matcher.test.ts` - the matching itself,
+  called directly: `findTmdbMovieMatch` (Pass 1, Pass 2, the TV
+  fallback and its gates, the floors, the exact-title preference, the
+  title-mismatch flag, ambiguity, the search cache with its statuses
+  and lifetimes, a failure of TMDb) and `findMovieByTitleYear` (what
+  it decides on top of the rows the database returns). Only the TMDb
+  search and the database are replaced.
+- `__tests__/integration/bulk-import-preview.test.ts` - the preview
+  route: gating, the read-only contract, `alreadyIn`, and how each kind
+  of match is turned into a row of the stream.
+- `__tests__/integration/bulk-import.test.ts` - the import route:
+  gating (401 / 403 / 429), validation, added / already in library /
+  no match / failed, never moving a title between Nest and Planned, an
+  ambiguous match never guessed, the pre-resolved `tmdbId`, sanitised
+  error messages.
+
+(Originally the matching rules were tested only through the two routes,
+most of them twice; the matchers got their own test file on 2026-12-18
+and the route files kept what belongs to a route.)
+
+Run all of the fast group: `npm test`. Targeted suites:
 ```
 npx vitest run __tests__/unit/bulk-import-parser.test.ts
 npx vitest run __tests__/unit/title-equivalence.test.ts
+npx vitest run __tests__/unit/bulk-import-matcher.test.ts
 npx vitest run __tests__/integration/bulk-import-preview.test.ts
 npx vitest run __tests__/integration/bulk-import.test.ts
 ```

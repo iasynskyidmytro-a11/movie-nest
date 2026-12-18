@@ -45,6 +45,8 @@ const mockedDiscoverTV = discoverTVByDecade as unknown as Mock;
 const mockedGetOrCreate = getOrCreateMediaItem as unknown as Mock;
 const mockedEnrich = enrichExistingMediaItem as unknown as Mock;
 const mockedFindUnique = prisma.mediaItem.findUnique as unknown as Mock;
+const mockedMediaFindMany = prisma.mediaItem.findMany as unknown as Mock;
+const mockedRankingFindMany = prisma.topMovieRanking.findMany as unknown as Mock;
 const mockedDeleteMany = prisma.topMovieRanking.deleteMany as unknown as Mock;
 const mockedCreateMany = prisma.topMovieRanking.createMany as unknown as Mock;
 const mockedTransaction = prisma.$transaction as unknown as Mock;
@@ -77,7 +79,7 @@ beforeEach(() => {
   // the revenue-filter step in buildYearSnapshot keeps all candidates.
   // Tests that need specific filtering override per-call via
   // `mockedMediaFindMany.mockResolvedValueOnce(...)`.
-  (prisma.mediaItem.findMany as unknown as Mock).mockImplementation(
+  mockedMediaFindMany.mockImplementation(
     async (args: { where?: { tmdbId?: { in?: number[] } } }) => {
       const ids = args?.where?.tmdbId?.in ?? [];
       return ids.map((id) => ({ tmdbId: id }));
@@ -97,10 +99,7 @@ describe('buildYearSnapshot', () => {
 
     const result = await buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'rating' });
 
-    expect(result.skipped).toBe(false);
-    expect(result.candidates).toBe(100);
-    expect(result.inserted).toBe(100);
-    expect(result.catalogFailures).toBe(0);
+    expect(result).toMatchObject({ skipped: false, candidates: 100, inserted: 100, catalogFailures: 0 });
 
     // All 5 top-rated pages requested (with page param forwarded), then the
     // most-voted pass - its first page is empty here, so it stops there.
@@ -118,7 +117,9 @@ describe('buildYearSnapshot', () => {
     expect(createCall.data[99]).toEqual({ year: 1995, sort: 'rating', rank: 100, tmdbId: 100, mediaType: 'movie' });
   });
 
-  it('Case 2: deletes previous rows for (year, sort) before insert, atomically', async () => {
+  // That the two happen together or not at all is the database's doing: a pretend
+  // transaction cannot show it. Here: both are handed to ONE transaction call.
+  it('Case 2: the old rows of (year, sort) are deleted and the new ones inserted through one transaction', async () => {
     mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(5, 1));
 
     await buildYearSnapshot({ year: 2000, mediaType: 'movie', sort: 'revenue' });
@@ -139,9 +140,7 @@ describe('buildYearSnapshot', () => {
 
     const result = await buildYearSnapshot({ year: 1875, mediaType: 'movie', sort: 'rating' });
 
-    expect(result.skipped).toBe(true);
-    expect(result.candidates).toBe(0);
-    expect(result.inserted).toBe(0);
+    expect(result).toMatchObject({ skipped: true, candidates: 0, inserted: 0 });
 
     // Critically: no DB writes — empty response should not wipe an existing snapshot.
     expect(mockedTransaction).not.toHaveBeenCalled();
@@ -160,9 +159,7 @@ describe('buildYearSnapshot', () => {
 
     const result = await buildYearSnapshot({ year: 1932, mediaType: 'movie', sort: 'revenue' });
 
-    expect(result.skipped).toBe(false);
-    expect(result.candidates).toBe(27);
-    expect(result.inserted).toBe(27);
+    expect(result).toMatchObject({ skipped: false, candidates: 27, inserted: 27 });
 
     // Discover called twice — page 3 never requested because page 2 was short.
     expect(mockedDiscover).toHaveBeenCalledTimes(2);
@@ -182,9 +179,7 @@ describe('buildYearSnapshot', () => {
   it('Case 5: duplicate tmdbIds across pages → deduplicated before insert', async () => {
     // Page 1 ids 1..20. Page 2 contains overlap with page 1 plus new ids.
     mockedDiscover
-      .mockResolvedValueOnce({
-        results: Array.from({ length: 20 }, (_, i) => ({ id: i + 1, title: `M${i + 1}` })),
-      })
+      .mockResolvedValueOnce(makeDiscoverPage(20, 1))
       .mockResolvedValueOnce({
         // 5 dupes (ids 16..20) followed by 15 fresh ids 21..35
         results: [
@@ -196,8 +191,7 @@ describe('buildYearSnapshot', () => {
     const result = await buildYearSnapshot({ year: 2010, mediaType: 'movie', sort: 'rating' });
 
     // 20 (page1) + 20 (page2) raw — but 5 dupes drop → 35 unique.
-    expect(result.candidates).toBe(35);
-    expect(result.inserted).toBe(35);
+    expect(result).toMatchObject({ candidates: 35, inserted: 35 });
 
     const createCall = mockedCreateMany.mock.calls[0][0];
     const insertedTmdbIds = createCall.data.map((r: { tmdbId: number }) => r.tmdbId);
@@ -237,8 +231,7 @@ describe('buildYearSnapshot', () => {
     mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(5, 101));
 
     // Override default passthrough — explicit subset survives the filter.
-    const mockedMediaFindManyLocal = prisma.mediaItem.findMany as unknown as Mock;
-    mockedMediaFindManyLocal.mockResolvedValueOnce([
+    mockedMediaFindMany.mockResolvedValueOnce([
       { tmdbId: 101 },
       { tmdbId: 103 },
       { tmdbId: 105 },
@@ -246,12 +239,11 @@ describe('buildYearSnapshot', () => {
 
     const result = await buildYearSnapshot({ year: 1920, mediaType: 'movie', sort: 'revenue' });
 
-    expect(result.candidates).toBe(5);   // total fetched from TMDB
-    expect(result.inserted).toBe(3);     // post-filter
-    expect(result.skipped).toBe(false);
+    // 5 fetched from TMDB, 3 left after the filter.
+    expect(result).toMatchObject({ skipped: false, candidates: 5, inserted: 3 });
 
     // The findMany that backed the filter received the right WHERE clause.
-    const findManyCall = mockedMediaFindManyLocal.mock.calls[0][0];
+    const findManyCall = mockedMediaFindMany.mock.calls[0][0];
     expect(findManyCall.where).toEqual({
       tmdbId:        { in: [101, 102, 103, 104, 105] },
       mediaType:     'movie',
@@ -276,8 +268,7 @@ describe('buildYearSnapshot', () => {
     // No revenue filter for rating sort — findMany was never called from
     // the revenue-filter branch (it may still be called by other code
     // paths in the test setup, but not for the filter purpose).
-    const mockedMediaFindManyLocal = prisma.mediaItem.findMany as unknown as Mock;
-    expect(mockedMediaFindManyLocal).not.toHaveBeenCalled();
+    expect(mockedMediaFindMany).not.toHaveBeenCalled();
 
     // All 3 candidates pass through to the snapshot.
     const createCall = mockedCreateMany.mock.calls[0][0];
@@ -300,10 +291,7 @@ describe('buildYearSnapshot', () => {
     expect(mockedDiscoverTV).toHaveBeenNthCalledWith(2, { decade: 1990, page: 2 });
     expect(mockedDiscoverTV).toHaveBeenNthCalledWith(3, { decade: 1990, page: 1, sortBy: 'votes' });
 
-    expect(result.skipped).toBe(false);
-    expect(result.candidates).toBe(35);
-    expect(result.inserted).toBe(35);
-    expect(result.mediaType).toBe('tv');
+    expect(result).toMatchObject({ skipped: false, candidates: 35, inserted: 35, mediaType: 'tv' });
   });
 
   it('Case TV-2: tv snapshot rows carry mediaType=tv (not movie) and the right year', async () => {
@@ -350,24 +338,20 @@ describe('buildYearSnapshot', () => {
 });
 
 // ─── getTopMoviesByYear ───────────────────────────────────────────────────────
-const mockedRankingFindMany = prisma.topMovieRanking.findMany as unknown as Mock;
-const mockedMediaFindMany = prisma.mediaItem.findMany as unknown as Mock;
 
 function makeMediaItem(overrides: Partial<{
-  tmdbId: number; title: string; releaseDate: string | null;
-  posterPath: string | null; tmdbRating: number | null;
-  tmdbVoteCount: number | null; overview: string | null;
-  revenue: bigint | null;
+  tmdbId: number; title: string; tmdbRating: number; tmdbVoteCount: number; revenue: bigint;
 }> = {}) {
   return {
-    tmdbId:        overrides.tmdbId ?? 1,
-    title:         overrides.title ?? 'Test Title',
-    releaseDate:   overrides.releaseDate ?? '1995-06-15',
-    posterPath:    overrides.posterPath ?? '/test.jpg',
-    tmdbRating:    overrides.tmdbRating ?? 8.0,
-    tmdbVoteCount: overrides.tmdbVoteCount ?? 1000,
-    overview:      overrides.overview ?? 'Overview',
-    revenue:       overrides.revenue ?? null,
+    tmdbId:        1,
+    title:         'Test Title',
+    releaseDate:   '1995-06-15',
+    posterPath:    '/test.jpg',
+    tmdbRating:    8.0,
+    tmdbVoteCount: 1000,
+    overview:      'Overview',
+    revenue:       null as bigint | null,
+    ...overrides,
   };
 }
 
@@ -393,13 +377,12 @@ describe('getTopMoviesByYear', () => {
     expect(result![1]).toEqual({ tmdbId: 200, rank: 2, mediaItem: expect.objectContaining({ title: 'Second' }) });
     expect(result![2]).toEqual({ tmdbId: 300, rank: 3, mediaItem: expect.objectContaining({ title: 'Third' }) });
 
-    // Ranking query was scoped to (year, sort, mediaType=movie) with rank ASC and limit.
-    expect(mockedRankingFindMany).toHaveBeenCalledWith({
+    // Ranking query was scoped to (year, sort, mediaType=movie), rank ASC.
+    // (The limit: Case D.)
+    expect(mockedRankingFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where:   { year: 1995, sort: 'rating', mediaType: 'movie' },
       orderBy: { rank: 'asc' },
-      take:    10,
-      select:  { tmdbId: true, rank: true },
-    });
+    }));
 
     // MediaItem query is a single batched IN(...) — no N+1.
     expect(mockedMediaFindMany).toHaveBeenCalledTimes(1);

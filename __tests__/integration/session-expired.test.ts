@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import fs from "fs";
-import path from "path";
 import { NextRequest } from "next/server";
+import { codeOf } from "../helpers/source-code";
 
 vi.mock("@/lib/auth/session-state", () => ({ readSessionState: vi.fn() }));
 
@@ -203,8 +202,7 @@ describe("GET /session-expired - where the redirects point", () => {
 
     it("the route never builds an address from the request", () => {
         // Without comments: they explain exactly what is not done.
-        const code = fs.readFileSync(path.join(process.cwd(), "app/session-expired/route.ts"), "utf8")
-            .replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+        const code = codeOf("app/session-expired/route.ts");
 
         expect(code).not.toMatch(/nextUrl|request\.url|\.origin|new URL\(|NextResponse\.redirect|headers\.get|appBaseUrl|process\.env/);
         expect(code.match(/redirectWithinSite\("\/[a-z/]+"\)/g)).toEqual(['redirectWithinSite("/auth/redirect")', 'redirectWithinSite("/login")']);

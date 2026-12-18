@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { getMovieDetails, TmdbHttpError } from '@/lib/tmdb';
 
 // `tmdbFetch` is private inside lib/tmdb.ts; we exercise it through a thin
@@ -26,7 +26,7 @@ function statusResponse(status: number, headers: Record<string, string> = {}): R
   } as unknown as Response;
 }
 
-let fetchSpy: ReturnType<typeof vi.spyOn>;
+let fetchSpy: MockInstance<typeof fetch>;
 
 beforeEach(() => {
   process.env.TMDB_API_TOKEN = 'test-token';
@@ -51,67 +51,21 @@ describe('tmdbFetch retry behaviour', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('429 with Retry-After honored, then OK', async () => {
+  // One refusal, then a good answer: the call waits out the backoff (the
+  // jitter is 0 here) and succeeds on the second try.
+  it.each([
+    ['429 with Retry-After: 2 - waits the 2s it asks for',              statusResponse(429, { 'Retry-After': '2' }),      2000],
+    ['429 without Retry-After - falls back to BASE_BACKOFF_MS (1s)',    statusResponse(429),                              1000],
+    ['429 with malformed Retry-After ("abc") - BASE_BACKOFF_MS (1s)',   statusResponse(429, { 'Retry-After': 'abc' }),    1000],
+    ['429 with Retry-After: 999999 - capped at MAX_BACKOFF_MS (10s)',   statusResponse(429, { 'Retry-After': '999999' }), 10_000],
+    ['500 - exponential backoff, about 1s before the first retry',      statusResponse(500),                              1000],
+  ])('%s, then OK', async (_what, refusal, backoffMs) => {
     fetchSpy = vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(statusResponse(429, { 'Retry-After': '2' }))
+      .mockResolvedValueOnce(refusal)
       .mockResolvedValueOnce(okResponse());
 
     const promise = getMovieDetails(42);
-    // Retry-After: 2 → 2000 ms backoff (jitter 0).
-    await vi.advanceTimersByTimeAsync(2000);
-    const result = await promise;
-
-    expect(result).toEqual(OK_BODY);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('429 without Retry-After — falls back to BASE_BACKOFF_MS (1s)', async () => {
-    fetchSpy = vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(statusResponse(429))
-      .mockResolvedValueOnce(okResponse());
-
-    const promise = getMovieDetails(42);
-    await vi.advanceTimersByTimeAsync(1000);
-    const result = await promise;
-
-    expect(result).toEqual(OK_BODY);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('429 with malformed Retry-After ("abc") falls back to BASE_BACKOFF_MS', async () => {
-    fetchSpy = vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(statusResponse(429, { 'Retry-After': 'abc' }))
-      .mockResolvedValueOnce(okResponse());
-
-    const promise = getMovieDetails(42);
-    await vi.advanceTimersByTimeAsync(1000);
-    const result = await promise;
-
-    expect(result).toEqual(OK_BODY);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('429 with Retry-After: 999999 caps at MAX_BACKOFF_MS (10s)', async () => {
-    fetchSpy = vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(statusResponse(429, { 'Retry-After': '999999' }))
-      .mockResolvedValueOnce(okResponse());
-
-    const promise = getMovieDetails(42);
-    // Should be capped at 10_000 ms — anything beyond is irrelevant.
-    await vi.advanceTimersByTimeAsync(10_000);
-    const result = await promise;
-
-    expect(result).toEqual(OK_BODY);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('500 once, then OK — exponential backoff (~1s on first retry)', async () => {
-    fetchSpy = vi.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(statusResponse(500))
-      .mockResolvedValueOnce(okResponse());
-
-    const promise = getMovieDetails(42);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(backoffMs);
     const result = await promise;
 
     expect(result).toEqual(OK_BODY);

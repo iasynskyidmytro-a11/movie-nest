@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { discoverTVByDecade } from '@/lib/tmdb';
 
 // We intercept the global fetch to inspect the URL discoverTVByDecade builds.
@@ -7,7 +7,7 @@ import { discoverTVByDecade } from '@/lib/tmdb';
 
 const MOCK_RESPONSE = { results: [], page: 1, total_pages: 1, total_results: 0 };
 
-let fetchSpy: ReturnType<typeof vi.spyOn>;
+let fetchSpy: MockInstance<typeof fetch>;
 
 beforeEach(() => {
   process.env.TMDB_API_TOKEN = 'test-token';

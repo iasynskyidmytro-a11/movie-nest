@@ -19,8 +19,6 @@ import type {
 } from '@/components/people/people-types';
 import { PersonDetailsPanel } from '@/components/people/person-details-panel';
 
-export { wireToStatus } from '@/components/people/people-types';
-
 export function PeopleExplorer() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);

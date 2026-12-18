@@ -407,7 +407,9 @@ accepts no other store. Redis is not used.
   PostgreSQL 16 before the code was written).
 - The Redis store that existed would have had to be rewritten anyway:
   it let every request through on failure and could not name a waiting
-  time.
+  time. (It stayed in the code, refused by production, until
+  2026-12-18, when it was removed together with the `ioredis`
+  dependency and the `REDIS_URL` setting.)
 
 **Implications**
 

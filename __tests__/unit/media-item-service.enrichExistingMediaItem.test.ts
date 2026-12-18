@@ -2,20 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mocks must be declared before importing the SUT so vi can hoist them.
 vi.mock('@/lib/prisma', () => ({
-  prisma: {
-    mediaItem: {
-      findUnique: vi.fn(),
-      update:     vi.fn(),
-    },
-  },
+  prisma: { mediaItem: { findUnique: vi.fn(), update: vi.fn() } },
 }));
 
+// Every case here is a film that already has a trailer: only these two TMDb
+// calls can be reached.
 vi.mock('@/lib/tmdb', () => ({
   getMovieDetails: vi.fn(),
-  getMovieVideos: vi.fn(),
-  getTVDetails:   vi.fn(),
-  getTVVideos:    vi.fn(),
-  pickBestTrailer: vi.fn().mockReturnValue(null),
+  getMovieVideos:  vi.fn(),
 }));
 
 import { enrichExistingMediaItem } from '@/lib/media-item-service';
@@ -61,27 +55,25 @@ function makeExisting(overrides: Record<string, unknown> = {}) {
     trailerKey:       'preexisting-key', // suppress videos fetch
     trailerSite:      'YouTube',
     ...overrides,
-  };
+  } as any;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (getMovieDetails as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(TMDB_DETAILS);
-  (getMovieVideos  as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ results: [] });
+  vi.mocked(getMovieDetails).mockResolvedValue(TMDB_DETAILS);
+  vi.mocked(getMovieVideos).mockResolvedValue({ results: [] });
 });
 
 describe('enrichExistingMediaItem', () => {
   it('Case 1: existing item without revenue → enrichment adds revenue (and other null fields)', async () => {
-    (prisma.mediaItem.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(
-      makeExisting(),
-    );
+    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(makeExisting());
 
     const result = await enrichExistingMediaItem(100, 'movie');
 
     expect(result).toBe('updated');
     expect(prisma.mediaItem.update).toHaveBeenCalledTimes(1);
 
-    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    const updateCall = vi.mocked(prisma.mediaItem.update).mock.calls[0][0];
     expect(updateCall.where).toEqual({
       tmdbId_mediaType: { tmdbId: 100, mediaType: 'movie' },
     });
@@ -94,7 +86,7 @@ describe('enrichExistingMediaItem', () => {
   });
 
   it('Case 2: existing item already has every whitelisted field → returns skipped, no DB write', async () => {
-    (prisma.mediaItem.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(
+    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(
       makeExisting({
         revenue:       BigInt(2_000_000),
         budget:        BigInt(500_000),
@@ -111,32 +103,24 @@ describe('enrichExistingMediaItem', () => {
   });
 
   it('Case 3: existing item with custom title → title and other user-visible fields are NOT in the patch', async () => {
-    (prisma.mediaItem.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(
-      makeExisting({ title: 'My Custom Renamed Title' }),
-    );
+    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(makeExisting({ title: 'My Custom Renamed Title' }));
 
     const result = await enrichExistingMediaItem(100, 'movie');
     expect(result).toBe('updated');
 
-    const updateCall = (prisma.mediaItem.update as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    const data = vi.mocked(prisma.mediaItem.update).mock.calls[0][0].data as Record<string, unknown>;
     // None of the user-editable / catalog-stable fields should appear in the
     // patch, even though TMDb has fresh values for some of them.
-    expect(updateCall.data.title).toBeUndefined();
-    expect(updateCall.data.overview).toBeUndefined();
-    expect(updateCall.data.director).toBeUndefined();
-    expect(updateCall.data.writer).toBeUndefined();
-    expect(updateCall.data.actors).toBeUndefined();
-    expect(updateCall.data.genre).toBeUndefined();
-    expect(updateCall.data.releaseDate).toBeUndefined();
-    expect(updateCall.data.posterPath).toBeUndefined();
-    expect(updateCall.data.backdropPath).toBeUndefined();
-    expect(updateCall.data.originalTitle).toBeUndefined();
-    expect(updateCall.data.originalLanguage).toBeUndefined();
-    expect(updateCall.data.imdbId).toBeUndefined();
+    for (const field of [
+      'title', 'overview', 'director', 'writer', 'actors', 'genre', 'releaseDate',
+      'posterPath', 'backdropPath', 'originalTitle', 'originalLanguage', 'imdbId',
+    ]) {
+      expect(data[field], field).toBeUndefined();
+    }
   });
 
   it('Case 4: missing MediaItem → returns not_found, no TMDb fetch, no DB write', async () => {
-    (prisma.mediaItem.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(null);
 
     const result = await enrichExistingMediaItem(999, 'movie');
 

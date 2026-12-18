@@ -133,7 +133,7 @@ fine for this non-commercial public project (forum reply, 2026-05-13).
 - `app/api/media/[mediaType]/[tmdbId]/watch-providers/route.ts`
 - `app/api/account/region/route.ts`
 - `components/media-details.tsx → WatchProvidersBlock`
-- `__tests__/unit/media-item-service.getWatchProvidersForMediaItem.test.ts`
+- `__tests__/unit/media-item-service.postersAndWatchProviders.test.ts`
 - Plan doc (historical reference): `docs/plans/WATCH_PROVIDERS_IMPLEMENTATION.md`
 
 ---

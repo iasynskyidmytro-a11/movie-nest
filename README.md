@@ -155,14 +155,15 @@ The full setup, including Google OAuth and mail, is in
 
 ```bash
 npm run lint         # ESLint, zero errors and zero warnings
-npx tsc --noEmit     # type check
-npm test             # Vitest
+npx tsc --noEmit     # type check of the application
+npm run typecheck:tests   # type check of the tests (tsconfig.tests.json)
+npm test             # Vitest, the fast group; the other groups: docs/agent-operations/TESTING_STRATEGY.md
 npm run build        # production build
 ```
 
-Two integration suites run against a real PostgreSQL database and are skipped
-unless a dedicated, marked test database is configured
-(`lib/test-database-guard.ts`).
+One group of tests runs against a real PostgreSQL database
+(`npm run test:postgres`). It needs a dedicated, marked test database
+(`lib/test-database-guard.ts`) and does not start without one.
 
 ## Project structure
 

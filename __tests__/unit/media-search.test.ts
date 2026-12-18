@@ -12,7 +12,7 @@ vi.mock('@/lib/tmdb', () => ({
   multiSearch: vi.fn(),
 }));
 
-import { searchWithFallback, searchLocalMedia, type MediaSearchHit } from '@/lib/media-search';
+import { searchWithFallback, searchLocalMedia } from '@/lib/media-search';
 import { prisma } from '@/lib/prisma';
 import { multiSearch } from '@/lib/tmdb';
 
@@ -22,46 +22,32 @@ beforeEach(() => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-// Default similarity above WORD_SIMILARITY_THRESHOLD (0.7) so a row "passes"
-// the JS post-filter unless the test explicitly sets a lower value.
-function makeLocalRow(args: {
-  tmdbId:        number;
-  mediaType?:    'movie' | 'tv';
-  title:         string;
-  similarity?:   number;
-  releaseDate?:  string | null;
+// A row as the catalog query returns it. Its similarity is above
+// WORD_SIMILARITY_THRESHOLD (0.7), so the row "passes" the JS post-filter
+// unless the test explicitly sets a lower value.
+function makeLocalRow(row: {
+  tmdbId:      number;
+  title:       string;
+  mediaType?:  'movie' | 'tv';
+  similarity?: number;
 }) {
   return {
-    tmdbId:        args.tmdbId,
-    mediaType:     args.mediaType ?? 'movie',
-    title:         args.title,
-    overview:      null,
-    releaseDate:   args.releaseDate ?? null,
-    posterPath:    null,
-    tmdbRating:    null,
-    similarity:    args.similarity ?? 0.85,
+    mediaType: 'movie', overview: null, releaseDate: null, posterPath: null, tmdbRating: null,
+    similarity: 0.85,
+    ...row,
   };
 }
 
-function makeTmdbItem(args: {
-  id:               number;
-  media_type?:      'movie' | 'tv';
-  title?:           string;
-  name?:            string;
-  release_date?:    string;
-  first_air_date?:  string;
+// A hit of TMDb's multi search: a film unless the test says `media_type: 'tv'`.
+function makeTmdbItem(item: {
+  id:              number;
+  media_type?:     'movie' | 'tv';
+  title?:          string;
+  name?:           string;
+  release_date?:   string;
+  first_air_date?: string;
 }) {
-  return {
-    id:              args.id,
-    media_type:      args.media_type ?? 'movie',
-    title:           args.title,
-    name:            args.name,
-    overview:        'overview',
-    release_date:    args.release_date,
-    first_air_date:  args.first_air_date,
-    poster_path:     '/p.jpg',
-    vote_average:    7.5,
-  };
+  return { media_type: 'movie', overview: 'overview', poster_path: '/p.jpg', vote_average: 7.5, ...item };
 }
 
 // ─── searchLocalMedia ─────────────────────────────────────────────────────────

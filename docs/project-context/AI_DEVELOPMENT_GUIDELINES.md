@@ -109,7 +109,7 @@ Each layer has a defined responsibility:
 | API routes | validation, authorization, orchestration |
 | `lib/*` services | business logic |
 | Prisma | data persistence only |
-| external adapters | integration boundaries (TMDB, SMTP, Redis) |
+| external adapters | integration boundaries (TMDB, SMTP) |
 
 Don't move responsibilities between layers without explanation.
 
@@ -295,8 +295,7 @@ deletion safeguards without confirmation.
   - The emailed confirmation token before account deletion
     (`lib/auth/delete-token.ts`)
 - **Never expose secrets** — `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_SECRET`,
-  `SMTP_PASS`, `DATABASE_URL`, `TMDB_API_TOKEN`, `RATE_LIMIT_KEY_SECRET`,
-  `REDIS_URL` — in
+  `SMTP_PASS`, `DATABASE_URL`, `TMDB_API_TOKEN`, `RATE_LIMIT_KEY_SECRET` — in
   logs, error messages, responses, or test fixtures.
 - **Don't log passwords or tokens** even hashed. Don't echo request
   bodies that may contain credentials.
@@ -400,7 +399,10 @@ deletion safeguards without confirmation.
 ## 12. Verification before "done"
 
 - **Run available checks**: `npm run lint`, `npx tsc --noEmit`,
-  `npm test`, `npm run build`. Lint is not part of the build: Next.js 16
+  `npm run typecheck:tests` (the tests have a type check of their own),
+  `npm test`, `npm run build`. `npm test` is the fast group of tests;
+  the other two groups and when they are run:
+  `TESTING_STRATEGY.md → Groups and commands`. Lint is not part of the build: Next.js 16
   does not lint during `next build` (the old
   `eslint.ignoreDuringBuilds` option is gone), so run `npm run lint`
   on its own. It must stay at zero errors and zero warnings.
@@ -604,7 +606,8 @@ The project-specific status of this rule is kept in `internal/docs/project-conte
       `formatUserMediaSlim` + `userMediaSlimSelect`) updated together
       if `MediaItem` shape changed
 - [ ] Tests added/updated; full suite green
-- [ ] `tsc --noEmit` clean
+- [ ] `tsc --noEmit` clean, and `npm run typecheck:tests` when a test
+      or a type a fixture is built from changed
 - [ ] No new env vars without `lib/env.ts` entry + report mention
 - [ ] No schema change without migration + impact note
 - [ ] **Failure paths walked through (§ 15):** every try/catch's failure

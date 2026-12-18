@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
+import { readSource as read, codeOf as code, sourceFiles } from "../helpers/source-code";
 
 /**
  * Structural checks over the whole client and server source: there is one
@@ -12,24 +11,12 @@ import path from "path";
  * quietly bring that back - this file is what stops it.
  */
 
-const ROOT = process.cwd();
 const SOURCE_DIRS = ["app", "components", "lib", "hooks", "contexts"];
 const LOG_OUT_MODULE = "lib/log-out.ts";
 
-function sourceFiles(dir: string): string[] {
-    const absolute = path.join(ROOT, dir);
-    if (!fs.existsSync(absolute)) return [];
-    return fs.readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
-        const relative = `${dir}/${entry.name}`;
-        if (entry.isDirectory()) return sourceFiles(relative);
-        return /\.(ts|tsx)$/.test(entry.name) ? [relative] : [];
-    });
-}
-
 const files = SOURCE_DIRS.flatMap(sourceFiles);
-const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
-// Comments may talk about signOut(); only code counts.
-const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+// `code(file)` is the file without its comments: they may talk about
+// signOut(); only code counts.
 
 describe("log out paths", () => {
     it("finds the source files (a broken walk must not make the checks below pass vacuously)", () => {

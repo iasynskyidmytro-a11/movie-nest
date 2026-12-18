@@ -56,18 +56,15 @@ const VALID_CREDITS = { cast: [], crew: [] };
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // Unless a test says otherwise: TMDb answers both calls.
+    vi.mocked(getPersonDetails).mockResolvedValue(VALID_DETAILS);
+    vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
 });
 
 describe('refreshPersonCache — TMDb 404 → soft-delete', () => {
 
     it('sets tmdbDeletedAt when getPersonDetails returns 404', async () => {
-        vi.mocked(getPersonDetails).mockRejectedValue(
-            new TmdbHttpError(404, '/person/42'),
-        );
-        // Combined credits resolves cleanly — but the Promise.all will reject on
-        // the first error anyway. Still good to mock so the helper doesn't crash
-        // on an unexpected undefined.
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
+        vi.mocked(getPersonDetails).mockRejectedValue(new TmdbHttpError(404, '/person/42'));
 
         await refreshPersonCache(42);
 
@@ -85,10 +82,7 @@ describe('refreshPersonCache — TMDb 404 → soft-delete', () => {
     });
 
     it('sets tmdbDeletedAt when getPersonCombinedCredits returns 404', async () => {
-        vi.mocked(getPersonDetails).mockResolvedValue(VALID_DETAILS);
-        vi.mocked(getPersonCombinedCredits).mockRejectedValue(
-            new TmdbHttpError(404, '/person/42'),
-        );
+        vi.mocked(getPersonCombinedCredits).mockRejectedValue(new TmdbHttpError(404, '/person/42/combined_credits'));
 
         await refreshPersonCache(42);
 
@@ -100,8 +94,6 @@ describe('refreshPersonCache — TMDb 404 → soft-delete', () => {
 describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () => {
 
     it('symmetric undelete: 200 path includes tmdbDeletedAt: null in the update payload', async () => {
-        vi.mocked(getPersonDetails).mockResolvedValue(VALID_DETAILS);
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
         vi.mocked(prisma.person.findUnique).mockResolvedValue({ id: 'cuid-42' } as any);
 
         await refreshPersonCache(42);
@@ -124,38 +116,26 @@ describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () =>
 
 describe('refreshPersonCache — transient errors do NOT soft-delete', () => {
 
-    it('5xx: leaves tmdbDeletedAt untouched, just logs', async () => {
-        vi.mocked(getPersonDetails).mockRejectedValue(
-            new Error('TMDb request failed: 502'),
-        );
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
+    // TMDb's own error class with a status, as the client throws it: only a
+    // 404 means the person is gone. A plain Error would pass even if the
+    // code stopped looking at the status.
+    it.each([401, 429, 500, 503])('TMDb answers %i: tmdbDeletedAt is left alone, nothing is written, the failure is logged', async (status) => {
+        vi.mocked(getPersonDetails).mockRejectedValue(new TmdbHttpError(status, '/person/42'));
 
         // Spy on console.error so we can assert the log without printing it.
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await refreshPersonCache(42);
+        const logged = errSpy.mock.calls.length;
         errSpy.mockRestore();
 
         expect(prisma.person.updateMany).not.toHaveBeenCalled();
         expect(prisma.person.update).not.toHaveBeenCalled();
         expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(logged).toBeGreaterThan(0);
     });
 
     it('network error: does not soft-delete', async () => {
         vi.mocked(getPersonDetails).mockRejectedValue(new TypeError('fetch failed'));
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
-
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        await refreshPersonCache(42);
-        errSpy.mockRestore();
-
-        expect(prisma.person.updateMany).not.toHaveBeenCalled();
-    });
-
-    it('401 (auth error is not deletion): does not soft-delete', async () => {
-        vi.mocked(getPersonDetails).mockRejectedValue(
-            new Error('TMDb request failed: 401'),
-        );
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
 
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await refreshPersonCache(42);
@@ -168,8 +148,6 @@ describe('refreshPersonCache — transient errors do NOT soft-delete', () => {
 describe('refreshPersonCache — non-existent Person row (cache miss safety)', () => {
 
     it('does not run the transaction when person row is missing', async () => {
-        vi.mocked(getPersonDetails).mockResolvedValue(VALID_DETAILS);
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue(VALID_CREDITS);
         vi.mocked(prisma.person.findUnique).mockResolvedValue(null);
 
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

@@ -212,106 +212,13 @@ class MemoryStore implements RateLimitStore {
 }
 
 // ---------------------------------------------------------------------------
-// Redis store - the older shared store. NOT accepted in production
-// (`lib/env.ts`): it lets every request through when Redis fails and cannot
-// tell how long a refusal lasts.
-// Requires env: REDIS_URL (e.g. redis://localhost:6379)
-// ---------------------------------------------------------------------------
-
-class RedisStore {
-    // Lua script: atomic INCR + PEXPIRE on first hit
-    private static readonly SCRIPT = `
-        local count = redis.call('INCR', KEYS[1])
-        if count == 1 then
-            redis.call('PEXPIRE', KEYS[1], ARGV[1])
-        end
-        return count
-    `;
-
-    private client: import("ioredis").Redis;
-
-    constructor(url: string) {
-        // Lazy require so ioredis is only loaded when Redis store is selected
-        const Redis = require("ioredis");
-        // `enableOfflineQueue: false` + `maxRetriesPerRequest: 1`: commands
-        // fail fast when Redis is unreachable. The defaults queue and retry for
-        // 20-30 s, which with the fail-open catch in `consume()` below would
-        // hang every protected route for that long during an outage.
-        this.client = new Redis(url, {
-            lazyConnect:           false,
-            enableReadyCheck:      true,
-            enableOfflineQueue:    false,
-            maxRetriesPerRequest:  1,
-        });
-        this.client.on("error", (err: Error) => {
-            console.error("[rate-limit] Redis error:", err.message);
-        });
-    }
-
-    // This store does not report HOW LONG a refusal lasts: it answers
-    // `retryAfterMs: null`, and the caller then shows no time at all rather
-    // than an invented one.
-
-    async consume(key: string, limit: number, windowMs: number): Promise<RateLimitVerdict> {
-        // Fail-open on Redis errors: rate-limit is protection, but a Redis
-        // outage must not take down every protected route. Log the fallback
-        // so the underlying incident is visible.
-        try {
-            const count = await this.client.eval(
-                RedisStore.SCRIPT,
-                1,
-                key,
-                String(windowMs)
-            ) as number;
-            return count <= limit ? OPEN : { allowed: false, retryAfterMs: null };
-        } catch (err) {
-            console.error(
-                "[rate-limit] Redis allow failed; allowing request:",
-                err instanceof Error ? err.message : err
-            );
-            return OPEN;
-        }
-    }
-
-    async peek(key: string, limit: number): Promise<RateLimitVerdict> {
-        // Same fail-open rule as `consume`.
-        try {
-            const count = Number(await this.client.get(key));
-            return count >= limit ? { allowed: false, retryAfterMs: null } : OPEN;
-        } catch (err) {
-            console.error(
-                "[rate-limit] Redis peek failed; treating the limit as open:",
-                err instanceof Error ? err.message : err
-            );
-            return OPEN;
-        }
-    }
-}
-
-/** The Redis store behind the interface of today: it is handed the hashed key as text. */
-function redisStore(url: string): RateLimitStore {
-    const redis = new RedisStore(url);
-    const text  = (key: StoreKey) => `${key.scope}:${key.hash.toString("hex")}`;
-    return {
-        consume: (key, limit, windowMs) => redis.consume(text(key), limit, windowMs),
-        // This store does not know its windows, so nothing counted in it
-        // can be given back: the stricter side.
-        consumeCounted: async (key, limit, windowMs) => ({
-            verdict:      await redis.consume(text(key), limit, windowMs),
-            windowEndsAt: null,
-        }),
-        giveBack: async () => false,
-        peek:    (key, limit) => redis.peek(text(key), limit),
-        // Redis removes a counter itself when its window ends.
-        cleanup: async () => ({ removed: 0, more: false }),
-    };
-}
-
-// ---------------------------------------------------------------------------
 // Store selection - `rateLimitConfig()`:
 //   memory    this process only (development, tests)
 //   postgres  shared by all instances, survives restarts (production)
-//   redis     the older shared store (not accepted in production)
+//
+// (Originally there was a third one, an older Redis store: it let every
+// request through when Redis failed and production refused it. Removed on
+// 2026-12-18 - `ARCHITECTURE_DECISIONS.md`.)
 //
 // Built on first use, not at import: a build loads this module too, and
 // must neither read the server's settings nor open a connection.
@@ -324,7 +231,6 @@ async function buildStore(): Promise<RateLimitStore> {
         const { PostgresStore } = await import("@/lib/rate-limit-postgres");
         return new PostgresStore();
     }
-    if (config.store === "redis") return redisStore(config.redisUrl!);
     return new MemoryStore();
 }
 

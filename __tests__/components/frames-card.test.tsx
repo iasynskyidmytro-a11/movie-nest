@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { render } from '@testing-library/react';
 import { FramesCard, type BackdropFrames } from '@/components/backdrop-frames';
 
 // Which frames the card shows. Whether the second row is displayed is a media
@@ -26,8 +26,6 @@ function card(others: number | null, twoRows?: boolean) {
 }
 
 describe('FramesCard', () => {
-  afterEach(cleanup);
-
   it('adds a second row and leaves the first one as it is', () => {
     const one = card(12);
     const two = card(12, true);

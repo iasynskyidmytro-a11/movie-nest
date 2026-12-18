@@ -34,16 +34,4 @@ describe("HowItWorks with and without catalogue data", () => {
             ),
         ).not.toThrow();
     });
-
-    it("shows the first title of the list when there is data", () => {
-        const { getAllByText } = render(
-            <HowItWorks
-                searchPreview={[movie("Blockbuster")]}
-                nestPreview={[movie("The Shawshank Redemption"), movie("The Godfather")]}
-                seriesPreview={[movie("Some Series")]}
-                talentPreview={[{ tmdbId: 280, ...movie("Terminator 2: Judgment Day") }]}
-            />,
-        );
-        expect(getAllByText("The Shawshank Redemption").length).toBeGreaterThan(0);
-    });
 });

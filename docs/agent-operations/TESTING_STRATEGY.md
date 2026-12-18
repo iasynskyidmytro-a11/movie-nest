@@ -3,23 +3,175 @@
 > Expectations for any tests an agent writes or modifies. Default test
 > framework: Vitest + Testing Library (see `vitest.config.ts`).
 
-## What to write
+## Principles
 
-- **Unit tests** for service helpers in `lib/*` —
-  `media-item-service`, `person-cache`, `tmdb-enrichment`,
-  `search-normalization`, `auth/email-signin`, `auth/delete-token`, etc.
-- **Integration tests** for API routes — request → response with a
-  realistic Prisma layer. Patterns live in `__tests__/integration/`
-  (e.g., `delete-account.test.ts`, `email-signin-request.test.ts`).
-- **Component tests** for UI behavior using Testing Library — for
-  components with branching logic (filtering, optimistic updates,
-  form validation).
+1. **Test by risk.** Effort goes where a mistake costs the most:
+   sign-in and sessions, access to another person's rows, deletion of
+   data, outgoing mail and its limits, the identity of a catalogue
+   title (`tmdbId` + `mediaType`), what happens when TMDb or the
+   database fails. A static layout or a class name is looked at in a
+   browser, not pinned by a test.
+2. **Four paths for a risky piece of behaviour.** The happy path; the
+   negative path (wrong input, no session, another person's row); the
+   edge cases that mean something (an empty library, a rating of 0, a
+   film and a series with the same id, the edge of a time window);
+   failure and recovery (the dependency throws, times out or answers
+   404 - and the state afterwards is one the user can get out of, see
+   `AI_DEVELOPMENT_GUIDELINES.md` § 15). Not every function needs all
+   four: principle 1 decides.
+3. **Test behaviour, not implementation.** Assert what a caller or a
+   user can observe - the answer of a route, the rows written, the
+   request sent, what is on the screen - not which internal function
+   was called or how the code is laid out. A test survives a
+   refactoring that keeps the behaviour and fails when the behaviour
+   changes. Reading the source as text is kept for rules that cannot be
+   exercised (every page of the app calls `requireUserId()` first); it
+   does not replace running the code.
+4. **No redundant checks.** One behaviour is proved once, at one level.
+   Before adding a test, look for the one that already fails when this
+   breaks. The same matrix repeated at a second level, or one page's
+   tests copied for its twin, cost time and say nothing new
+   (`dashboard-list-position.test.tsx` runs what the two pages share
+   once and only their differences twice).
+5. **The lowest level that can show the failure** ("Choosing the level
+   of a test" below). A rule of pure logic is a unit test, not a route
+   test; a route's contract is a route test, not a browser run.
+6. **Replace dependencies at the boundary.** A stand-in goes where the
+   app meets something it does not own: `fetch` for TMDb, the mail
+   server, the clock, Prisma for a route's contract. The code between
+   the test and that boundary is the real one. What only a database can
+   decide - a unique constraint, a transaction, a cascade, two requests
+   at the same moment, a migration - is tested on a real PostgreSQL
+   ("Tests against a real PostgreSQL"), never on a stand-in that
+   repeats our own assumption about it.
+7. **Counts are indicators, not goals.** The number of tests and the
+   coverage percentage show where to look; neither is a target. A test
+   is added because a risk is not covered and removed when nothing it
+   checks can break. (The rework of 2026-12-18 ended with fewer tests
+   and less test code than it started with, and with more defects
+   found.)
+8. **Test code is code.** Simple, readable, type-checked. The name of a
+   test says the behaviour in words. A reader sees in the file what is
+   real and what is replaced (`vi.mock` stays in the test file). What
+   several files share is a plain function in `__tests__/helpers/`. A
+   test waits for a condition, not for a number of milliseconds -
+   unless the time limit itself is what it tests - and leaves nothing
+   behind for the next one.
+
+## Groups and commands
+
+The tests are in three groups. A test belongs to the group of its folder
+(`vitest.config.ts`, one Vitest project per group):
+
+| Group | Folders | Command | What is in it |
+|---|---|---|---|
+| fast | `__tests__/unit`, `__tests__/integration`, `__tests__/components` | `npm test` | unit, component and route tests with replaced dependencies |
+| infrastructure | `__tests__/infrastructure` | `npm run test:infra` | real sockets, SMTP, TLS, child processes |
+| postgres | `__tests__/postgres` | `npm run test:postgres` | a real PostgreSQL (below) |
+
+`npm run test:all` runs the three together, and `npm run test:watch`
+watches the fast group. One file: `npx vitest run <path>`.
+
+How long they take on a developer's desktop (2026-12-18): the fast
+group about 15 seconds, the infrastructure group about 10, the postgres
+group about two minutes. The fast group is bounded by its longest file,
+`dashboard-list-position.test.tsx`.
+
+The postgres group does not start without `TEST_DATABASE_URL` - it
+fails with a message instead of skipping its tests, and so does
+`npm run test:all` (and a plain `npx vitest run`, which is the same
+thing). A skipped test would look like a passed one.
+
+A new test goes where its dependencies put it: anything that opens a
+real socket, starts a process or waits out a real time limit belongs to
+`__tests__/infrastructure`, anything that needs a database to
+`__tests__/postgres` - not to the fast group.
+
+(Originally one group: a plain `npx vitest run` ran every file and
+reported the two PostgreSQL files as skipped. Split on 2026-12-18.)
+
+## Tools
+
+Vitest with `@vitest/coverage-v8` (released together - keep the two on
+the same version), jsdom for the component tests, React Testing Library
+with `@testing-library/dom` (a peer it requires to be installed).
+Deliberately absent:
+
+- **No React plugin for Vite.** Vite compiles TSX by itself, with the
+  JSX runtime that `tsconfig.json` names. The plugin changed nothing in
+  a test run.
+- **No `@testing-library/jest-dom`.** The tests assert on the DOM with
+  Vitest's own matchers (`textContent`, `getAttribute`, a `getBy...`
+  query that throws). Do not add the package for one matcher.
+
+(Originally both packages were installed; no test needed either.
+Removed on 2026-12-18.)
+
+A helper for tests must not have a name that starts with `use` unless it
+is a React hook: `npm run lint` covers `__tests__/` and reports such a
+call outside a component as a broken hook rule.
+
+## Type check of the tests
+
+`npm run typecheck:tests` checks `__tests__/` (tests, helpers, fixtures)
+and `vitest.config.ts` with `tsconfig.tests.json`. That file inherits
+every setting of `tsconfig.json` and changes one: `target` is `ES2022`,
+because the tests run in Node.js. The application's check
+(`npx tsc --noEmit -p .`) leaves the tests out, so the two are
+independent: each can fail without the other.
+
+Vitest does not check types - a test with a type error still runs and
+passes. So:
+
+- **A fixture is a whole value of its type.** When a field is added to
+  a type, the fixtures get it too; the check names each one.
+- **No `any`, no `@ts-ignore`, no `as unknown as`.** A cast needs a
+  reason written beside it. The ones in the tests today replace
+  `process.env` with an environment that has no `NODE_ENV`, which
+  Next's types call impossible and a script started by hand is not.
+- **A spy has its real type**: `MockInstance<typeof console.error>`
+  (from `vitest`), not `ReturnType<typeof vi.spyOn>` - the latter is
+  `any`, so nothing read from such a spy is checked.
+- **The first argument of a recorded call can be absent** when the
+  mocked function takes an optional argument (every Prisma `findMany`):
+  read it as `arg?.where`, so that a missing argument fails the
+  assertion.
+
+(Originally the tests were not type-checked at all. The first check, on
+2026-12-18, found 27 errors in 9 files, none of which a test run had
+shown.)
+
+## Choosing the level of a test
+
+| What has to be shown | Level | Where |
+|---|---|---|
+| a rule of pure logic: a mapper, a normalisation, the decision of a guard | unit | `__tests__/unit` |
+| the contract of a route: who may call it, what input it refuses, the status and body it answers, what it asks the database for | route test with Prisma replaced | `__tests__/integration` |
+| what a person sees and does in one component or hook: filtering, optimistic updates, Undo, form validation | component test (jsdom) | `__tests__/components`, `__tests__/unit` |
+| a constraint, a transaction, a cascade, concurrent requests, a migration, a session ended on the server | real PostgreSQL | `__tests__/postgres` |
+| real sockets, SMTP, TLS, a child process, a real time limit | infrastructure | `__tests__/infrastructure` |
+| a journey across pages, layout, focus, what only a browser does | a browser check ("Browser checks" below); there is no committed suite yet | - |
+
+Patterns to copy: `__tests__/integration/delete-account.test.ts` (a
+route), `__tests__/unit/bulk-import-matcher.test.ts` (logic tested
+directly instead of through its route),
+`__tests__/postgres/library-postgres.test.ts` (real rows and requests
+at the same moment).
 
 ## What to avoid
 
 - **No snapshot tests** for catalog entities (`MediaItem`, `Person`,
   `PersonCredit`). Their fields evolve with TMDB and snapshots become
   noise.
+- **No test of a detail nobody can observe** - a class name, the order
+  of internal calls - unless that detail is the contract (the query a
+  route sends is the contract of "only the owner's rows").
+- **No copy of an existing test at another level**, and no test that
+  still passes when the code under it is removed: a stand-in that
+  answers its own expectation proves nothing.
+- **A known defect is not pinned as correct behaviour.** Until it is
+  fixed, the behaviour owed is an `it.todo` with its description, so
+  the report shows it as owed and not as passed.
 
 ## Required gates
 
@@ -34,7 +186,9 @@
   deliberately public route or a read-only `POST` must be added to the
   `PUBLIC` / `READ_ONLY_POST` lists at the top of that file, with the
   reason. Access to another user's rows is covered by
-  `__tests__/integration/cross-user-access.test.ts`; extend it when a
+  `__tests__/integration/cross-user-access.test.ts` (the queries a
+  route makes) and, for the library routes, on real rows by
+  `__tests__/postgres/library-postgres.test.ts`; extend them when a
   route takes the id of a user-owned row.
 - A new page under `app/(app)` must call `requireUserId()` as its first
   statement, and a new sign-out control must go through `logOut()` or
@@ -42,9 +196,11 @@
   `app-pages-session-guard.test.ts` and `log-out-paths.test.ts`; a
   deliberate exception is added to the list at the top of the test,
   with the reason.
-- Before reporting work as done, all four must pass: `npx tsc --noEmit
-  -p .`, `npm run lint` (zero errors and zero warnings - lint is not
-  part of the build), `npx vitest run`, `npm run build`.
+- Before reporting work as done, all five must pass: `npx tsc --noEmit
+  -p .`, `npm run typecheck:tests` ("Type check of the tests" above),
+  `npm run lint` (zero errors and zero warnings - lint is not
+  part of the build), `npm test` and `npm run test:infra` (together
+  what a plain `npx vitest run` used to run), `npm run build`.
 - Sign-in changes: also run `scripts/verify-email-signin.ts` and
   `scripts/verify-google-link.ts` (`npx tsx --tsconfig tsconfig.json
   scripts/<name>.ts`). They run against the real local database and
@@ -56,14 +212,15 @@
 
 Almost every test replaces the database. A few things only PostgreSQL
 itself can show - concurrent requests, a statement that is blocked and
-arrives late, a cascade, a migration. Those are in two files, both
-**skipped unless `TEST_DATABASE_URL` is set**:
+arrives late, a cascade, a migration. Those are the files of the
+postgres group, which **does not start unless `TEST_DATABASE_URL` is
+set**:
 
-- `__tests__/integration/user-sessions-postgres.test.ts` - the session
+- `__tests__/postgres/user-sessions-postgres.test.ts` - the session
   registry, then the session management API on top of it. Run it when
   `lib/auth/sessions.ts`, the `UserSession` model or a migration
   changes;
-- `__tests__/integration/rate-limit-postgres.test.ts` - the request
+- `__tests__/postgres/rate-limit-postgres.test.ts` - the request
   limiter: its one deciding statement under concurrent requests, the
   lost race, time after a lock wait, the cleanup, a database that
   fails or stays silent, a counted request given back (repeats,
@@ -79,10 +236,48 @@ arrives late, a cascade, a migration. Those are in two files, both
   `RateLimitCounter` model or a migration changes. A pretend database
   cannot stand in for it: it was this file that found a statement
   PostgreSQL refused although every test with a pretend database
-  passed.
+  passed;
+- `__tests__/postgres/library-postgres.test.ts` - the shared catalogue
+  and a first add (many requests for one title at the same moment, a
+  film and a series with the same TMDb id, the same title added twice
+  at once by one user), and the library through its routes on real
+  rows: the list a person gets, a delete by the owner, another
+  person's title answered like one that is not there and left
+  unchanged, the Undo of a move and of an add, a bulk move. TMDb is
+  replaced at `fetch`, so the app's own client and mappers run. Run it
+  when `getOrCreateMediaItem`, a route under `app/api/movies` or the
+  `MediaItem` / `UserMedia` models change;
+- `__tests__/postgres/session-revocation-postgres.test.ts` - a session
+  that was ended, through the real `getServerSession(authOptions)`:
+  the same cookie is refused by a library route after one session is
+  ended, after "Sign out from all devices" and after the time limits,
+  another session still works, and what a route answers while the
+  registry cannot be asked. Run it when `lib/auth.ts`,
+  `lib/auth/sessions.ts` or NextAuth changes;
+- `__tests__/postgres/account-deletion-postgres.test.ts` - deleting an
+  account with a library, a Google link and sessions: every row of the
+  user is gone, the catalogue and other accounts stay, a second
+  confirmation. Run it when the deletion route or a relation of
+  `User` changes;
+- `__tests__/postgres/email-signin-postgres.test.ts` - the emailed
+  code and link: one winner among redemptions at the same moment, the
+  tries of a code and of the hour under parallel wrong codes, a new
+  code replacing the old one, one account for two first sign-ins at
+  once. Run it when `lib/auth/email-signin.ts` or the `EmailSignIn`
+  model changes. (Originally these were proved only by the hand-run
+  `scripts/verify-email-signin.ts` against the working database.)
 
-A plain `npx vitest run` reports them as skipped: that is expected,
-and it is not a pass for them. Say in the report that you ran them.
+The files run one after another (`vitest.config.ts`): they share one
+database, and each removes what it made. Every file starts through
+`__tests__/helpers/test-database.ts` - the guarded start in one place;
+a new file of this group uses it too. (Originally the two oldest files
+carried their own copy of it; all six start through the helper since
+2026-12-18.)
+
+`npm test` does not run them. Say in the report whether you ran them.
+(Originally a plain run reported them as skipped, which was easy to
+read as a pass; since 2026-12-18 they are a group of their own that
+refuses to start without a database.)
 
 They create, change and delete rows, so they run only against a
 throwaway database. `lib/test-database-guard.ts` decides, and there is
@@ -109,15 +304,25 @@ docker run -d --name movienest-test-pg -e POSTGRES_PASSWORD=<throwaway> -e POSTG
 # a few seconds later, once the server is up:
 docker exec movienest-test-pg psql -U postgres -d movienest_test -c "COMMENT ON DATABASE movienest_test IS 'movienest:disposable-test-database'"
 $env:TEST_DATABASE_URL = "postgresql://postgres:<throwaway>@127.0.0.1:55432/movienest_test"
-npx vitest run __tests__/integration/user-sessions-postgres.test.ts __tests__/integration/rate-limit-postgres.test.ts
+npm run test:postgres
 Remove-Item Env:TEST_DATABASE_URL
 docker rm -f movienest-test-pg
 ```
 
 `--tmpfs` keeps the data in memory: no Docker volume is created and
-nothing is left after `docker rm`. The run takes about a minute for
-both files - several tests wait out a time limit on purpose (3 seconds
-for the registry, 2 for the limiter).
+nothing is left after `docker rm`. The run takes about two minutes -
+the registry's and the limiter's files a little under a minute each,
+because several of their tests wait out a time limit on purpose (3
+seconds for the registry, 2 for the limiter); the other four a few
+seconds together. (Originally about a minute: the two files ran at
+the same time until 2026-12-18, when one was found to delete test
+users the other was still using.)
+
+A route in these newer files is called with a real session:
+`__tests__/helpers/signed-in-request.ts` lets NextAuth's own
+`getServerSession` read the request of the test. Every other route
+test replaces `getServerSession` - which is why only this group can
+show that a session ended on the server is refused.
 
 ## Browser checks
 
@@ -134,14 +339,14 @@ browser, by script or by hand:
   (`smtp-stub.ts`, below) calls `allowPlaintextToLoopbackForTests()`
   first and reaches the stub by `127.0.0.1` - by name ("localhost") or
   in a production process the exception does not exist. Real TLS is
-  tested by `__tests__/unit/mailer-tls.test.ts` with
+  tested by `__tests__/infrastructure/mailer-tls.test.ts` with
   `__tests__/helpers/smtp-tls-stub.ts` (STARTTLS and TLS from the first
   byte; its certificate for "localhost" is made when the tests run -
   the key stays in memory, nothing key-like is in the repository): each
   message is sent by a process of its own
   (`__tests__/helpers/send-one-email.ts`, started through `tsx`) that is
   told to trust the certificate with `NODE_EXTRA_CA_CERTS` - or is not,
-  and must fail. Its three tests of port 465 are skipped where that
+  and must fail. Its four tests of port 465 are skipped where that
   port cannot be listened on. **Never switch a certificate check off
   to make a test pass.** A stand that runs the production build needs
   a mail catcher that speaks TLS and the same variable for the app's
@@ -151,12 +356,15 @@ browser, by script or by hand:
   stay silent, break the connection, offer PIPELINING - and that
   writes down every command it RECEIVES. A test of "the recipient was
   never sent" reads that list, the server's side of the wire, not what
-  the mail module says about itself. `__tests__/unit/mailer.test.ts`
-  runs the real mail library against it - and the library's OWN
+  the mail module says about itself. The `mailer-*.test.ts` files of
+  `__tests__/infrastructure` run the real mail library against it -
+  and, in `mailer-library-contract.test.ts`, the library's OWN
   transport next to ours, to compare the two conversations command for
-  command. Run it after any update of `nodemailer`
+  command. What needs no mail server (how a failure is read, the rules
+  in the source) is in `__tests__/unit/mailer.test.ts`. Run
+  `npm run test:infra` after any update of `nodemailer`
   (`AUTH_AND_SECURITY.md → Outgoing mail → Updating nodemailer`); a
-  new major version stops it on purpose.
+  new major version fails `__tests__/unit/mailer.test.ts` on purpose.
 - Compare the database before and after.
 - Say in the report what was NOT checked. A real Google round trip and
   real mail delivery cannot be automated here.
@@ -197,6 +405,22 @@ browser, by script or by hand:
 
 ## Existing fixtures and helpers
 
-See `__tests__/integration/` and `__tests__/unit/` for current
-patterns. Don't introduce a parallel test infrastructure — extend
-what's already in place.
+What several test files share is in `__tests__/helpers/` - plain
+functions, one subject a file. Look there before writing a builder or
+a stand-in again:
+
+| File | For |
+|---|---|
+| `route-call.ts` | a route called as a signed-in user or as nobody: `signedInAs`, `notSignedIn`, `jsonRequest` (the test file keeps its own `vi.mock("next-auth")` line) |
+| `api-route-walk.ts` | the walk over every `app/api/**/route.ts` and the stand-ins that record any use of the database or the network - for the two guard tests |
+| `source-code.ts` | the source of app files without comments, for rules checked over the text |
+| `bulk-import-stream.ts` | reading the event stream of the bulk-import routes; a TMDb search result |
+| `media-fixtures.ts` | a card of the Top lists, a part of a collection, the three library statuses |
+| `fetch-replies.ts` | scripted answers of `fetch` and the list of requests that were sent |
+| `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above) |
+| `test-database.ts`, `signed-in-request.ts` | the guarded start of a PostgreSQL test and a route called with a real session ("Tests against a real PostgreSQL" above) |
+
+A thing goes there only when it is really repeated - three files, or
+two large copies. A `vi.mock` stays in the test file that needs it: it
+says what is real and what is replaced there. Don't build a second
+test framework on top of Vitest; extend what is in place.

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import type { MovieFromSearch } from '@/types/movie';
 
 // The poster of the details pane: which files the browser is offered, and that
@@ -27,7 +27,6 @@ describe('the poster of the details pane', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
   });
   afterEach(() => {
-    cleanup();
     vi.unstubAllGlobals();
   });
 

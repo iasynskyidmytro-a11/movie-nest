@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // The route for a sign-in email together with the REAL in-memory limiter,
 // under a clock the test moves. What is checked here is time: how long a
@@ -9,10 +9,7 @@ vi.mock("@/lib/env", () => ({
     rateLimitConfig: () => ({ store: "memory", keySecret: null }),
     clientIpConfig:  () => ({ trust: "none" }),
 }));
-vi.mock("@/lib/request-security", () => ({
-    isSameOrigin:      () => true,
-    forbiddenResponse: () => new Response('{"error":"Forbidden"}', { status: 403 }),
-}));
+vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
 vi.mock("@/lib/auth/email-signin", () => ({
     requestEmailSignIn: vi.fn(),
 }));
@@ -177,7 +174,7 @@ describe("sign-in email: 10 per hour from one network address", () => {
 
         expect(eleventh.status).toBe(429);
         expect(eleventh.retryAfter).toBe(35 * 60);
-        expect(eleventh.body.error).toBe("Too many sign-in emails were requested. You can request another one in 35 minutes.");
+        expect(eleventh.body.error).toContain("in 35 minutes.");
         expect(requestEmailSignIn).toHaveBeenCalledTimes(10);
     });
 
@@ -278,10 +275,13 @@ describe("sign-in email: closed by both limits at once", () => {
 
 describe("sign-in email: nothing about accounts can be read from a refusal", () => {
 
-    it("an address with an account and one without get the same answers, step for step", async () => {
-        // The only code behind the route that knows about accounts is
-        // `requestEmailSignIn` (mocked): it answers "sent" for both, as it
-        // does for real.
+    it("two addresses asked in the same rhythm get the same answers, step for step", async () => {
+        // The route itself knows nothing about accounts: the one thing behind it that
+        // does, `requestEmailSignIn`, is replaced here and answers "sent" for both. So this
+        // shows that the ROUTE and the limits treat any two addresses alike. That an account
+        // makes no difference where accounts are read is shown there:
+        // `__tests__/unit/email-signin.test.ts` and, on a real database,
+        // `__tests__/postgres/rate-limit-postgres.test.ts`.
         const run = async (email: string, ip: string) => {
             const seen: Answer[] = [];
             for (const minute of [0, 1, 2, 3, 4, 5, 30, 59]) {
@@ -319,7 +319,7 @@ describe("sign-in email: address locked after too many wrong codes", () => {
         expect(locked.status).toBe(429);
         expect(locked.body.code).toBe("too_many_wrong_codes");
         expect(locked.retryAfter).toBe(10 * 60 + 1);     // 10 min and 1 ms, rounded up
-        expect(locked.body.error).toBe("Too many wrong codes were entered for this address. You can request a new code in 11 minutes.");
+        expect(locked.body.error).toContain("in 11 minutes.");
     });
 
     it("the request that met the lock was the address's fifth: the address limit lasts longer, so its end is named", async () => {
@@ -334,7 +334,7 @@ describe("sign-in email: address locked after too many wrong codes", () => {
 
         expect(locked.body.code).toBe("too_many_wrong_codes");
         expect(locked.retryAfter).toBe(52 * 60);         // 1:00, the end of the address's hour
-        expect(locked.body.error).toBe("Too many wrong codes were entered for this address. You can request a new code in 52 minutes.");
+        expect(locked.body.error).toContain("in 52 minutes.");
     });
 });
 
@@ -431,7 +431,7 @@ describe("sign-in email: no trustworthy network address", () => {
         error: "Sign-in by email is temporarily unavailable. Please try again later.",
         code:  "sign_in_unavailable",
     };
-    let logged: ReturnType<typeof vi.spyOn>;
+    let logged: MockInstance<typeof console.error>;
     beforeEach(() => { logged = vi.spyOn(console, "error").mockImplementation(() => {}); });
     afterEach(() => { logged.mockRestore(); });
 

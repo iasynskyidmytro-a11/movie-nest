@@ -1,26 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { signedInAs, notSignedIn } from '../helpers/route-call';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
-vi.mock('@/lib/tmdb', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/tmdb')>('@/lib/tmdb');
-  return {
-    ...actual,
-    fetchTrendingWeek: vi.fn(),
-  };
-});
+vi.mock('@/lib/tmdb', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/tmdb')>(),
+  fetchTrendingWeek: vi.fn(),
+}));
 
 import { GET } from '@/app/api/trending/route';
 import { __resetTrendingCacheForTests } from '@/lib/trending-cache';
-import { getServerSession } from 'next-auth';
 import { fetchTrendingWeek } from '@/lib/tmdb';
-
-const USER_ID = 'user_test_trending';
 
 beforeEach(() => {
   vi.clearAllMocks();
   __resetTrendingCacheForTests();
-  vi.mocked(getServerSession).mockResolvedValue({ user: { id: USER_ID } } as any);
+  signedInAs('user_test_trending');
   vi.useRealTimers();
 });
 
@@ -57,7 +52,7 @@ function tmdbPayload() {
 
 describe('/api/trending GET', () => {
   it('401 when no session', async () => {
-    vi.mocked(getServerSession).mockResolvedValueOnce(null);
+    notSignedIn();
     const res = await GET();
     expect(res.status).toBe(401);
     expect(fetchTrendingWeek).not.toHaveBeenCalled();

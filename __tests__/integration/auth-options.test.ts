@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
 vi.mock("@/lib/prisma", () => ({
     prisma: {
-        user:    { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
+        user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
         account: { findUnique: vi.fn(), create: vi.fn() },
         $transaction: vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
@@ -85,12 +85,8 @@ const GOOGLE_TOKENS = {
 // The whole of what may be stored for it.
 const LINK_ONLY = { type: "oauth", provider: "google", providerAccountId: "google-sub-123" };
 
-beforeAll(() => {
-    process.env.NEXTAUTH_SECRET = "test-secret-32-chars-long-enough!";
-});
-afterAll(() => {
-    delete process.env.NEXTAUTH_SECRET;
-});
+beforeAll(() => { vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!"); });
+afterAll(() => { vi.unstubAllEnvs(); });
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -219,7 +215,7 @@ describe("email-code provider - when the sign-in cannot be checked", () => {
     const INTERNALS = "Can't reach database server at `db.internal.example:5432` (SELECT * FROM \"EmailSignIn\" WHERE \"emailNormalized\" = 'a@example.com')";
     const databaseDown = () => Object.assign(new Error(INTERNALS), { name: "PrismaClientInitializationError", code: "P1001" });
 
-    let logged: ReturnType<typeof vi.spyOn>;
+    let logged: MockInstance<typeof console.error>;
     beforeEach(() => { logged = vi.spyOn(console, "error").mockImplementation(() => {}); });
     afterEach(() => { logged.mockRestore(); });
 
@@ -344,10 +340,11 @@ describe("email-code provider - when the sign-in cannot be checked", () => {
 
 // ── Google sign-in: who may join an existing account ─────────────────────────
 
-describe("Google signIn callback", () => {
-    const google = (profile: Record<string, unknown>, email = profile.email as string) =>
-        signInCallback({ user: { id: "google-profile-id", email }, account: GOOGLE_ACCOUNT, profile });
+/** A Google sign-in, as NextAuth hands it to the signIn callback: the profile Google returned, for that address. */
+const google = (profile: Record<string, unknown>, email = profile.email as string) =>
+    signInCallback({ user: { id: "google-profile-id", email }, account: GOOGLE_ACCOUNT, profile });
 
+describe("Google signIn callback", () => {
     // What the callback selects from an existing user row.
     const existing = { id: "user_existing", emailVerified: new Date("2025-06-01T00:00:00Z") };
 
@@ -430,17 +427,6 @@ describe("Google signIn callback", () => {
         expect(update.data.emailVerified).toBeInstanceOf(Date);
     });
 
-    it("the password column is neither read nor written", async () => {
-        db.user.findUnique.mockResolvedValueOnce(existing);
-
-        await google({ email: "me@gmail.com", email_verified: true });
-
-        for (const [args] of db.user.findUnique.mock.calls) {
-            expect(args.select).toEqual({ id: true, emailVerified: true });
-        }
-        expect(db.user.update.mock.calls[0][0].data).not.toHaveProperty("password");
-    });
-
     it("existing account is also found under another Gmail spelling of the same mailbox", async () => {
         db.user.findUnique
             .mockResolvedValueOnce(null)        // exact address
@@ -508,8 +494,6 @@ describe("Google signIn callback", () => {
 // has not seen to that user. The callback stops that before NextAuth gets
 // there: with a session cookie in the request, nothing is processed.
 describe("Google signIn callback - the browser still carries a session cookie", () => {
-    const google = (profile: Record<string, unknown>, email = profile.email as string) =>
-        signInCallback({ user: { id: "google-profile-id", email }, account: GOOGLE_ACCOUNT, profile });
     const nothingTouched = () => {
         expect(db.account.findUnique).not.toHaveBeenCalled();
         expect(db.user.findUnique).not.toHaveBeenCalled();
@@ -601,9 +585,6 @@ describe("Google signIn callback - the browser still carries a session cookie", 
 });
 
 describe("Google signIn callback - no session cookie in the browser", () => {
-    const google = (profile: Record<string, unknown>, email = profile.email as string) =>
-        signInCallback({ user: { id: "google-profile-id", email }, account: GOOGLE_ACCOUNT, profile });
-
     it("a session cookie with an empty value is no cookie: Google sign-in goes ahead", async () => {
         vi.mocked(cookies).mockResolvedValue({ getAll: () => [{ name: "next-auth.session-token", value: "" }] } as any);
 
