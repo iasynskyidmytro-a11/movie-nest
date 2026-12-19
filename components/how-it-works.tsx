@@ -276,21 +276,23 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
 
                     <ul className="flex-1 space-y-0.5 overflow-y-auto">
                         {list.map((m, i) => (
-                            <li
-                                key={m.title}
-                                onClick={() => setSelected(i)}
-                                className={`flex justify-between items-center py-1 px-2 rounded cursor-pointer transition-colors ${
-                                    i === selected
-                                        ? "bg-indigo-500 dark:bg-gray-700/90"
-                                        : "hover:bg-indigo-300 dark:hover:bg-gray-700/70"
-                                }`}
-                            >
-                                <span className={`text-[0.625rem] font-medium truncate flex-1 mr-2 ${i === selected ? "text-white" : "text-gray-900 dark:text-gray-200"}`}>
-                                    {m.title}
-                                </span>
-                                <span className={`text-[0.625rem] font-bold shrink-0 ${i === selected ? "text-white" : "text-indigo-700 dark:text-yellow-300"}`}>
-                                    {m.tmdbRating?.toFixed(1)}
-                                </span>
+                            <li key={m.title}>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelected(i)}
+                                    className={`w-full text-left flex justify-between items-center py-1 px-2 rounded cursor-pointer transition-colors ${
+                                        i === selected
+                                            ? "bg-indigo-500 dark:bg-gray-700/90"
+                                            : "hover:bg-indigo-300 dark:hover:bg-gray-700/70"
+                                    }`}
+                                >
+                                    <span className={`text-[0.625rem] font-medium truncate flex-1 mr-2 ${i === selected ? "text-white" : "text-gray-900 dark:text-gray-200"}`}>
+                                        {m.title}
+                                    </span>
+                                    <span className={`text-[0.625rem] font-bold shrink-0 ${i === selected ? "text-white" : "text-indigo-700 dark:text-yellow-300"}`}>
+                                        {m.tmdbRating?.toFixed(1)}
+                                    </span>
+                                </button>
                             </li>
                         ))}
                     </ul>

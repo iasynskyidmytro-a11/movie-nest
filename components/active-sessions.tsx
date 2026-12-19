@@ -333,6 +333,7 @@ export function ActiveSessions() {
                 <ul
                     ref={listRef}
                     aria-labelledby={headingId}
+                    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the arrow keys scroll the list only while it has the focus
                     tabIndex={scrolls ? 0 : undefined}
                     className="relative overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#c0c0c0_transparent] dark:[scrollbar-color:#3f3f46_transparent] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400"
                 >

@@ -7,6 +7,13 @@ import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
 
+/** Thrown on purpose, to roll a transaction back after its checks. */
+class RollbackOnPurpose extends Error {
+  constructor(readonly created?: { mediaItemId: string; accountId: number }) {
+    super('rolled back on purpose')
+  }
+}
+
 async function main() {
   let failed = false
   const fail = (m: string) => { console.error('FAIL: ' + m); failed = true }
@@ -50,9 +57,9 @@ async function main() {
     const a = await tx.account.create({
       data: { userId: u.id, type: 'oauth', provider: '__runtime_check__', providerAccountId: String(Date.now()) },
     })
-    throw { __rollback__: true, mediaItemId: mi.id, accountId: a.id }
-  }).catch((e: any) => {
-    if (e && e.__rollback__) return e as { mediaItemId: string; accountId: number }
+    throw new RollbackOnPurpose({ mediaItemId: mi.id, accountId: a.id })
+  }).catch((e: unknown) => {
+    if (e instanceof RollbackOnPurpose && e.created) return e.created
     throw e
   })
 
@@ -108,8 +115,8 @@ async function main() {
       if (miAllInTx === miAllBefore)     ok(`Catalog preserved: MediaItem count unchanged inside tx (${miAllInTx})`)
       else                               fail(`Catalog FAILED: MediaItem count changed ${miAllBefore} -> ${miAllInTx}`)
 
-      throw { __rollback__: true }
-    }).catch((e: any) => { if (!(e && e.__rollback__)) throw e })
+      throw new RollbackOnPurpose()
+    }).catch((e: unknown) => { if (!(e instanceof RollbackOnPurpose)) throw e })
 
     // Confirm rollback restored everything
     const uCountAfter  = await prisma.user.count()

@@ -296,6 +296,7 @@ function MosaicTile({
                 ? ''
                 : 'pointer-events-none opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
             }`}
+            role="presentation"
             onClick={(e) => e.stopPropagation()}
           >
             {!inNest && !planned && (

@@ -198,9 +198,10 @@ is answered `500` and the reason is in the log.
 ## Checks
 
 ```bash
-npm run check             # the next four, one after another
+npm run check             # the next five, one after another
 npm run typecheck         # type check of the application
 npm run typecheck:tests   # type check of the tests (tsconfig.tests.json)
+npm run typecheck:scripts # type check of scripts/ (tsconfig.scripts.json)
 npm run lint              # ESLint, zero errors and zero warnings
 npm test                  # Vitest, the fast group; the other groups: docs/agent-operations/TESTING_STRATEGY.md
 npm run build             # production build

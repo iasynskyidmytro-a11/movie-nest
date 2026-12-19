@@ -10,6 +10,7 @@ export function safeCallbackUrl(raw: unknown): string | null {
     if (!raw.startsWith("/")) return null;
     if (raw.startsWith("//") || raw.includes("\\")) return null;
     // No control characters (a newline could split a header or a log line).
+    // eslint-disable-next-line no-control-regex -- finding control characters is the purpose of this check
     if (/[\u0000-\u001f\u007f]/.test(raw)) return null;
     return raw;
 }

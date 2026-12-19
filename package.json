@@ -30,7 +30,8 @@
     "test:all": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
-    "check": "npm run typecheck && npm run typecheck:tests && npm run lint && npm test",
+    "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
+    "check": "npm run typecheck && npm run typecheck:tests && npm run typecheck:scripts && npm run lint && npm test",
     "refresh:from-changes": "tsx scripts/refresh-from-changes.ts",
     "refresh:stale-rows": "tsx scripts/refresh-stale-rows.ts",
     "smoke:tmdb-cap": "tsx scripts/smoke-tmdb-cap.ts",
@@ -82,6 +83,7 @@
     "nodemailer": "^10.6.1"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",
     "@types/nodemailer": "^8.0.0",

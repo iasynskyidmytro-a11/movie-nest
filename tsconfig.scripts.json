@@ -1,0 +1,21 @@
+{
+  // Type check of the command-line scripts: `npm run typecheck:scripts`.
+  //
+  // Separate from the application's check (`npm run typecheck`), which
+  // leaves `scripts/` out. Every strictness setting is inherited from
+  // `tsconfig.json`; nothing is relaxed here.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // The scripts run in Node.js (package.json "engines"), not in the
+    // browsers the application's `es5` target is written for.
+    "target": "ES2022"
+  },
+  "include": [
+    // The session type of the project: scripts import `lib/auth`.
+    "next-auth.d.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

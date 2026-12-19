@@ -155,14 +155,16 @@ takes the risks of all of them.
 What the words mean:
 
 - Targeted tests: the test files of what changed, `npx vitest run <path>`.
-- Type check: `npm run typecheck` for the application, and
+- Type check: `npm run typecheck` for the application,
   `npm run typecheck:tests` when a test, a test helper or a type that a
-  fixture is built from changed. Lint: `npm run lint`; a warning fails it.
+  fixture is built from changed, and `npm run typecheck:scripts` when a
+  script or something the scripts import changed. Lint: `npm run lint`; a
+  warning fails it.
 - The fast group: `npm test`. The infrastructure group:
   `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
   a throwaway database only.
-- The standard set: `npm run check` - both type checks, lint and the fast
-  group, one after another.
+- The standard set: `npm run check` - the three type checks, lint and the
+  fast group, one after another.
 - Extended verification: the standard set, `npm audit` and the secret
   scan, and on top of them what the change can break - the PostgreSQL
   group, the infrastructure group, the production build (`npm run build`).

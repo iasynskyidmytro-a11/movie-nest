@@ -67,7 +67,7 @@ describe("limiter settings - production", () => {
         const short = "only-31-characters-long-xxxxxxx";
         expect(short).toHaveLength(31);
 
-        const error = (() => { try { readRateLimitConfig(production({ RATE_LIMIT_STORE: "postgres", RATE_LIMIT_KEY_SECRET: short })); } catch (e) { return e as Error; } })();
+        const error = (() => { try { readRateLimitConfig(production({ RATE_LIMIT_STORE: "postgres", RATE_LIMIT_KEY_SECRET: short })); return undefined; } catch (e) { return e as Error; } })();
 
         expect(error?.message).toBe("[env] RATE_LIMIT_KEY_SECRET is too short: at least 32 characters are required");
         expect(error?.message).not.toContain(short);
@@ -76,7 +76,7 @@ describe("limiter settings - production", () => {
     it("the same value as NEXTAUTH_SECRET: refused - the limiter has a secret of its own", async () => {
         const { readRateLimitConfig } = await loadEnv();
 
-        const error = (() => { try { readRateLimitConfig(production({ RATE_LIMIT_STORE: "postgres", RATE_LIMIT_KEY_SECRET: NEXTAUTH_SECRET })); } catch (e) { return e as Error; } })();
+        const error = (() => { try { readRateLimitConfig(production({ RATE_LIMIT_STORE: "postgres", RATE_LIMIT_KEY_SECRET: NEXTAUTH_SECRET })); return undefined; } catch (e) { return e as Error; } })();
 
         expect(error?.message).toBe("[env] RATE_LIMIT_KEY_SECRET must not be the same value as NEXTAUTH_SECRET");
         expect(error?.message).not.toContain(NEXTAUTH_SECRET);

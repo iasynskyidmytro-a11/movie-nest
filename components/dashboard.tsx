@@ -68,7 +68,7 @@ function getYears(item: MovieFromSearch): number[] {
     const raw = (resolveYear(item) ?? "").trim();
     if (!raw || raw.toLowerCase() === "n/a") return [];
     // "2015 - 2022" or "2015-2022"
-    const range = raw.match(/^(\d{4})\s*[–\-]\s*(\d{4})$/);
+    const range = raw.match(/^(\d{4})\s*[–-]\s*(\d{4})$/);
     if (range) {
         const start = parseInt(range[1]);
         const end = parseInt(range[2]);
@@ -77,7 +77,7 @@ function getYears(item: MovieFromSearch): number[] {
         return years;
     }
     // "2020 - Ongoing" or "2020-Ongoing"
-    const ongoing = raw.match(/^(\d{4})\s*[–\-]\s*Ongoing$/i);
+    const ongoing = raw.match(/^(\d{4})\s*[–-]\s*Ongoing$/i);
     if (ongoing) return [parseInt(ongoing[1])];
     const single = raw.match(/(\d{4})/);
     if (single) return [parseInt(single[1])];
@@ -1053,6 +1053,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     return new Date(ts).getTime() >= cutoff;
                 });
             }
+            case "all":
             default:          return localMedia;
         }
         // recentWindowMs is a stable literal; recentWindow is the real input.

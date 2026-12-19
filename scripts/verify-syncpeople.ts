@@ -226,7 +226,7 @@ async function main() {
 
 main().catch(async (e) => {
   console.error('Fatal:', e);
-  try { await cleanup(); } catch {}
+  try { await cleanup(); } catch (cleanupError) { console.error('Cleanup failed, test rows may remain:', cleanupError); }
   await prisma.$disconnect();
   process.exit(2);
 });

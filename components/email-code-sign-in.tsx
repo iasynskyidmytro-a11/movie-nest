@@ -219,6 +219,7 @@ export function EmailCodeSignIn() {
                     className={inputClass}
                     disabled={busy}
                     readOnly={Boolean(pendingGoogle)}
+                    // eslint-disable-next-line jsx-a11y/no-autofocus -- the only field of a page that exists to sign in
                     autoFocus={!pendingGoogle}
                 />
                 {error && <p className="text-sm text-red-400">{error}</p>}
@@ -252,6 +253,7 @@ export function EmailCodeSignIn() {
                 onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className={`${inputClass} text-center text-lg tracking-[0.4em]`}
                 disabled={busy}
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- the only thing to do in this step is to type the code here
                 autoFocus
             />
             {error && <p className="text-sm text-red-400">{error}</p>}

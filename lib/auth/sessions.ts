@@ -80,6 +80,7 @@ function withTimeout<T>(work: PromiseLike<T>): Promise<T> {
         // statement that fails late is not an unhandled rejection.
         work.then(
             (value) => { clearTimeout(timer); resolve(value); },
+            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the rejection of the database call is passed on as it is
             (error) => { clearTimeout(timer); reject(error); },
         );
     });

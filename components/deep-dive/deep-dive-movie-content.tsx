@@ -38,7 +38,7 @@ export function DeepDiveMovieContent({ data, initialStatus }: DeepDiveMovieConte
   // else data.inWatchList/inWishList, which /api/media/[type]/[id] does
   // not set per user - so false/false for callers that pass no status.
   const seed: TLibraryStatus = initialStatus ?? {
-    inNest:     Boolean(data.inWatchList) && !Boolean(data.inWishList),
+    inNest:     Boolean(data.inWatchList) && !data.inWishList,
     inWishlist: Boolean(data.inWishList),
   };
 

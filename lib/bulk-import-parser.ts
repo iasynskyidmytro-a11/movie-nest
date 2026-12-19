@@ -132,7 +132,7 @@ function normalizeSeparators(name: string): string {
   );
 
   // Strip enclosing brackets/parens around content we kept (e.g., "(2008)" → "2008").
-  s = s.replace(/[()\[\]]/g, ' ');
+  s = s.replace(/[()[\]]/g, ' ');
 
   // Separators → spaces. Leave apostrophes and ampersands (they're title
   // characters, not separators).
