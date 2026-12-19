@@ -75,6 +75,23 @@ row in the register and no plan file.
 4. Never commit, push, amend, open a pull request or merge on your own:
    the owner asks for each of them. A new file is staged by its path
    (`git add <path>`, never `git add .`); staging is not a commit.
+
+   A change of this repository is made on a working branch of its own, started
+   from the current `main`, and reaches `main` by a pull request only:
+   - the agent reports, the owner looks at the change and starts
+     `/project-review` and `/project-verify`, and gives the word for the
+     commit, the push and the pull request;
+   - the title and the description of a pull request are published and become
+     the message of the commit on `main`: "This repository is public" holds
+     for them as well;
+   - the owner merges it by hand, as a squash, once CI is green;
+   - after the merge the agent, on the owner's word, brings the local `main` up
+     by fast-forward, compares its tree with the tree of the branch - a squash
+     hides the merge from Git -, sees that the branch is gone on GitHub,
+     deletes the local branch once the two trees are the same, and looks at CI
+     on `main`. Only then a row of the register is closed.
+
+   `internal/` has no remote: its commits go to its own `main`.
 5. "Done" means, as far as the change calls for each:
    - the agreed requirements are met;
    - the checks the change needs have passed ("Checks");
@@ -136,24 +153,47 @@ assumed - for every `try/catch`, external call and state flag: § 15 there.
 
 ## Checks
 
-Checks are chosen by risk: run what the change can break. The table gives
-the least that is enough for a kind of change. It is not a list to go
-through in full for every task. A change that belongs to several kinds
-takes the risks of all of them.
+Checks are chosen by risk: run what the change can break. This section is
+the one home of that choice; the skills and the other documents point here.
+There are three moments, and none takes the place of another:
 
-| Change | Checks |
-|---|---|
-| Documentation | no automated checks |
-| Cosmetic UI | the owner's visual verification |
-| Animation | manual verification of the behaviour |
-| Component behaviour | the relevant component tests |
-| Business logic | targeted tests, type check and lint |
-| State management | targeted tests; the fast group when justified |
-| API | the relevant route tests, type check and lint |
-| Database | the relevant tests on a real PostgreSQL |
-| Mail and TLS | the relevant infrastructure tests |
-| Authentication and security | extended verification, by risk |
-| Architectural changes, release preparation | full verification |
+- **During the work** the agent runs the targeted checks of the table before
+  it reports a change as done.
+- **The final check** is started by the owner, before the commit; what was
+  committed or pushed without it is checked before the merge.
+  `/project-verify` looks at the whole change of the task.
+- **CI** runs every check of the code on a clean Linux machine, in the pull
+  request and again on `main`. With documentation or instructions alone it
+  leaves them out as well.
+
+| Change | During the work | The final check | Added to the final check when |
+|---|---|---|---|
+| Documentation: text that no code, test or build reads | nothing automated | no check of the code | - |
+| Instructions of the agents: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/` | the rule read against every text that states or uses it; the cases it decides gone through | the same | - |
+| Cosmetic UI, animation | type check, lint; the component tests when the behaviour changes; the owner's look, an animation also tried by hand | the standard set | - |
+| Local functionality: a component, business logic, state, a script, a test | targeted tests, type check, lint | the standard set | sockets, processes, time limits: the infrastructure group; a changed test of the infrastructure or the PostgreSQL group: its file |
+| API | the route tests, type check, lint | the standard set | a query, a transaction, rows of another person: the PostgreSQL files that cover it |
+| Database | the PostgreSQL files that cover it, type check, lint | the standard set, the PostgreSQL group | a migration: the production build |
+| Infrastructure, configuration, dependencies | what the change touches; mail, TLS: the infrastructure tests that cover it | the standard set, the production build | mail, TLS, `server.js`: the infrastructure group; Prisma, NextAuth: the PostgreSQL group |
+| Authentication and security | targeted tests, type check, lint | the standard set, the PostgreSQL group, the production build | mail, the caller's address: the infrastructure group |
+| A workflow of CI | nothing here | Knip, which reads the workflows; the rest is checked by CI | - |
+| Git hooks and their rules | the tests of the hooks: `internal/README.md`, "The guard" | the same | - |
+| Architecture, a release | what the change touches | full verification | - |
+
+How the table is read:
+
+- The second column is all that the work itself needs. The last column belongs
+  to the final check alone: it names what is added to the third one, and when.
+- A change of several kinds takes the checks of all of them, each command
+  once.
+- The kind follows from what the change does, not from the names of its
+  files alone.
+- A reasonable doubt whether the change reaches a check adds the check, and
+  the report names the doubt. Without a ground the infrastructure group, the
+  PostgreSQL group and the production build are not run.
+- The final check always looks for secrets, also in documentation, and runs
+  `npm audit` with every change of the code or the packages of this
+  repository.
 
 What the words mean:
 
@@ -165,15 +205,12 @@ What the words mean:
   warning fails it.
 - The fast group: `npm test`. The infrastructure group:
   `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
-  a throwaway database only.
+  a throwaway database only. The production build: `npm run build`.
 - Unused files, exports and packages, undeclared packages and static import
   cycles: `npm run knip`. Its exceptions and their reasons are in
   `knip.jsonc`.
 - The standard set: `npm run check` - the three type checks, lint, Knip and
   the fast group, one after another.
-- Extended verification: the standard set, `npm audit` and the secret
-  scan, and on top of them what the change can break - the PostgreSQL
-  group, the infrastructure group, the production build (`npm run build`).
 - Full verification: the standard set, `npm audit`, the secret scan, the
   infrastructure group, the PostgreSQL group and the production build.
 - The secret scan: gitleaks over the Git history and its commit messages,
@@ -184,35 +221,69 @@ The groups, what they cost and which PostgreSQL file covers which code:
 `docs/agent-operations/TESTING_STRATEGY.md`, "Groups and commands" and
 "Tests against a real PostgreSQL".
 
-- The production build, the infrastructure group and the PostgreSQL group
-  are run by risk, never as a routine.
-- CI runs the standard set, the infrastructure and the PostgreSQL group, the
-  production build and the secret scan (`TESTING_STRATEGY.md`, "CI"). It
-  answers after the push, so it does not take the place of the checks before
-  it. Before a risky or large change (point 3 of "How the work goes") is
-  pushed, extended verification is required: `/project-verify extended`. Say
-  in the report when a change needs it and has not had it.
+- What the final check leaves to CI is named in the report. CI runs the
+  standard set, the infrastructure and the PostgreSQL group, the production
+  build and a scan for secrets, that one with the public rules only. It does
+  not run `npm audit` and does not look at the interface. It answers before
+  the merge but after the push, and a push publishes: so secrets are looked
+  for here first. How the result of a run is read: `TESTING_STRATEGY.md`,
+  "CI".
+- Before a risky or large change (point 3 of "How the work goes") is pushed,
+  the final check is required. Say in the report when a change needs it and
+  has not had it.
 - A check that is needed and cannot be run - no test database, no mail
   server, no browser - is named in the report, and the change is not
-  called fully verified.
-- A full run and a review are not repeated without a substantial change
-  since the last one. After a small fix, only what the fix touches runs
-  again.
+  called fully verified. The owner's look is such a check where the table asks
+  for it: until the owner has looked at the present state, the change is not
+  called ready.
+- A result counts for the content it was obtained on. After a later edit only
+  what the edit can reach runs again: an edit of documentation, of
+  instructions of the agents or of a workflow of CI reaches only a check that
+  reads the file; after any other edit the final check runs the standard set as
+  a whole. Where it cannot be shown that a result still holds, the check runs
+  again. Full verification, whether the owner typed `full` or the table asks
+  for it, reuses nothing: it runs every check anew. So it is not asked for
+  again, and neither is a review, without a substantial change since the last
+  one.
 - A check that fails is reported with what it printed. A test is not
   skipped, weakened or removed to get a pass. An `it.todo` that the owner
   agreed to, for behaviour that is owed (`TESTING_STRATEGY.md`, "What to
   avoid"), is not a skipped test. A failure that was there before the
   change is reported, not fixed along the way.
 
-Two commands in `.claude/skills/` are for the owner; an agent does not
-start them by itself.
+### The change of a task
 
-- `/project-verify` runs full verification, or extended verification of
-  the change that is about to be pushed (`/project-verify extended`), one
-  check after another, and reports the result of each. It changes nothing.
-- `/project-review` reads the uncommitted change against the agreed task,
-  this file and the rules of the code it touches, and says whether it is
-  ready to commit. It runs no checks and changes nothing.
+A review and a final check look at the whole change of the task, not at its
+last commit and not at what came after the last push:
+
+- the commits of the working branch since it left `main`, together with what
+  is staged: `git diff --cached -M "$(git merge-base HEAD origin/main)"`;
+- what is not staged: `git diff -M`;
+- the new files that Git does not track yet, each read whole:
+  `git ls-files --others --exclude-standard`.
+
+`git status --short` shows what is deleted, renamed, or staged in one form
+and lies in the folder in another. A deleted or renamed file belongs to the
+change, and so does what still points at it.
+
+`internal/` is a repository of its own, without a remote and without working
+branches. When the task wrote there, its change is what is not committed and
+the commits that the task made, as the conversation names them. The two
+repositories are looked at and reported apart.
+
+### The two skills
+
+Both are for the owner; an agent does not start them by itself. They change
+nothing: no fix, no commit, no push, no merge.
+
+- `/project-review` reads the change against the agreed task, this file and
+  the rules of the code it touches, and says whether it is ready. It runs no
+  checks.
+- `/project-verify` is the final check: it chooses the checks by the table
+  above, runs them and reports the result of each.
+  `/project-verify full` runs full verification, every check anew.
+- `/project-review /project-verify` in one message does both: the review
+  first, the checks only when nothing in it blocks, one report at the end.
 
 ## Tests
 

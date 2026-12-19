@@ -1,22 +1,33 @@
 ---
 name: project-review
-description: Review the uncommitted change against the agreed task, AGENTS.md and the rules of the code it touches. Reports only - runs no checks and changes nothing.
+description: Review the whole change of the current task against the agreed task, AGENTS.md and the rules of the code it touches. Reports only - runs no checks and changes nothing.
 disable-model-invocation: true
 ---
 
-Review the change that is not committed yet. This is a review only: do not
+Review the whole change of the current task. This is a review only: do not
 edit, format, stage, commit or push anything, even when a fix is obvious. Do
-not run the tests, lint, the type checks or the build either:
-`/project-verify` does that.
+not run the tests, lint, the type checks or the build either, and do not
+rebuild the scan for secrets and private strings: `/project-verify` and the
+Git hooks do that.
+
+There is no argument. When this text ends with a line that starts with
+`ARGUMENTS:`, `full` there belongs to a `/project-verify` called in the same
+message. With anything else, or with `full` and no `/project-verify`, review
+nothing and run nothing: say that there is no such mode, name the forms -
+`/project-review`, `/project-verify`, `/project-verify full`,
+`/project-review /project-verify`, the last also with `full` - and stop.
+
+When `/project-verify` was called in the same message, its text says how the
+two go together and what the one report looks like.
 
 1. The task. Take the agreed task from this conversation: what the owner
    asked for and what was agreed on the way. If the conversation does not
    hold it, ask the owner for it in one question before going on. Do not
    work the task out from the diff.
-2. The change. `git status --short`, `git diff --cached`, `git diff`, and
-   the content of every new file that Git does not track yet. If the task
-   wrote into `internal/`, the same there (`git -C internal ...`): it is a
-   repository of its own.
+2. The change, as "The change of a task" in `AGENTS.md` describes it: the
+   commits of the working branch, what is staged, what is not, the new files,
+   the deleted and the renamed ones - all of it, also when a part is committed
+   or pushed already. `internal/` apart, if the task wrote there.
 3. Whose change it is. The working tree can hold the owner's own work beside
    the change of the task. Sort the changed files into those of the task and
    the rest - by the conversation, not by guessing. Review the first. List
@@ -39,7 +50,8 @@ not run the tests, lint, the type checks or the build either:
      abstraction nothing needs yet, new infrastructure code without the four
      answers of § 17; logic copied where an existing helper fits; a copy
      changed while its twin was left behind (search for the twin, also
-     outside the diff).
+     outside the diff); something that still points at what was deleted or
+     renamed.
    - Security: a guard of § 8 removed, weakened or missing on new code - the
      session check, `isSameOrigin`, `noStore`, a request limit; a route
      added to a list of exceptions without its reason; a secret, a private
@@ -61,6 +73,10 @@ not run the tests, lint, the type checks or the build either:
      deleted before what it held was moved, or kept after its work was
      finished; an open obligation dropped, or a row of the register closed
      without confirmation.
+   - Instructions of the agents, when the change touches them: a rule that
+     says another thing elsewhere, a command, file or section that is named
+     and does not exist, a case the rule leaves without an answer, a limit of
+     the agent that was loosened.
    - Changes nobody asked for: files or lines outside the task.
 
 Report the findings that matter as one list, the most serious first: what
@@ -70,11 +86,23 @@ matters and how sure you are. A direction without a finding gets no section
 of its own. Do not report matters of taste, and do not report what a linter
 already checks.
 
+A finding blocks when the change must not be committed or merged with it: the
+agreed task is not met, the behaviour is wrong, a hard invariant, a contract
+or a guard is broken, data or a secret is at risk. Say of each finding whether
+it blocks.
+
 Never copy a secret or a private value into the report: name its kind, its
 file and its line.
 
-Then say whether the change is ready to commit: yes or no, and what stands
-in the way. Name the checks the change needs by the table of `AGENTS.md`,
-and whether this conversation shows that they ran after the last edit.
+Before the report, see whether a file of the task has changed since you read
+it. Review again what changed and what it reaches, or say that the review is
+out of date.
+
+Then say whether the change is ready - to be committed, or, when it is
+committed, to be merged: yes or no, and what stands in the way. It is no with a
+finding that blocks, with a review that is out of date, and as long as the
+table of `AGENTS.md` asks for the owner's look and the conversation does not
+show it. Name the checks the change needs by the same table, and whether this
+conversation shows that they ran after the last edit.
 
 End with what you did not check.
