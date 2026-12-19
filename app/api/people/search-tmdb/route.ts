@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json().catch(() => null);
+    const body = (await request.json().catch(() => null)) as { query?: unknown } | null;
     const query = typeof body?.query === 'string' ? body.query.trim() : '';
     if (!query) {
       return NextResponse.json({ results: [] });

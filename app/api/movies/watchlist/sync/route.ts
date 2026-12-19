@@ -39,11 +39,11 @@ export const POST = noStore(async function POST(request: Request) {
     if (!isSameOrigin(request)) return forbiddenResponse();
 
     try {
-        const body = await request.json();
+        const body = (await request.json().catch(() => null)) as { inWishList?: unknown; add?: unknown; remove?: unknown } | null;
         if (
             typeof body?.inWishList !== 'boolean' ||
-            !isStringArray(body?.add) ||
-            !isStringArray(body?.remove)
+            !isStringArray(body.add) ||
+            !isStringArray(body.remove)
         ) {
             return NextResponse.json(
                 { error: 'Invalid body - expected { inWishList: boolean, add: string[], remove: string[] }' },
@@ -51,7 +51,7 @@ export const POST = noStore(async function POST(request: Request) {
             );
         }
 
-        const { add, remove } = body as { add: string[]; remove: string[] };
+        const { add, remove } = body;
 
         if (add.length + remove.length > MAX_TOTAL) {
             return NextResponse.json(

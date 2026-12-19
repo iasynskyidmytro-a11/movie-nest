@@ -401,7 +401,24 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         expect((await rowsOf(ann))[FILM]).toMatchObject({ inWishList: false, bucketEnteredAt: LONG_AGO });
     });
 
-    it.todo("a change or an add whose list or mark is not true or false is answered as a request that cannot be read (400), and nothing is written");
+    it("a change or an add whose list or mark is not true or false is refused (400) and writes nothing: the row, the library and the catalogue stay as they were", async () => {
+        const ann = await signedIn("odd-flags");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { inWishList: true, bucketEnteredAt: LONG_AGO });
+        const before = await rowsOf(ann);
+
+        const answers = [
+            // A good field beside a bad one is not written either.
+            await change(ann, FILM, { inWishList: "yes", posterPathOverride: "/other.jpg" }),
+            await change(ann, FILM, { inWatchList: null }),
+            // The series is not in the catalogue, and a refused add does not bring it in.
+            await add(ann, SERIES, { inWishList: "yes" }),
+        ];
+
+        expect(answers.map(({ status }) => status)).toEqual([400, 400, 400]);
+        expect(await rowsOf(ann)).toEqual(before);
+        expect((await titles()).map(({ mediaType }) => mediaType)).toEqual(["movie"]);
+        expect(errors).not.toHaveBeenCalled();
+    });
 
     it("an add that is undone leaves no row of that person - the catalogue keeps the title, and it can be added again", async () => {
         const ann = await signedIn("undo-add");

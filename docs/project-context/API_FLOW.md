@@ -18,6 +18,11 @@
   (`403`), then the body or the parameters (`400`). The session routes
   check the origin first. A request limit is counted before the input is
   read: a malformed request counts too.
+- **A JSON body is fields nobody has checked**: the handler gives it a
+  type whose fields are `unknown`
+  (`as { inWishList?: unknown } | null`) and checks each field it uses.
+  A body that is not a JSON object is a `400` like any other wrong
+  input; only the two people searches answer it like an empty query.
 - **Public routes** are only NextAuth's own (`/api/auth/*`) and
   `POST /api/email-signin/request` (`PUBLIC_API_ROUTES` in `proxy.ts`).
 - **Routes are orchestration.** They write the caller's own rows and
@@ -202,7 +207,9 @@ Every surface that adds or moves a title goes through
   would delete a row the click did not make. A new row starts with
   `inWatchList: true`.
 - **`PATCH /api/movies/[id]` never creates a row** and changes only the
-  fields that are present. When `inWishList` really flips, the answer
+  fields that are present. `inWishList` or `inWatchList` that is not
+  true or false is a `400`, here and for the `inWishList` of an add.
+  When `inWishList` really flips, the answer
   carries `previousBucketEnteredAt`: its presence tells the client that
   a move happened (no flip - nothing to undo), its value is what "Undo"
   sends back.

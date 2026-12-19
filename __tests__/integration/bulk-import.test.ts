@@ -141,6 +141,13 @@ describe('POST /api/movies/bulk-import — gating', () => {
 // ── Body validation ──────────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — validation', () => {
+  it('rejects a body that is null', async () => {
+    const res = await POST(makeRequest(null));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Body.items must be an array' });
+  });
+
   it('rejects malformed JSON', async () => {
     const req = new Request(`${ORIGIN}${PATH}`, {
       method: 'POST',

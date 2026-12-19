@@ -51,9 +51,9 @@ export const POST = noStore(async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    let body: { token?: unknown };
+    let body: { token?: unknown } | null;
     try {
-        body = await request.json();
+        body = (await request.json()) as { token?: unknown } | null;
     } catch {
         return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
@@ -71,7 +71,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
 
     // The token must belong to the session user and to the account's
     // current email.
-    const token = typeof body.token === "string" ? body.token : "";
+    const token = typeof body?.token === "string" ? body.token : "";
     if (!token) {
         return NextResponse.json({ error: "Email confirmation required" }, { status: 400 });
     }

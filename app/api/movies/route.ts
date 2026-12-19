@@ -88,9 +88,9 @@ export const POST = noStore(async function POST(request: Request) {
   let mediaItem: Awaited<ReturnType<typeof getOrCreateMediaItem>> | null = null;
 
   try {
-    const body = await request.json();
+    const body = (await request.json().catch(() => null)) as { id?: unknown; inWishList?: unknown } | null;
 
-    if (typeof body.id !== 'string') {
+    if (typeof body?.id !== 'string') {
       return NextResponse.json(
         { error: 'Invalid id format - expected tmdb-{mediaType}-{tmdbId}' },
         { status: 400 },
@@ -104,6 +104,10 @@ export const POST = noStore(async function POST(request: Request) {
       );
     }
     const { tmdbId, mediaType } = parsed;
+    const { inWishList = false } = body;
+    if (typeof inWishList !== 'boolean') {
+      return NextResponse.json({ error: 'Invalid inWishList - expected true or false' }, { status: 400 });
+    }
 
     mediaItem = await getOrCreateMediaItem(tmdbId, mediaType);
 
@@ -123,7 +127,7 @@ export const POST = noStore(async function POST(request: Request) {
         userId:          session.user.id,
         mediaItemId:     mediaItem.id,
         inWatchList:     true,
-        inWishList:      body.inWishList ?? false,
+        inWishList,
         bucketEnteredAt: new Date(),
       },
       include: { mediaItem: true },

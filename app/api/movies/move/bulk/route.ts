@@ -37,10 +37,10 @@ export const POST = noStore(async function POST(request: Request) {
     if (!isSameOrigin(request)) return forbiddenResponse();
 
     try {
-        const body = await request.json();
+        const body = (await request.json().catch(() => null)) as { fromWishList?: unknown; ids?: unknown } | null;
         if (
             typeof body?.fromWishList !== 'boolean' ||
-            !isStringArray(body?.ids) ||
+            !isStringArray(body.ids) ||
             body.ids.length === 0 ||
             body.ids.length > MAX_IDS
         ) {
@@ -50,7 +50,7 @@ export const POST = noStore(async function POST(request: Request) {
             );
         }
 
-        const ids = body.ids as string[];
+        const ids = body.ids;
 
         // Library ids -> UserMedia row ids, as in /api/movies/watchlist/sync.
         // Malformed ids are dropped, and so are rows of the other bucket (the

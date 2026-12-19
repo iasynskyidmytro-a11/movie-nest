@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   if (!isSameOrigin(request)) return forbiddenResponse();
 
   try {
-    const body = await request.json().catch(() => null);
+    const body = (await request.json().catch(() => null)) as { tmdbPersonId?: unknown } | null;
     const tmdbPersonId =
       typeof body?.tmdbPersonId === 'number' ? body.tmdbPersonId : NaN;
     if (!Number.isInteger(tmdbPersonId) || tmdbPersonId <= 0) {

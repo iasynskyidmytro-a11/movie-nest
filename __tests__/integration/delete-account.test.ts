@@ -46,7 +46,7 @@ const USER_EMAIL = "user@example.com";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const makeRequest = (body: object, cookie?: string) =>
+const makeRequest = (body: object | null, cookie?: string) =>
     jsonRequest("POST", "/api/account/delete", body, cookie ? { cookie } : {});
 
 // Deletion is confirmed with the signed token from the confirmation email.
@@ -154,8 +154,8 @@ describe("POST /api/account/delete", () => {
 
     // 5. Emailed confirmation token required ───────────────
 
-    it("no token: returns 400 and deletes nothing", async () => {
-        const res  = await POST(makeRequest({}));
+    it.each([["no token", {}], ["a body that is null", null]])("%s: returns 400 and deletes nothing", async (_name, sent) => {
+        const res  = await POST(makeRequest(sent));
         const body = await res.json();
 
         expect(res.status).toBe(400);

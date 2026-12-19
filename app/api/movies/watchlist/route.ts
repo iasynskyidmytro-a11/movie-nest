@@ -24,10 +24,10 @@ export const PATCH = noStore(async function PATCH(request: Request) {
     if (!isSameOrigin(request)) return forbiddenResponse();
 
     try {
-        const body = await request.json();
+        const body = (await request.json().catch(() => null)) as { inWatchList?: unknown; inWishList?: unknown } | null;
         if (
             typeof body?.inWatchList !== 'boolean' ||
-            typeof body?.inWishList !== 'boolean'
+            typeof body.inWishList !== 'boolean'
         ) {
             return NextResponse.json(
                 { error: 'Invalid body - expected { inWatchList: boolean, inWishList: boolean }' },

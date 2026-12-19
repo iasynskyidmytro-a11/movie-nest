@@ -90,7 +90,26 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
     if (!isSameOrigin(request)) return forbiddenResponse();
 
     try {
-        const body = await request.json();
+        const body = (await request.json().catch(() => null)) as {
+            inWatchList?:          unknown;
+            inWishList?:           unknown;
+            posterPathOverride?:   unknown;
+            backdropPathOverride?: unknown;
+            backdropHidden?:       unknown;
+            bucketEnteredAt?:      unknown;
+        } | null;
+        if (
+            typeof body !== 'object' ||
+            body === null ||
+            Array.isArray(body) ||
+            (body.inWatchList !== undefined && typeof body.inWatchList !== 'boolean') ||
+            (body.inWishList  !== undefined && typeof body.inWishList  !== 'boolean')
+        ) {
+            return NextResponse.json(
+                { error: 'Invalid body - expected an object where inWatchList and inWishList, if present, are true or false' },
+                { status: 400 },
+            );
+        }
         const { id: movieId } = await params;
 
         const result = await resolveUserMedia(movieId, session.user.id);

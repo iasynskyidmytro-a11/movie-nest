@@ -107,14 +107,14 @@ export const POST = noStore(async function POST(request: Request) {
   const refusal = await limitRefusal({ scope: 'bulk-import-preview', id: session.user.id }, 3, 60_000);
   if (refusal) return refusal;
 
-  let body: { items?: unknown };
+  let body: { items?: unknown } | null;
   try {
-    body = await request.json();
+    body = (await request.json()) as { items?: unknown } | null;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const validation = validateItems(body.items);
+  const validation = validateItems(body?.items);
   if (!validation.ok) {
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
