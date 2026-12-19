@@ -71,6 +71,7 @@ import { NextRequest } from "next/server";
 import { getServerSession } from "next-auth";
 import { emailLimitKey } from "@/lib/email-limit-key";
 import { startSmtp, closedPort, stopAllSmtp, type SmtpScript } from "../helpers/smtp-stub";
+import { memoryCounters } from "../helpers/rate-limit-memory";
 
 const SEC  = 1000;
 const MIN  = 60 * SEC;
@@ -1055,7 +1056,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
 
                 await expect(consume({ scope: "test-through-limiter", id: "k" }, 3, HOUR))
                     .rejects.toBeInstanceOf(RateLimitUnavailableError);
-                expect((globalThis as unknown as Record<symbol, Map<string, unknown>>)[Symbol.for("movienest.rateLimit.memory")].size).toBe(0);
+                expect(memoryCounters().size).toBe(0);
                 expect(await runRateLimitCleanup()).toEqual({ removed: 0, more: false });     // reported, not thrown
             });
         });
