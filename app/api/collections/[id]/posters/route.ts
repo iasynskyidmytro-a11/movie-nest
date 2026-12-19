@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
-import type { SlimPoster } from '@/lib/media-item-service';
+import type { SlimPoster } from '@/lib/slim-posters';
 
 // ─── GET /api/collections/[id]/posters ────────────────────────────────────────
 // DB-first poster picker for /franchises, like

@@ -20,13 +20,13 @@ import {
 } from '@/lib/tmdb-enrichment';
 import { buildLibraryId } from '@/lib/library-id';
 import { joinPeopleNames } from '@/lib/people-names';
+import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
 import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
 import { Prisma, type MediaItem } from '@prisma/client';
 import type { CollectionJson } from '@/types/movie';
 import type { SlimRecommendation } from '@/types/recommendations';
 import type {
   TmdbBelongsToCollection,
-  TmdbImage,
   TmdbList,
   TmdbListItem,
   TmdbMovieDetails,
@@ -343,48 +343,10 @@ export async function enrichExistingMediaItem(
 }
 
 // ─── Posters cache helpers ────────────────────────────────────────────────────
-// The poster picker's slim shape, as persisted in MediaItem.postersJson and
-// returned by the route; sorted by vote_average DESC, then vote_count DESC.
-//
 // TTL: TMDb's API terms (§1.C) forbid caching their data for more than 6
 // months; posters expire at 150 days to leave a month of margin. A stale read
 // re-fetches and overwrites, like the first miss.
 const POSTERS_TTL_MS = 150 * 24 * 60 * 60 * 1000;
-
-export type SlimPoster = {
-  filePath:    string;
-  iso639_1:    string | null;
-  width:       number | null;
-  height:      number | null;
-  voteAverage: number | null;
-  voteCount:   number | null;
-  // The poster's fingerprint (lib/poster-fingerprint.ts), by which the
-  // picker hides re-uploads of one poster (lib/poster-dedupe.ts). Added
-  // after the TMDb fetch, on the first picker open; absent until then and
-  // for a poster whose thumbnail could not be read.
-  hash?:       string;
-  rgb?:        [number, number, number];
-};
-
-export function transformPosters(raw: TmdbImage[] | null | undefined): SlimPoster[] {
-  const arr = Array.isArray(raw) ? raw : [];
-  return arr
-    .filter((p): p is TmdbImage & { file_path: string } => typeof p?.file_path === 'string')
-    .sort((a, b) => {
-      const va = a.vote_average ?? 0;
-      const vb = b.vote_average ?? 0;
-      if (va !== vb) return vb - va;
-      return (b.vote_count ?? 0) - (a.vote_count ?? 0);
-    })
-    .map((p) => ({
-      filePath:    p.file_path,
-      iso639_1:    p.iso_639_1 ?? null,
-      width:       p.width  ?? null,
-      height:      p.height ?? null,
-      voteAverage: p.vote_average ?? null,
-      voteCount:   p.vote_count   ?? null,
-    }));
-}
 
 // DB-first posters loader for the picker route. A row synced within
 // POSTERS_TTL_MS is served from the cache; otherwise TMDb is asked and the

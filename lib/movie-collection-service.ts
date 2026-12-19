@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
-import { transformPosters, type SlimPoster } from '@/lib/media-item-service';
+import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
 import { Prisma, type MovieCollection } from '@prisma/client';
 import type { TmdbCollection } from '@/types/tmdb';
 
