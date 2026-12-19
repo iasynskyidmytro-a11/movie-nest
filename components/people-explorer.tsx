@@ -190,7 +190,10 @@ export function PeopleExplorer() {
       return;
     }
 
-    debounceRef.current = setTimeout(async () => {
+    // The next query does not stop a request already sent. Its answer can come
+    // after a newer one, or after the box was emptied, and is dropped then.
+    let cancelled = false;
+    const search = async () => {
       setSearching(true);
       setSearchError(null);
       try {
@@ -202,21 +205,25 @@ export function PeopleExplorer() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data: { source: SearchSource; results: SearchResult[] } =
           await res.json();
+        if (cancelled) return;
         setResults(data.results ?? []);
         setSearchSource(data.source);
         setSearched(true);
       } catch (err) {
+        if (cancelled) return;
         console.error(err);
         setSearchError('Search failed. Try again.');
         setResults([]);
         setSearchSource(null);
         setSearched(true);
       } finally {
-        setSearching(false);
+        if (!cancelled) setSearching(false);
       }
-    }, 300);
+    };
+    debounceRef.current = setTimeout(() => void search(), 300);
 
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [query]);
