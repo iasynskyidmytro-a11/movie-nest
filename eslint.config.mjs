@@ -78,10 +78,29 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-floating-promises": "error",
       // JSX attributes included: React drops the promise of an event handler.
       "@typescript-eslint/no-misused-promises": "error",
+      // A value that is `any` - parsed JSON, a library without types - gets a
+      // type or a check where it enters, before anything reads it.
+      "@typescript-eslint/no-unsafe-argument": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
       "@typescript-eslint/only-throw-error": "error",
       "@typescript-eslint/prefer-promise-reject-errors": "error",
       "@typescript-eslint/switch-exhaustiveness-check": "error",
       "@typescript-eslint/use-unknown-in-catch-callback-variable": "error",
+    },
+  },
+  {
+    // A test reads an answer in order to compare it: a wrong field name fails
+    // the assertion, and a type written by hand beside it would check nothing.
+    // Vitest's own matchers (`expect.any()`) are `any` as well. The other
+    // three stay on: they stop such a value before it enters the code under
+    // test.
+    files: ["__tests__/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
     },
   },
   {
