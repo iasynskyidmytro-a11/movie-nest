@@ -21,6 +21,7 @@ import {
   getOrCreateMediaItem,
   enrichExistingMediaItem,
 } from '../lib/media-item-service';
+import type { TmdbList, TmdbListItem } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
@@ -120,7 +121,7 @@ function emptyStats(): Stats {
 
 async function processYear(year: number, args: CliArgs, stats: Stats) {
   const yearStats = emptyStats();
-  let discover: any;
+  let discover: TmdbList<TmdbListItem>;
   try {
     discover = await withRetry(
       () => discoverMoviesByYear({ year, sort: 'revenue' }),
@@ -133,7 +134,7 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
     return;
   }
 
-  const results: any[] = Array.isArray(discover?.results) ? discover.results : [];
+  const results = Array.isArray(discover?.results) ? discover.results : [];
   const top = results.slice(0, args.perYear);
   yearStats.candidates = top.length;
   stats.candidates += top.length;

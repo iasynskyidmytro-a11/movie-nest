@@ -24,6 +24,16 @@ import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
 import { Prisma, type MediaItem } from '@prisma/client';
 import type { CollectionJson } from '@/types/movie';
 import type { SlimRecommendation } from '@/types/recommendations';
+import type {
+  TmdbBelongsToCollection,
+  TmdbImage,
+  TmdbList,
+  TmdbListItem,
+  TmdbMovieDetails,
+  TmdbTVDetails,
+  TmdbVideo,
+  TmdbWatchProvidersResponse,
+} from '@/types/tmdb';
 
 export type MediaTypeKey = 'movie' | 'tv';
 
@@ -73,7 +83,7 @@ export function parseCollectionJson(raw: unknown): CollectionJson | null {
 //     it; per-row backfill scripts log and continue.
 //   - a missing or mistyped poster / backdrop path → null.
 function pickCollection(
-  raw: any,
+  raw: TmdbBelongsToCollection | null | undefined,
 ): Prisma.InputJsonValue | typeof Prisma.JsonNull {
   if (raw == null) return Prisma.JsonNull;
   if (typeof raw !== 'object') {
@@ -103,12 +113,12 @@ function pickCollection(
 // ─── MediaItem field mappers from TMDb detail responses ───────────────────────
 // TMDb → MediaItem normalization for the add-to-library and preview flows.
 
-function mediaItemFromMovieDetails(d: any) {
-  const directorNames = d.credits?.crew?.filter((c: any) => c.job === 'Director').map((c: any) => c.name) ?? [];
-  const writerNames   = d.credits?.crew?.filter((c: any) => ['Writer', 'Screenplay', 'Story'].includes(c.job)).map((c: any) => c.name) ?? [];
-  const actorNames    = d.credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c: any) => c.name) ?? [];
+function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
+  const directorNames = d.credits?.crew?.filter((c) => c.job === 'Director').map((c) => c.name) ?? [];
+  const writerNames   = d.credits?.crew?.filter((c) => ['Writer', 'Screenplay', 'Story'].includes(c.job)).map((c) => c.name) ?? [];
+  const actorNames    = d.credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c) => c.name) ?? [];
   return {
-    tmdbId:           d.id as number,
+    tmdbId:           d.id,
     imdbId:           d.external_ids?.imdb_id ?? null,
     mediaType:        'movie',
     title:            d.title as string,
@@ -120,11 +130,11 @@ function mediaItemFromMovieDetails(d: any) {
     tmdbRating:       d.vote_average ?? null,
     tmdbVoteCount:    d.vote_count ?? null,
     runtime:          d.runtime ? `${d.runtime} min` : null,
-    genre:            d.genres?.map((g: any) => g.name).join(', ') || null,
+    genre:            d.genres?.map((g) => g.name).join(', ') || null,
     director:         joinPeopleNames(uniqueNamesInOrder(directorNames)) || null,
     writer:           joinPeopleNames(uniqueNamesInOrder(writerNames)) || null,
     actors:           joinPeopleNames(uniqueNamesInOrder(actorNames)) || null,
-    country:          d.production_countries?.map((c: any) => c.name).join(', ') || null,
+    country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
     collectionJson:   pickCollection(d.belongs_to_collection),
     tmdbSyncedAt:     new Date(),
@@ -132,9 +142,9 @@ function mediaItemFromMovieDetails(d: any) {
   };
 }
 
-function mediaItemFromTVDetails(d: any) {
+function mediaItemFromTVDetails(d: TmdbTVDetails) {
   return {
-    tmdbId:           d.id as number,
+    tmdbId:           d.id,
     imdbId:           d.external_ids?.imdb_id ?? null,
     mediaType:        'tv',
     title:            d.name as string,
@@ -146,15 +156,15 @@ function mediaItemFromTVDetails(d: any) {
     tmdbRating:       d.vote_average ?? null,
     tmdbVoteCount:    d.vote_count ?? null,
     runtime:          d.episode_run_time?.[0] ? `${d.episode_run_time[0]} min` : null,
-    genre:            d.genres?.map((g: any) => g.name).join(', ') || null,
+    genre:            d.genres?.map((g) => g.name).join(', ') || null,
     director:         joinPeopleNames(uniqueNamesInOrder(
       (d.created_by ?? [])
-        .map((c: any) => c?.name)
-        .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0),
+        .map((c) => c?.name)
+        .filter((n) => typeof n === 'string' && n.length > 0),
     )) || null,
     writer:           null,
-    actors:           joinPeopleNames(uniqueNamesInOrder(d.aggregate_credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c: any) => c.name) ?? [])) || null,
-    country:          d.production_countries?.map((c: any) => c.name).join(', ') || null,
+    actors:           joinPeopleNames(uniqueNamesInOrder(d.aggregate_credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c) => c.name) ?? [])) || null,
+    country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
     tmdbSyncedAt:     new Date(),
     ...enrichmentFieldsForTV(d),
@@ -271,7 +281,9 @@ export async function enrichExistingMediaItem(
   // Stored as the same `${n} min` string used elsewhere so list/details UI
   // doesn't need a parallel parser.
   if (existing.runtime == null) {
-    const minutes = isTV ? details.episode_run_time?.[0] : details.runtime;
+    const minutes = isTV
+      ? (details as TmdbTVDetails).episode_run_time?.[0]
+      : (details as TmdbMovieDetails).runtime;
     if (typeof minutes === 'number' && minutes > 0) {
       patch.runtime = `${minutes} min`;
     }
@@ -335,19 +347,10 @@ export type SlimPoster = {
   rgb?:        [number, number, number];
 };
 
-type RawPoster = {
-  file_path?:    string;
-  iso_639_1?:    string | null;
-  width?:        number;
-  height?:       number;
-  vote_average?: number;
-  vote_count?:   number;
-};
-
-export function transformPosters(raw: unknown): SlimPoster[] {
+export function transformPosters(raw: TmdbImage[] | null | undefined): SlimPoster[] {
   const arr = Array.isArray(raw) ? raw : [];
   return arr
-    .filter((p: any): p is RawPoster & { file_path: string } => typeof p?.file_path === 'string')
+    .filter((p): p is TmdbImage & { file_path: string } => typeof p?.file_path === 'string')
     .sort((a, b) => {
       const va = a.vote_average ?? 0;
       const vb = b.vote_average ?? 0;
@@ -528,10 +531,10 @@ const RECOMMENDATIONS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // entries are dropped instead of reaching the JSON column as `undefined`.
 // ORDER IS PRESERVED: TMDb's ranking is the whole value of the endpoint.
 export function transformRecommendations(
-  raw: unknown,
+  raw: TmdbList<TmdbListItem>,
   sourceMediaType: MediaTypeKey,
 ): SlimRecommendation[] {
-  const arr = Array.isArray((raw as any)?.results) ? (raw as any).results : [];
+  const arr = Array.isArray(raw?.results) ? raw.results : [];
   const out: SlimRecommendation[] = [];
   for (const r of arr) {
     if (typeof r?.id !== 'number') continue;
@@ -617,11 +620,6 @@ export async function getRecommendationsForMediaItem(
 // slices it to the user's region.
 // TTL: 7 days, since streaming licences rotate weekly.
 
-export type TmdbWatchProvidersResponse = {
-  id?: number;
-  results?: Record<string, unknown>;
-};
-
 const WATCH_PROVIDERS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // DB-first watch-providers loader, with the contract of `getPostersForMediaItem`:
@@ -694,7 +692,7 @@ export async function refreshMediaItem(
   // refresh trailer/posters; their failure must NOT block the details
   // refresh or trigger a soft-delete (a missing title fails `details` too).
   const isTV = mediaType === 'tv';
-  let details: any;
+  let details: TmdbMovieDetails | TmdbTVDetails;
   try {
     details = isTV ? await getTVDetails(tmdbId) : await getMovieDetails(tmdbId);
   } catch (err) {
@@ -709,7 +707,7 @@ export async function refreshMediaItem(
   // Videos (trailer) - NON-CRITICAL, degrades on ANY error (e.g. a CDN serving
   // JSONP instead of JSON makes res.json() throw). The existing trailer then
   // stays: pickBestTrailer(null) is null, and spreading null writes nothing.
-  let videos: any = null;
+  let videos: TmdbList<TmdbVideo> | null = null;
   try {
     videos = isTV ? await getTVVideos(tmdbId) : await getMovieVideos(tmdbId);
   } catch (err) {
@@ -787,10 +785,10 @@ type PersonCreditEntry = {
   department: string | null;
 };
 
-function pickPeopleFromMovie(d: any): PersonCreditEntry[] {
+function pickPeopleFromMovie(d: TmdbMovieDetails): PersonCreditEntry[] {
   const entries: PersonCreditEntry[] = [];
-  const crew = (d?.credits?.crew ?? []) as any[];
-  const cast = ((d?.credits?.cast ?? []) as any[]).slice(0, MAX_CAST_PER_MEDIA);
+  const crew = d?.credits?.crew ?? [];
+  const cast = (d?.credits?.cast ?? []).slice(0, MAX_CAST_PER_MEDIA);
 
   const directors = crew.filter((c) => c?.job === 'Director');
   const writers = crew.filter((c) =>
@@ -824,14 +822,14 @@ function pickPeopleFromMovie(d: any): PersonCreditEntry[] {
   return entries;
 }
 
-function pickPeopleFromTV(d: any): PersonCreditEntry[] {
+function pickPeopleFromTV(d: TmdbTVDetails): PersonCreditEntry[] {
   const entries: PersonCreditEntry[] = [];
-  const creators = (d?.created_by ?? []) as any[];
+  const creators = d?.created_by ?? [];
   // aggregate_credits cast entries hold one person + roles[]; we take the
   // first/main role per cast member so PersonCredit stays at most one row
   // per (person, title) for ingestion-time sync. Multi-role detail is the
   // job of the deeper /people import flow, not this lightweight enrichment.
-  const cast = ((d?.aggregate_credits?.cast ?? []) as any[]).slice(0, MAX_CAST_PER_MEDIA);
+  const cast = (d?.aggregate_credits?.cast ?? []).slice(0, MAX_CAST_PER_MEDIA);
 
   for (const c of creators) {
     if (typeof c?.id !== 'number' || typeof c?.name !== 'string' || typeof c?.credit_id !== 'string') continue;
@@ -870,7 +868,7 @@ function parseTmdbReleaseDate(s: string | null | undefined): Date | null {
 
 export async function syncPeopleCreditsForMediaItem(
   mediaItem: MediaItem,
-  tmdbDetails: any,
+  tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<void> {
   const entries = mediaItem.mediaType === 'tv'
     ? pickPeopleFromTV(tmdbDetails)
@@ -952,7 +950,7 @@ export async function syncPeopleCreditsForMediaItem(
 // UPDATE. Never touches UserMedia; the caller handles TMDB errors.
 export async function refreshCastAndCreators(
   mediaItem: MediaItem,
-  tmdbDetails: any,
+  tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<'updated' | 'unchanged'> {
   const isTV = mediaItem.mediaType === 'tv';
   const fresh = isTV
@@ -1341,25 +1339,6 @@ export type FindTmdbMovieMatchResult =
   | TmdbMovieAmbiguous
   | null;
 
-interface TmdbHit {
-  id?: number;
-  title?: string;
-  release_date?: string;
-  vote_count?: number;
-  popularity?: number;
-}
-
-/** TV-specific TMDB hit shape — `/search/tv` uses `name` + `first_air_date`
- *  instead of `title` + `release_date`. Used only by the Pass 3 TV
- *  fallback in `runTmdbMovieMatch` (movie-first; TV only on no-match). */
-interface TmdbTvHit {
-  id?: number;
-  name?: string;
-  first_air_date?: string;
-  vote_count?: number;
-  popularity?: number;
-}
-
 // ── Cache TTLs (per status) ─────────────────────────────────────────────────
 // A confirmed match is stable, but a no-match may become a hit once TMDB
 // indexes a new film. Title-mismatch and ambiguous results may improve as
@@ -1424,14 +1403,14 @@ function dbCandidateYear(c: {
 }
 
 /** The TMDB hit's year from `release_date`, or null if missing or unparseable. */
-function tmdbReleaseYear(c: TmdbHit): number | null {
+function tmdbReleaseYear(c: TmdbListItem): number | null {
   const s = (c.release_date ?? '').slice(0, 4);
   if (!/^\d{4}$/.test(s)) return null;
   return parseInt(s, 10);
 }
 
 /** TV counterpart of `tmdbReleaseYear`: the year of `first_air_date`, or null. */
-function tmdbFirstAirYear(c: TmdbTvHit): number | null {
+function tmdbFirstAirYear(c: TmdbListItem): number | null {
   const s = (c.first_air_date ?? '').slice(0, 4);
   if (!/^\d{4}$/.test(s)) return null;
   return parseInt(s, 10);
@@ -1453,14 +1432,9 @@ async function tryTvFallback(
   title: string,
   year: number,
 ): Promise<FindTmdbMovieMatchResult> {
-  const resp = (await searchTvByTitle(title, year)) as
-    | { results?: TmdbTvHit[] }
-    | null;
-  const hits =
-    resp && Array.isArray(resp.results) ? resp.results : [];
-  const scored = hits
+  const scored = extractHits(await searchTvByTitle(title, year))
     .filter(
-      (c): c is TmdbTvHit & { id: number } =>
+      (c): c is TmdbListItem & { id: number } =>
         typeof c.id === 'number' &&
         (c.vote_count ?? 0) >= TMDB_MIN_VOTE_COUNT_WITH_YEAR &&
         (c.popularity ?? 0) >= TMDB_MIN_POPULARITY_WITH_YEAR &&
@@ -1468,7 +1442,7 @@ async function tryTvFallback(
     )
     .map((hit) => ({ hit, year: tmdbFirstAirYear(hit) }))
     .filter(
-      (s): s is { hit: TmdbTvHit & { id: number }; year: number } =>
+      (s): s is { hit: TmdbListItem & { id: number }; year: number } =>
         s.year !== null && Math.abs(s.year - year) <= YEAR_TOLERANCE,
     );
 
@@ -1646,7 +1620,7 @@ async function runTmdbMovieMatch(
   // ── Pass 1: year-filtered ───────────────────────────────────────────────
   const firstResp = await searchMovieByTitle(title, year);
   const firstHits = extractHits(firstResp).filter(
-    (c): c is TmdbHit & { id: number } =>
+    (c): c is TmdbListItem & { id: number } =>
       typeof c.id === 'number' &&
       (c.vote_count ?? 0) >= TMDB_MIN_VOTE_COUNT_WITH_YEAR &&
       (c.popularity ?? 0) >= TMDB_MIN_POPULARITY_WITH_YEAR,
@@ -1736,14 +1710,14 @@ async function runTmdbMovieMatch(
   const fallbackResp = await searchMovieByTitle(title);
   const scored = extractHits(fallbackResp)
     .filter(
-      (c): c is TmdbHit & { id: number } =>
+      (c): c is TmdbListItem & { id: number } =>
         typeof c.id === 'number' &&
         (c.vote_count ?? 0) >= TMDB_MIN_VOTE_COUNT_NO_YEAR &&
         (c.popularity ?? 0) >= TMDB_MIN_POPULARITY_NO_YEAR,
     )
     .map((hit) => ({ hit, year: tmdbReleaseYear(hit) }))
     .filter(
-      (s): s is { hit: TmdbHit & { id: number }; year: number } =>
+      (s): s is { hit: TmdbListItem & { id: number }; year: number } =>
         s.year !== null && Math.abs(s.year - year) <= YEAR_TOLERANCE,
     );
 
@@ -1839,10 +1813,8 @@ function isPopularityAmbiguous(popularitiesDesc: number[]): boolean {
   return second / top >= AMBIGUITY_POPULARITY_RATIO;
 }
 
-function extractHits(resp: unknown): TmdbHit[] {
-  return Array.isArray((resp as { results?: TmdbHit[] } | null)?.results)
-    ? (resp as { results: TmdbHit[] }).results
-    : [];
+function extractHits(resp: TmdbList<TmdbListItem>): TmdbListItem[] {
+  return Array.isArray(resp?.results) ? resp.results : [];
 }
 
 // ── TMDB search cache ───────────────────────────────────────────────────────

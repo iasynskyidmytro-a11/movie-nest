@@ -11,6 +11,7 @@ import {
   type TopMovieItem,
 } from '@/lib/ranking-service';
 import { noStore } from '@/lib/no-store';
+import type { TmdbList, TmdbListItem } from '@/types/tmdb';
 
 // ─── GET /api/movies/top-by-year ──────────────────────────────────────────────
 // Top N movies of one release year, by TMDb rating or revenue. Read-only: no
@@ -141,7 +142,7 @@ async function respondFromTmdbDiscover(
   sort: 'rating' | 'revenue',
   limit: number,
 ): Promise<NextResponse> {
-  let discover: any;
+  let discover: TmdbList<TmdbListItem>;
   try {
     discover = await discoverMoviesByYear({ year, sort });
   } catch (err) {
@@ -152,7 +153,7 @@ async function respondFromTmdbDiscover(
     );
   }
 
-  const results: any[] = Array.isArray(discover?.results) ? discover.results : [];
+  const results = Array.isArray(discover?.results) ? discover.results : [];
   const top = results.slice(0, limit);
 
   const tmdbIds = top

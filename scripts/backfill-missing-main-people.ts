@@ -15,6 +15,7 @@ import { PrismaClient } from '@prisma/client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
 import { syncPeopleCreditsForMediaItem } from '../lib/media-item-service';
 import { splitPeopleNames } from '../lib/people-names';
+import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
@@ -79,7 +80,7 @@ async function findMissingNames(
 async function fetchTmdbDetails(
   tmdbId: number,
   mediaType: MediaTypeKey,
-): Promise<any> {
+): Promise<TmdbMovieDetails | TmdbTVDetails> {
   return mediaType === 'tv' ? getTVDetails(tmdbId) : getMovieDetails(tmdbId);
 }
 

@@ -15,6 +15,7 @@ import {
 } from '@/lib/person-cache';
 import type { Person as PersonRow, PersonCredit } from '@prisma/client';
 import { noStore } from '@/lib/no-store';
+import type { TmdbPersonCombinedCredits, TmdbPersonDetails } from '@/types/tmdb';
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -113,7 +114,7 @@ function fromDbRow(row: PersonRow): PersonResponse['person'] {
   };
 }
 
-function fromTmdbDetails(details: any): PersonResponse['person'] {
+function fromTmdbDetails(details: TmdbPersonDetails): PersonResponse['person'] {
   return {
     tmdbPersonId: details.id,
     name: details.name,
@@ -171,15 +172,15 @@ function fromDbCredits(rows: PersonCredit[]): PersonResponse['credits'] {
   };
 }
 
-function formatCredits(credits: any): PersonResponse['credits'] {
+function formatCredits(credits: TmdbPersonCombinedCredits): PersonResponse['credits'] {
   // Apply the same relevance filter used at refresh-time so live TMDB fallback
   // responses are no noisier than the cached DB ones.
-  const rawCast: any[] = Array.isArray(credits?.cast) ? credits.cast : [];
-  const rawCrew: any[] = Array.isArray(credits?.crew) ? credits.crew : [];
+  const rawCast = Array.isArray(credits?.cast) ? credits.cast : [];
+  const rawCrew = Array.isArray(credits?.crew) ? credits.crew : [];
   return {
     cast: rawCast
       .filter((c) => isRelevantCredit(c, 'cast'))
-      .map((c: any) => ({
+      .map((c) => ({
         tmdbId: c.id,
         mediaType: c.media_type,
         title: c.title ?? c.name ?? '',
@@ -194,7 +195,7 @@ function formatCredits(credits: any): PersonResponse['credits'] {
       })),
     crew: rawCrew
       .filter((c) => isRelevantCredit(c, 'crew'))
-      .map((c: any) => ({
+      .map((c) => ({
         tmdbId: c.id,
         mediaType: c.media_type,
         title: c.title ?? c.name ?? '',

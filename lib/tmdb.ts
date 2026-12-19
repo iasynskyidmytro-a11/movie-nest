@@ -1,4 +1,17 @@
 import pLimit from 'p-limit';
+import type {
+  TmdbCollection,
+  TmdbImages,
+  TmdbList,
+  TmdbListItem,
+  TmdbMovieDetails,
+  TmdbPersonCombinedCredits,
+  TmdbPersonDetails,
+  TmdbPersonListItem,
+  TmdbTVDetails,
+  TmdbVideo,
+  TmdbWatchProvidersResponse,
+} from '@/types/tmdb';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
@@ -74,17 +87,19 @@ function parseRetryAfterMs(header: string | null): number {
   return Math.min(seconds * 1000, MAX_BACKOFF_MS) + jitter();
 }
 
-async function tmdbFetch(
+// `T` is what TMDb documents for the endpoint; the answer is not checked
+// against it (types/tmdb.ts).
+async function tmdbFetch<T>(
   endpoint: string,
   options?: { revalidate?: number },
-): Promise<any> {
-  return limiter(() => tmdbFetchInner(endpoint, options));
+): Promise<T> {
+  return limiter(() => tmdbFetchInner<T>(endpoint, options));
 }
 
-async function tmdbFetchInner(
+async function tmdbFetchInner<T>(
   endpoint: string,
   options?: { revalidate?: number },
-): Promise<any> {
+): Promise<T> {
   const token = process.env.TMDB_API_TOKEN;
   if (!token) throw new Error('TMDB_API_TOKEN is not set');
 
@@ -119,7 +134,7 @@ async function tmdbFetchInner(
       throw err;
     }
 
-    if (res.ok) return res.json();
+    if (res.ok) return res.json() as Promise<T>;
 
     // 429 — TMDB explicitly tells us how long to wait via Retry-After.
     if (res.status === 429 && attempt < MAX_RETRIES) {
@@ -150,7 +165,7 @@ async function tmdbFetchInner(
   throw new Error(`TMDb request failed: retries exhausted on ${endpoint}`);
 }
 
-export async function multiSearch(query: string): Promise<any> {
+export async function multiSearch(query: string): Promise<TmdbList<TmdbListItem>> {
   return tmdbFetch(
     `/search/multi?query=${encodeURIComponent(query)}&include_adult=false&language=en-US&page=1`
   );
@@ -163,7 +178,7 @@ export async function multiSearch(query: string): Promise<any> {
 export async function searchMovieByTitle(
   query: string,
   year?: number,
-): Promise<any> {
+): Promise<TmdbList<TmdbListItem>> {
   const params = new URLSearchParams({
     query,
     include_adult: 'false',
@@ -177,7 +192,7 @@ export async function searchMovieByTitle(
 export async function searchTvByTitle(
   query: string,
   year?: number,
-): Promise<any> {
+): Promise<TmdbList<TmdbListItem>> {
   const params = new URLSearchParams({
     query,
     include_adult: 'false',
@@ -193,20 +208,20 @@ export async function searchTvByTitle(
 // pages as one list: a page holds 20 entries, some of them people, so one
 // page cannot fill the panel's 24 titles. Either page failing fails the
 // call - a short list is never passed off as complete.
-export async function fetchTrendingWeek(): Promise<any> {
+export async function fetchTrendingWeek(): Promise<TmdbList<TmdbListItem>> {
   const pages = await Promise.all(
-    [1, 2].map((page) => tmdbFetch(`/trending/all/week?language=en-US&page=${page}`)),
+    [1, 2].map((page) => tmdbFetch<TmdbList<TmdbListItem>>(`/trending/all/week?language=en-US&page=${page}`)),
   );
   return {
     results: pages.flatMap((page) => (Array.isArray(page?.results) ? page.results : [])),
   };
 }
 
-export async function getMovieDetails(tmdbId: number): Promise<any> {
+export async function getMovieDetails(tmdbId: number): Promise<TmdbMovieDetails> {
   return tmdbFetch(`/movie/${tmdbId}?append_to_response=credits,external_ids`);
 }
 
-export async function getTVDetails(tmdbId: number): Promise<any> {
+export async function getTVDetails(tmdbId: number): Promise<TmdbTVDetails> {
   return tmdbFetch(`/tv/${tmdbId}?append_to_response=aggregate_credits,external_ids`);
 }
 
@@ -218,7 +233,7 @@ export async function getTVDetails(tmdbId: number): Promise<any> {
 // default poster is auto-picked from them (`pickBestImage`), and the poster
 // picker offers every language, so `include_image_language` is deliberately
 // left out.
-export async function getCollection(collectionId: number): Promise<any> {
+export async function getCollection(collectionId: number): Promise<TmdbCollection> {
   return tmdbFetch(`/collection/${collectionId}?language=en-US&append_to_response=images`);
 }
 
@@ -227,7 +242,7 @@ export async function getCollection(collectionId: number): Promise<any> {
 export async function fetchMediaImages(
   tmdbId: number,
   mediaType: 'movie' | 'tv',
-): Promise<any> {
+): Promise<TmdbImages> {
   // No `include_image_language` filter — the picker UI offers chips so the
   // user can narrow the set themselves, and pre-filtering at the API level
   // would hide options TMDB has but we'd never show.
@@ -241,7 +256,7 @@ export async function fetchMediaImages(
 export async function fetchWatchProviders(
   tmdbId: number,
   mediaType: 'movie' | 'tv',
-): Promise<any> {
+): Promise<TmdbWatchProvidersResponse> {
   return tmdbFetch(`/${mediaType}/${tmdbId}/watch/providers`);
 }
 
@@ -254,7 +269,7 @@ export async function fetchWatchProviders(
 export async function fetchRecommendations(
   tmdbId: number,
   mediaType: 'movie' | 'tv',
-): Promise<any> {
+): Promise<TmdbList<TmdbListItem>> {
   return tmdbFetch(`/${mediaType}/${tmdbId}/recommendations?language=en-US&page=1`);
 }
 
@@ -303,7 +318,7 @@ export function buildPosterUrl(
   return `${TMDB_IMAGE_BASE}/${size}${path}`;
 }
 
-export async function getMovieVideos(tmdbId: number): Promise<any> {
+export async function getMovieVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {
   return tmdbFetch(`/movie/${tmdbId}/videos?language=en-US`);
 }
 
@@ -317,7 +332,7 @@ export async function discoverMoviesByYear(args: {
   sort: 'rating' | 'revenue' | 'votes';
   voteCountGte?: number;
   page?: number;
-}): Promise<any> {
+}): Promise<TmdbList<TmdbListItem>> {
   const page = args.page != null && args.page > 0 ? args.page : 1;
   const params = new URLSearchParams({
     primary_release_year: String(args.year),
@@ -336,7 +351,7 @@ export async function discoverMoviesByYear(args: {
   return tmdbFetch(`/discover/movie?${params.toString()}`, { revalidate: 86400 });
 }
 
-export async function getTVVideos(tmdbId: number): Promise<any> {
+export async function getTVVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {
   return tmdbFetch(`/tv/${tmdbId}/videos?language=en-US`);
 }
 
@@ -350,7 +365,7 @@ export async function discoverTVByDecade(args: {
   voteCountGte?: number;
   page?:         number;
   sortBy?:       'rating' | 'votes';
-}): Promise<any> {
+}): Promise<TmdbList<TmdbListItem>> {
   const startYear = args.decade;
   const endYear   = args.decade + 9;
   const page      = args.page != null && args.page > 0 ? args.page : 1;
@@ -369,19 +384,19 @@ export async function discoverTVByDecade(args: {
 
 // ─── People ───────────────────────────────────────────────────────────────────
 
-export async function searchPerson(query: string): Promise<any> {
+export async function searchPerson(query: string): Promise<TmdbList<TmdbPersonListItem>> {
   return tmdbFetch(
     `/search/person?query=${encodeURIComponent(query)}&include_adult=false&language=en-US&page=1`
   );
 }
 
-export async function getPersonDetails(tmdbPersonId: number): Promise<any> {
+export async function getPersonDetails(tmdbPersonId: number): Promise<TmdbPersonDetails> {
   return tmdbFetch(
     `/person/${tmdbPersonId}?append_to_response=external_ids&language=en-US`
   );
 }
 
-export async function getPersonCombinedCredits(tmdbPersonId: number): Promise<any> {
+export async function getPersonCombinedCredits(tmdbPersonId: number): Promise<TmdbPersonCombinedCredits> {
   return tmdbFetch(`/person/${tmdbPersonId}/combined_credits?language=en-US`);
 }
 
@@ -395,7 +410,7 @@ export interface TrailerMeta {
 }
 
 // Score a single video candidate — higher is better.
-function scoreVideo(v: any): number {
+function scoreVideo(v: TmdbVideo): number {
   let score = 0;
   if (v.site === 'YouTube')  score += 100;
   if (v.type === 'Trailer')  score += 50;
@@ -409,12 +424,14 @@ function scoreVideo(v: any): number {
  * Pick the best trailer from a TMDb videos response.
  * Returns null if no suitable candidate is found.
  */
-export function pickBestTrailer(videosResponse: any): TrailerMeta | null {
-  const results: any[] = videosResponse?.results ?? [];
+export function pickBestTrailer(videosResponse: TmdbList<TmdbVideo> | null): TrailerMeta | null {
+  const results = videosResponse?.results ?? [];
   if (results.length === 0) return null;
 
   // Filter: must have a key and be on YouTube or at least have a key
-  const candidates = results.filter((v) => v.key && v.site && v.type);
+  const candidates = results.filter(
+    (v): v is TmdbVideo & { key: string; site: string; type: string } => Boolean(v.key && v.site && v.type),
+  );
   if (candidates.length === 0) return null;
 
   // Sort by score desc, then by published_at desc (newest first) as tiebreaker

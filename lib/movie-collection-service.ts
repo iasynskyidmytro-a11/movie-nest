@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
 import { transformPosters, type SlimPoster } from '@/lib/media-item-service';
 import { Prisma, type MovieCollection } from '@prisma/client';
+import type { TmdbCollection } from '@/types/tmdb';
 
 // Slim part shape stored in `MovieCollection.partsJson` (design:
 // docs/project-context/DATABASE.md, "`MovieCollection` and `UserMovieCollection`").
@@ -163,7 +164,7 @@ function pickBestImage(images: unknown, fallback: string | null): string | null 
 // with a chronological parts list. A malformed outer field throws, so
 // upstream drift surfaces loudly; malformed parts are dropped. Used only
 // through `getCollectionWithRefresh` below.
-export function mapTmdbToMovieCollectionRow(tmdb: any): MappedCollectionRow {
+export function mapTmdbToMovieCollectionRow(tmdb: TmdbCollection): MappedCollectionRow {
   if (!tmdb || typeof tmdb !== 'object') {
     throw new Error('TMDb /collection response is not an object');
   }
@@ -177,11 +178,11 @@ export function mapTmdbToMovieCollectionRow(tmdb: any): MappedCollectionRow {
   // include_adult=false), and an all-adult collection ends with no parts,
   // so the >= 2 released-parts rule keeps it off every franchise surface.
   // A part without the `adult` field counts as not adult.
-  const rawParts: unknown = (Array.isArray(tmdb.parts) ? tmdb.parts : []).filter(
-    (p: any) => !(p && typeof p === 'object' && p.adult === true),
+  const rawParts = (Array.isArray(tmdb.parts) ? tmdb.parts : []).filter(
+    (p) => !(p && typeof p === 'object' && p.adult === true),
   );
-  const parts: MovieCollectionPart[] = (rawParts as any[]).flatMap(
-    (p: any): MovieCollectionPart[] => {
+  const parts: MovieCollectionPart[] = rawParts.flatMap(
+    (p): MovieCollectionPart[] => {
       if (!p || typeof p !== 'object') return [];
       if (typeof p.id !== 'number') return [];
       if (typeof p.title !== 'string') return [];

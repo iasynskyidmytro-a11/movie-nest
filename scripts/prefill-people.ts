@@ -5,6 +5,7 @@ loadDotenv({ path: '.env.local' });
 import { PrismaClient } from '@prisma/client';
 import { searchPerson } from '../lib/tmdb';
 import { splitPeopleNames } from '../lib/people-names';
+import type { TmdbPersonListItem } from '../types/tmdb';
 
 const prisma = new PrismaClient();
 
@@ -64,7 +65,8 @@ async function resolveAndUpsert(
   }
 
   const candidates = (data?.results ?? []).filter(
-    (p: any) => p && typeof p.id === 'number' && typeof p.name === 'string'
+    (p): p is TmdbPersonListItem & { id: number; name: string } =>
+      p && typeof p.id === 'number' && typeof p.name === 'string'
   );
   if (candidates.length === 0) return { kind: 'no-match' };
 
@@ -72,7 +74,7 @@ async function resolveAndUpsert(
     Array.from(sources).map((s) => DEPT_FOR_SOURCE[s])
   );
   const preferred = candidates.find(
-    (p: any) =>
+    (p) =>
       typeof p.known_for_department === 'string' &&
       preferredDepts.has(p.known_for_department)
   );

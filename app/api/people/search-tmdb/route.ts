@@ -18,20 +18,20 @@ export async function POST(request: Request) {
 
     const data = await searchPerson(query);
     const results = (data?.results ?? [])
-      .filter((p: any) => p && typeof p.id === 'number' && typeof p.name === 'string')
+      .filter((p) => p && typeof p.id === 'number' && typeof p.name === 'string')
       .slice(0, 20)
-      .map((p: any) => ({
-        tmdbPersonId: p.id as number,
-        name: p.name as string,
-        profilePath: (p.profile_path as string | null) ?? null,
-        knownForDepartment: (p.known_for_department as string | null) ?? null,
-        popularity: (p.popularity as number | null) ?? null,
+      .map((p) => ({
+        tmdbPersonId: p.id,
+        name: p.name,
+        profilePath: p.profile_path ?? null,
+        knownForDepartment: p.known_for_department ?? null,
+        popularity: p.popularity ?? null,
         knownFor: (Array.isArray(p.known_for) ? p.known_for : [])
           .slice(0, 3)
-          .map((k: any) => ({
-            tmdbId: k.id as number,
-            mediaType: k.media_type as string,
-            title: (k.title ?? k.name ?? '') as string,
+          .map((k) => ({
+            tmdbId: k.id,
+            mediaType: k.media_type,
+            title: k.title ?? k.name ?? '',
             year:
               (k.release_date ?? k.first_air_date ?? '')
                 .toString()

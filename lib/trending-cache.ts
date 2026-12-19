@@ -7,21 +7,9 @@
 
 import { fetchTrendingWeek, buildPosterUrl } from '@/lib/tmdb';
 import { buildLibraryId } from '@/lib/library-id';
+import type { TmdbListItem } from '@/types/tmdb';
 
 export const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-
-type TmdbItem = {
-  id?: number;
-  media_type?: string;
-  title?: string;
-  name?: string;
-  overview?: string;
-  release_date?: string;
-  first_air_date?: string;
-  poster_path?: string | null;
-  vote_average?: number;
-  vote_count?: number;
-};
 
 export type TrendingItem = {
   id: string;
@@ -48,13 +36,13 @@ let inFlight: Promise<TrendingItem[]> | null = null;
 // 24 fills whole rows of the six-column grid on wide screens.
 const TRENDING_LIMIT = 24;
 
-function transformResults(raw: TmdbItem[]): TrendingItem[] {
+function transformResults(raw: TmdbListItem[]): TrendingItem[] {
   // The list comes from two TMDb pages fetched separately; a title that
   // moves between them while they are fetched would arrive twice.
   const seen = new Set<string>();
   return raw
     .filter((it) => it.media_type === 'movie' || it.media_type === 'tv')
-    .filter((it): it is TmdbItem & { id: number; media_type: 'movie' | 'tv' } =>
+    .filter((it): it is TmdbListItem & { id: number; media_type: 'movie' | 'tv' } =>
       typeof it.id === 'number',
     )
     .filter((it) => {
@@ -99,7 +87,7 @@ export async function getCachedTrending(): Promise<TrendingItem[]> {
   inFlight = (async () => {
     try {
       const data = await fetchTrendingWeek();
-      const raw: TmdbItem[] = Array.isArray(data?.results) ? data.results : [];
+      const raw = Array.isArray(data?.results) ? data.results : [];
       const items = transformResults(raw);
       cache = { items, cachedAt: Date.now() };
       return items;

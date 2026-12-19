@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma';
 import { buildLibraryId } from '@/lib/library-id';
 import { multiSearch } from '@/lib/tmdb';
 import type { MediaTypeKey } from '@/lib/media-item-service';
+import type { TmdbListItem } from '@/types/tmdb';
 
 // SUFFICIENT_LOCAL_HITS: this many local hits skip TMDB entirely (raising it
 // means more TMDB calls and richer results). DESIRED_TOTAL: cap on the merged
@@ -161,12 +162,12 @@ export async function searchWithFallback(args: {
     const localKeys = new Set(localHits.map((h) => `${h.mediaType}-${h.tmdbId}`));
 
     tmdbHits = (tmdbResponse?.results ?? [])
-      .filter((item: any): item is TmdbSearchItem =>
+      .filter((item): item is TmdbSearchItem =>
         item != null &&
         typeof item.id === 'number' &&
         (item.media_type === 'movie' || item.media_type === 'tv'),
       )
-      .filter((item: TmdbSearchItem) => !localKeys.has(`${item.media_type}-${item.id}`))
+      .filter((item) => !localKeys.has(`${item.media_type}-${item.id}`))
       .map(tmdbItemToHit);
 
     if (year != null) {
@@ -190,17 +191,7 @@ export async function searchWithFallback(args: {
   };
 }
 
-interface TmdbSearchItem {
-  id:               number;
-  media_type:       'movie' | 'tv';
-  title?:           string;
-  name?:            string;
-  overview?:        string;
-  release_date?:    string;
-  first_air_date?:  string;
-  poster_path?:     string | null;
-  vote_average?:    number;
-}
+type TmdbSearchItem = TmdbListItem & { id: number; media_type: 'movie' | 'tv' };
 
 function tmdbItemToHit(item: TmdbSearchItem): MediaSearchHit {
   const isTV       = item.media_type === 'tv';

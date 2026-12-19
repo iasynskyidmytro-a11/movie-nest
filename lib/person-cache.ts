@@ -5,6 +5,7 @@ import {
   TmdbHttpError,
 } from '@/lib/tmdb';
 import type { Person } from '@prisma/client';
+import type { TmdbPersonCredit } from '@/types/tmdb';
 
 const DETAILS_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -115,10 +116,16 @@ function isSelfAppearance(character: unknown): boolean {
   return false;
 }
 
-// Accepts both TMDB raw shape (`release_date` / `first_air_date`) and our
-// DB/API normalised shape (`releaseDate`). Empty strings, "0000-00-00" stubs,
-// and missing values all count as "no real date" → filter out.
-function hasReleaseDate(item: any): boolean {
+// Both TMDB raw shape (`release_date` / `first_air_date`) and our DB/API
+// normalised shape (`releaseDate`).
+type CreditLike = Partial<TmdbPersonCredit> & {
+  mediaType?: string;
+  releaseDate?: string | Date | null;
+};
+
+// Empty strings, "0000-00-00" stubs, and missing values all count as "no
+// real date" → filter out.
+function hasReleaseDate(item: CreditLike): boolean {
   const candidates = [
     item?.release_date,
     item?.first_air_date,
@@ -138,7 +145,7 @@ function hasReleaseDate(item: any): boolean {
 // Credits with a future release date represent announced/scheduled projects
 // that haven't actually been released yet. They have no useful filmography
 // value until they ship — exclude them.
-function isReleased(item: any): boolean {
+function isReleased(item: CreditLike): boolean {
   const date =
     item?.release_date ?? item?.first_air_date ?? item?.releaseDate;
 
@@ -154,7 +161,7 @@ function isReleased(item: any): boolean {
 // Accepts the raw TMDB combined_credits item plus the bucket it came from.
 // Returns true if the credit is worth keeping in the filmography view.
 export function isRelevantCredit(
-  item: any,
+  item: CreditLike | null | undefined,
   kind: 'cast' | 'crew'
 ): boolean {
   if (!item) return false;
@@ -181,7 +188,7 @@ export function isRelevantCredit(
   return false;
 }
 
-function buildCastRow(c: any): CreditInsert | null {
+function buildCastRow(c: TmdbPersonCredit): CreditInsert | null {
   if (!c?.credit_id || typeof c.id !== 'number') return null;
   return {
     tmdbCreditId: String(c.credit_id),
@@ -203,7 +210,7 @@ function buildCastRow(c: any): CreditInsert | null {
   };
 }
 
-function buildCrewRow(c: any): CreditInsert | null {
+function buildCrewRow(c: TmdbPersonCredit): CreditInsert | null {
   if (!c?.credit_id || typeof c.id !== 'number') return null;
   return {
     tmdbCreditId: String(c.credit_id),
@@ -252,8 +259,8 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
       // Noise (talk shows, self-appearances) is filtered before rows are built.
       // tmdbCreditId is globally unique in TMDB; dedup in case one credit_id
       // appears in both arrays.
-      const rawCast: any[] = Array.isArray(credits?.cast) ? credits.cast : [];
-      const rawCrew: any[] = Array.isArray(credits?.crew) ? credits.crew : [];
+      const rawCast = Array.isArray(credits?.cast) ? credits.cast : [];
+      const rawCrew = Array.isArray(credits?.crew) ? credits.crew : [];
       const filteredCast = rawCast.filter((c) => isRelevantCredit(c, 'cast'));
       const filteredCrew = rawCrew.filter((c) => isRelevantCredit(c, 'crew'));
       const originalTotal = rawCast.length + rawCrew.length;

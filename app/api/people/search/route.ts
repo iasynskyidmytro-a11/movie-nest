@@ -53,13 +53,13 @@ export async function POST(request: Request) {
     // Step 2 — TMDB fallback (no auto-import)
     const data = await searchPerson(query);
     const tmdbResults = (data?.results ?? [])
-      .filter((p: any) => p && typeof p.id === 'number' && typeof p.name === 'string')
+      .filter((p) => p && typeof p.id === 'number' && typeof p.name === 'string')
       .slice(0, 20)
-      .map((p: any) => ({
-        tmdbPersonId: p.id as number,
-        name: p.name as string,
-        profilePath: (p.profile_path as string | null) ?? null,
-        knownForDept: (p.known_for_department as string | null) ?? null,
+      .map((p) => ({
+        tmdbPersonId: p.id,
+        name: p.name,
+        profilePath: p.profile_path ?? null,
+        knownForDept: p.known_for_department ?? null,
       }));
 
     return NextResponse.json({ source: 'tmdb', results: tmdbResults });

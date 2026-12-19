@@ -171,7 +171,7 @@ async function collectPass(
             : discoverTVByDecade({ decade: year, page }),
       `discover ${mediaType}/${year}/${order} page=${page}`,
     );
-    const results: any[] = Array.isArray(response?.results) ? response.results : [];
+    const results = Array.isArray(response?.results) ? response.results : [];
     for (const r of results) {
       if (typeof r?.id !== 'number') continue;
       out.push({

@@ -11,6 +11,7 @@ loadDotenv({ path: '.env.local' });
 import { PrismaClient } from '@prisma/client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
 import { syncPeopleCreditsForMediaItem } from '../lib/media-item-service';
+import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
@@ -27,7 +28,7 @@ async function hasAnyCredits(tmdbId: number, mediaType: string): Promise<boolean
 async function fetchTmdbDetails(
   tmdbId: number,
   mediaType: MediaTypeKey,
-): Promise<any> {
+): Promise<TmdbMovieDetails | TmdbTVDetails> {
   return mediaType === 'tv' ? getTVDetails(tmdbId) : getMovieDetails(tmdbId);
 }
 

@@ -15,6 +15,7 @@ vi.mock('@/lib/tmdb', () => ({
 import { searchWithFallback, searchLocalMedia } from '@/lib/media-search';
 import { prisma } from '@/lib/prisma';
 import { multiSearch } from '@/lib/tmdb';
+import type { TmdbListItem } from '@/types/tmdb';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -255,16 +256,16 @@ describe('searchWithFallback', () => {
 
   it('drops TMDB items with malformed shape (missing id, wrong media_type)', async () => {
     vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
-    vi.mocked(multiSearch).mockResolvedValue({
-      results: [
-        { id: 1, media_type: 'movie', title: 'OK' },
-        { media_type: 'movie', title: 'no id' },                  // dropped
-        { id: 'x', media_type: 'movie', title: 'string id' },     // dropped
-        { id: 2, media_type: 'person', name: 'Person' },          // dropped
-        null,                                                      // dropped
-        { id: 3, media_type: 'tv', name: 'OK TV' },
-      ],
-    });
+    const results: unknown[] = [
+      { id: 1, media_type: 'movie', title: 'OK' },
+      { media_type: 'movie', title: 'no id' },                  // dropped
+      { id: 'x', media_type: 'movie', title: 'string id' },     // dropped
+      { id: 2, media_type: 'person', name: 'Person' },          // dropped
+      null,                                                      // dropped
+      { id: 3, media_type: 'tv', name: 'OK TV' },
+    ];
+    // Not what TMDb documents, which is the point: hence the cast.
+    vi.mocked(multiSearch).mockResolvedValue({ results: results as TmdbListItem[] });
 
     const result = await searchWithFallback({ query: 'x' });
 

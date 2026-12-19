@@ -21,6 +21,7 @@ import { PrismaClient, type MediaItem } from '@prisma/client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
 import { refreshCastAndCreators } from '../lib/media-item-service';
 import { joinPeopleNames } from '../lib/people-names';
+import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
@@ -88,23 +89,23 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
 // Approximation of refreshCastAndCreators's diff for dry-run output.
 // Skips the `uniqueNamesInOrder` dedup pass — close enough for a "would
 // it change?" preview without re-implementing the full helper.
-function predictPatch(row: MediaItem, details: any): Record<string, string> {
+function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails): Record<string, string> {
   const isTV = row.mediaType === 'tv';
   const cast = isTV
-    ? (details?.aggregate_credits?.cast ?? [])
-    : (details?.credits?.cast ?? []);
+    ? ((details as TmdbTVDetails)?.aggregate_credits?.cast ?? [])
+    : ((details as TmdbMovieDetails)?.credits?.cast ?? []);
   const newActors = joinPeopleNames(cast
     .slice(0, 10)
-    .map((c: any) => c?.name)
-    .filter((n: unknown): n is string => typeof n === 'string'));
+    .map((c) => c?.name)
+    .filter((n) => typeof n === 'string'));
 
   const patch: Record<string, string> = {};
   if (newActors !== row.actors) patch.actors = newActors;
 
   if (isTV) {
-    const newDirector = joinPeopleNames(((details?.created_by ?? []) as any[])
+    const newDirector = joinPeopleNames(((details as TmdbTVDetails)?.created_by ?? [])
       .map((c) => c?.name)
-      .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0));
+      .filter((n) => typeof n === 'string' && n.length > 0));
     if ((newDirector || null) !== (row.director || null)) {
       patch.director = newDirector;
     }
