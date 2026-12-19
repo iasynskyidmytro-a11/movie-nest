@@ -44,7 +44,7 @@ function BrowserFrame({
                 </div>
             </div>
             {/* Mini app header */}
-            <div className="bg-indigo-300 dark:bg-[#121212] border-b border-indigo-400 dark:border-white/20 px-4 py-2 flex items-center justify-between">
+            <div className="bg-indigo-300 dark:bg-zinc-950 border-b border-indigo-400 dark:border-white/20 px-4 py-2 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                     <Film aria-hidden="true" className="h-4 w-4 text-indigo-700 dark:text-amber-400 shrink-0" />
                     <span className="text-xs font-bold tracking-widest text-zinc-800 dark:text-white uppercase">Movie Nest</span>
