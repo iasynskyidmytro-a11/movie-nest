@@ -19,7 +19,7 @@ loadDotenv({ path: '.env.local' });
 
 import { PrismaClient, type MediaItem } from '@prisma/client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
-import { refreshCastAndCreators } from '../lib/media-item-service';
+import { isTVDetails, refreshCastAndCreators } from '../lib/media-item-service';
 import { joinPeopleNames } from '../lib/people-names';
 import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
@@ -90,10 +90,9 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
 // Skips the `uniqueNamesInOrder` dedup pass — close enough for a "would
 // it change?" preview without re-implementing the full helper.
 function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails): Record<string, string> {
-  const isTV = row.mediaType === 'tv';
-  const cast = isTV
-    ? ((details as TmdbTVDetails)?.aggregate_credits?.cast ?? [])
-    : ((details as TmdbMovieDetails)?.credits?.cast ?? []);
+  const cast = isTVDetails(details, row.mediaType)
+    ? (details?.aggregate_credits?.cast ?? [])
+    : (details?.credits?.cast ?? []);
   const newActors = joinPeopleNames(cast
     .slice(0, 10)
     .map((c) => c?.name)
@@ -102,8 +101,8 @@ function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails)
   const patch: Record<string, string> = {};
   if (newActors !== row.actors) patch.actors = newActors;
 
-  if (isTV) {
-    const newDirector = joinPeopleNames(((details as TmdbTVDetails)?.created_by ?? [])
+  if (isTVDetails(details, row.mediaType)) {
+    const newDirector = joinPeopleNames((details?.created_by ?? [])
       .map((c) => c?.name)
       .filter((n) => typeof n === 'string' && n.length > 0));
     if ((newDirector || null) !== (row.director || null)) {
@@ -185,7 +184,7 @@ async function main() {
       const prefix = `[${idx}] tmdbId=${row.tmdbId} type=${row.mediaType}`;
 
       try {
-        const details = await withRetry(
+        const details = await withRetry<TmdbMovieDetails | TmdbTVDetails>(
           () =>
             row.mediaType === 'tv'
               ? getTVDetails(row.tmdbId)

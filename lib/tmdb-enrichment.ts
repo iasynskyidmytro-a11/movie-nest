@@ -41,8 +41,9 @@ export function enrichmentFieldsForTV(d: TmdbTVDetails) {
     productionCompanies: d.production_companies?.length
       ? d.production_companies.map((c) => c.name).join(', ')
       : null,
-    budget:  d.budget  ? BigInt(d.budget)  : null,
-    revenue: d.revenue ? BigInt(d.revenue) : null,
+    // TMDb has neither for a series.
+    budget:  null,
+    revenue: null,
     numberOfSeasons:  d.number_of_seasons  ?? null,
     numberOfEpisodes: d.number_of_episodes ?? null,
     episodeRunTime:   d.episode_run_time?.[0] ?? null,

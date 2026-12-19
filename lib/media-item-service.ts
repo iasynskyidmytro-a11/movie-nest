@@ -113,6 +113,15 @@ function pickCollection(
 // ─── MediaItem field mappers from TMDb detail responses ───────────────────────
 // TMDb → MediaItem normalization for the add-to-library and preview flows.
 
+// Neither answer names its media type, so the type the title was asked for
+// says which of the two it is.
+export function isTVDetails(
+  details: TmdbMovieDetails | TmdbTVDetails,
+  mediaType: string,
+): details is TmdbTVDetails {
+  return mediaType === 'tv';
+}
+
 function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
   const directorNames = d.credits?.crew?.filter((c) => c.job === 'Director').map((c) => c.name) ?? [];
   const writerNames   = d.credits?.crew?.filter((c) => ['Writer', 'Screenplay', 'Story'].includes(c.job)).map((c) => c.name) ?? [];
@@ -121,7 +130,7 @@ function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
     tmdbId:           d.id,
     imdbId:           d.external_ids?.imdb_id ?? null,
     mediaType:        'movie',
-    title:            d.title as string,
+    title:            d.title,
     originalTitle:    d.original_title ?? null,
     overview:         d.overview ?? null,
     releaseDate:      d.release_date ?? null,
@@ -147,7 +156,7 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
     tmdbId:           d.id,
     imdbId:           d.external_ids?.imdb_id ?? null,
     mediaType:        'tv',
-    title:            d.name as string,
+    title:            d.name,
     originalTitle:    d.original_name ?? null,
     overview:         d.overview ?? null,
     releaseDate:      d.first_air_date ?? null,
@@ -199,7 +208,7 @@ export async function getOrCreateMediaItem(
   ]);
   const trailer = pickBestTrailer(videos);
   const data = {
-    ...(isTV ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
+    ...(isTVDetails(details, mediaType) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
     ...trailer,
   };
 
@@ -270,20 +279,20 @@ export async function enrichExistingMediaItem(
 
   // BigInt revenue/budget. Mirrors enrichmentFieldsForMovie: skip 0/missing
   // so a row stays "fillable later" if TMDb backfills the data.
-  if (existing.revenue == null && typeof details.revenue === 'number' && details.revenue > 0) {
-    patch.revenue = BigInt(details.revenue);
-  }
-  if (existing.budget == null && typeof details.budget === 'number' && details.budget > 0) {
-    patch.budget = BigInt(details.budget);
+  if (!isTVDetails(details, mediaType)) {
+    if (existing.revenue == null && typeof details.revenue === 'number' && details.revenue > 0) {
+      patch.revenue = BigInt(details.revenue);
+    }
+    if (existing.budget == null && typeof details.budget === 'number' && details.budget > 0) {
+      patch.budget = BigInt(details.budget);
+    }
   }
 
   // Runtime: movies expose `runtime` (minutes), TV exposes episode_run_time[].
   // Stored as the same `${n} min` string used elsewhere so list/details UI
   // doesn't need a parallel parser.
   if (existing.runtime == null) {
-    const minutes = isTV
-      ? (details as TmdbTVDetails).episode_run_time?.[0]
-      : (details as TmdbMovieDetails).runtime;
+    const minutes = isTVDetails(details, mediaType) ? details.episode_run_time?.[0] : details.runtime;
     if (typeof minutes === 'number' && minutes > 0) {
       patch.runtime = `${minutes} min`;
     }
@@ -732,7 +741,7 @@ export async function refreshMediaItem(
 
   const trailer = pickBestTrailer(videos);
   const fresh = {
-    ...(isTV ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
+    ...(isTVDetails(details, mediaType) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
     ...trailer,
   } as Record<string, unknown>;
 
@@ -870,7 +879,7 @@ export async function syncPeopleCreditsForMediaItem(
   mediaItem: MediaItem,
   tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<void> {
-  const entries = mediaItem.mediaType === 'tv'
+  const entries = isTVDetails(tmdbDetails, mediaItem.mediaType)
     ? pickPeopleFromTV(tmdbDetails)
     : pickPeopleFromMovie(tmdbDetails);
 
@@ -953,7 +962,7 @@ export async function refreshCastAndCreators(
   tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<'updated' | 'unchanged'> {
   const isTV = mediaItem.mediaType === 'tv';
-  const fresh = isTV
+  const fresh = isTVDetails(tmdbDetails, mediaItem.mediaType)
     ? mediaItemFromTVDetails(tmdbDetails)
     : mediaItemFromMovieDetails(tmdbDetails);
 

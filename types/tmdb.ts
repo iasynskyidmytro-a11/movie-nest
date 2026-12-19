@@ -71,8 +71,6 @@ interface TmdbTitleDetails {
   production_companies?: { name: string }[];
   original_language?:    string | null;
   tagline?:              string | null;
-  budget?:               number | null;
-  revenue?:              number | null;
   external_ids?:         { imdb_id?: string | null };
 }
 
@@ -84,16 +82,18 @@ export interface TmdbBelongsToCollection {
 }
 
 export interface TmdbMovieDetails extends TmdbTitleDetails {
-  title?:                 string;
+  title:                  string;
   original_title?:        string | null;
   release_date?:          string | null;
   runtime?:               number | null;
+  budget?:                number | null;
+  revenue?:               number | null;
   belongs_to_collection?: TmdbBelongsToCollection | null;
   credits?:               { cast?: TmdbCastMember[]; crew?: TmdbCrewMember[] };
 }
 
 export interface TmdbTVDetails extends TmdbTitleDetails {
-  name?:               string;
+  name:                string;
   original_name?:      string | null;
   first_air_date?:     string | null;
   last_air_date?:      string | null;
