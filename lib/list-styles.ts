@@ -8,7 +8,7 @@
 
 // The pane. It fills its place in LIST_COLUMNS.
 export const LIST_PANE =
-  'flex flex-col h-full bg-white/70 dark:bg-black/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
+  'flex flex-col h-full bg-white/70 dark:bg-black/30 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 
 // The list and the pane beside it, or under it in a narrow window: the same on
 // /nest, /wishlist, the Top 100, /franchises and in their loading states. It
