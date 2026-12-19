@@ -1,6 +1,6 @@
 # Rules of the secret scan of this repository: the standard rules of
-# gitleaks. `/project-verify` scans with this file where the private rule
-# file of the Git hooks is not available.
+# gitleaks. CI scans with this file, and so does `/project-verify` where the
+# private rule file of the Git hooks is not available.
 title = "movie-nest: public rules of the secret scan"
 
 [extend]

@@ -124,6 +124,32 @@ make a number better; no test is written for the number alone.
 - A page or a component that is looked at in a browser only is shown as
   not executed.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main`, on every pull
+request into it, and by hand. The reasons for single steps are in the file.
+What has to be known outside it:
+
+- **`ci-ok` is the result of a run.** GitHub shows a job under its `name`,
+  this one as "CI Quality Gate"; the workflow and this document use the ids.
+  It passes only when every check that the event needs has passed. Two things
+  may be skipped: the type checks, lint, Knip, the tests and the build when
+  only documentation has changed, and the review of dependencies outside a
+  pull request. A new job is added to `ci-ok` as well, or nothing notices
+  that it failed.
+- **Documentation** is what the pattern in the job `changes` names: the
+  Markdown files under `docs/`, `.claude/` and `.agents/`, and `README.md`,
+  `AGENTS.md` and `CLAUDE.md`. Everything else counts as code. A file that
+  the code or a test reads must not be added to it.
+- **The three groups run once, together, with coverage.** The summary of the
+  run shows the four percentages; the HTML report and
+  `coverage-summary.json` are kept for 14 days as the artifact `coverage`.
+- **Every value in the workflow is made up.** It has no secrets and reaches
+  no real database, mail server or TMDb. A variable that `lib/env.ts` starts
+  to require for a build is added there with a made-up value.
+- **A test that fails only there is a finding like any other.** It is not
+  repeated, skipped or given more time until the reason is known.
+
 ## Tools
 
 Vitest with `@vitest/coverage-v8` (released together - keep the two on
@@ -328,7 +354,8 @@ no flag or variable that overrides it:
 - the connection string points at this computer, at a database whose
   name says `test`, on a PostgreSQL server other than the one the app
   is configured for (same port on this computer = same server);
-- the database carries a marker comment that a person set by hand. The
+- the database carries a marker comment, set by whoever created it for the
+  tests: a person by hand, or the CI job that has just started it. The
   tests never set it, so a working database, a copy of one or anybody
   else's database cannot pass by accident. A name alone is not enough;
 - it holds no user outside the test mail domain and no catalogue.
@@ -388,7 +415,8 @@ browser, by script or by hand:
   (`__tests__/helpers/send-one-email.ts`, started through `tsx`) that is
   told to trust the certificate with `NODE_EXTRA_CA_CERTS` - or is not,
   and must fail. Its four tests of port 465 are skipped where that
-  port cannot be listened on. **Never switch a certificate check off
+  port cannot be listened on; CI makes the port available first and fails
+  when it cannot. **Never switch a certificate check off
   to make a test pass.** A stand that runs the production build needs
   a mail catcher that speaks TLS and the same variable for the app's
   process, with `SMTP_HOST=localhost`.

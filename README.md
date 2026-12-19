@@ -212,6 +212,11 @@ One group of tests runs against a real PostgreSQL database
 (`npm run test:postgres`). It needs a dedicated, marked test database
 (`lib/test-database-guard.ts`) and does not start without one.
 
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all of this
+and a secret scan on every push to `main` and on every pull request. When only
+documentation has changed, the tests, the other code checks and the build are
+left out.
+
 Which of these a change needs is decided by its risk:
 [`AGENTS.md`](AGENTS.md), "Checks".
 

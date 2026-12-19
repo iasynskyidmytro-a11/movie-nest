@@ -21,8 +21,9 @@ tracked file or a commit message:
 They belong in `internal/` (below). Two local Git hooks check every commit
 and every push and refuse what they recognise. They are a net, not the
 rule: never work around them (`--no-verify`), fix what they found. They
-work only where they are installed (`internal/README.md` says how), and
-nothing checks independently of them until there is CI.
+work only where they are installed (`internal/README.md` says how). CI scans
+for secrets too, but with the public rules only and after the push: what it
+finds is already published.
 
 ## Internal documents
 
@@ -131,7 +132,7 @@ assumed - for every `try/catch`, external call and state flag: § 15 there.
 | Fragile areas of sign-in, configuration and operations | `internal/docs/project-context/KNOWN_ISSUES_INTERNAL.md` |
 | Non-obvious invariants and gotchas, one entry each with a pointer | `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md` |
 | Known failure modes | `docs/agent-operations/DEBUGGING_GUIDE.md` |
-| How tests are written, their groups and commands | `docs/agent-operations/TESTING_STRATEGY.md` |
+| How tests are written, their groups and commands; CI | `docs/agent-operations/TESTING_STRATEGY.md` |
 
 ## Checks
 
@@ -185,10 +186,12 @@ The groups, what they cost and which PostgreSQL file covers which code:
 
 - The production build, the infrastructure group and the PostgreSQL group
   are run by risk, never as a routine.
-- There is no CI yet, so nothing else runs the whole set. Before a risky
-  or large change (point 3 of "How the work goes") is pushed, extended
-  verification is required: `/project-verify extended`. Say in the report
-  when a change needs it and has not had it.
+- CI runs the standard set, the infrastructure and the PostgreSQL group, the
+  production build and the secret scan (`TESTING_STRATEGY.md`, "CI"). It
+  answers after the push, so it does not take the place of the checks before
+  it. Before a risky or large change (point 3 of "How the work goes") is
+  pushed, extended verification is required: `/project-verify extended`. Say
+  in the report when a change needs it and has not had it.
 - A check that is needed and cannot be run - no test database, no mail
   server, no browser - is named in the report, and the change is not
   called fully verified.
