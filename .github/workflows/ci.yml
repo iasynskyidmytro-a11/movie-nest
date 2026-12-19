@@ -1,0 +1,350 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels the run of the one before it. Every
+  # push to main has a group of its own and is checked to the end.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Named explicitly, bash runs with `pipefail`; the default shell does not.
+    shell: bash
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  # Answers one question: can this change affect anything but documentation?
+  # `code=false` only when every changed path is a known document. Whatever is
+  # not certain - no base to compare with, nothing changed, an unusual file
+  # name - is `code=true`. A `paths` filter of the workflow would leave a
+  # required check waiting for ever.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for changes outside the documentation
+        id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          documents='^(docs/.+\.md|(README|AGENTS|CLAUDE)\.md|\.(claude|agents)/.+\.md)$'
+          base=""
+          case "$EVENT" in
+            pull_request)
+              # HEAD is the pull request merged into main; its first parent is main.
+              if git rev-parse --verify --quiet 'HEAD^2^{commit}' >/dev/null; then
+                base=$(git rev-parse 'HEAD^1')
+              fi
+              ;;
+            push)
+              # Not an ancestor: a forced push, or a commit that is not there.
+              if git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
+                base=$BEFORE
+              fi
+              ;;
+          esac
+
+          code=true
+          # Without renames, a moved file is listed under both of its names.
+          if [ -n "$base" ] && files=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$files" ]; then
+            code=false
+            while IFS= read -r file; do
+              [[ $file =~ $documents ]] || code=true
+            done <<< "$files"
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  static:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        id: install
+        run: npm ci
+      # Each check runs also after another one has failed.
+      - name: Type check of the application
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+      - name: Type check of the tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck:tests
+      - name: Type check of the scripts
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck:scripts
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+      - name: Knip
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run knip
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: movienest_test
+        ports:
+          - 127.0.0.1:55432:5432
+        # Asked over TCP: while the image sets the database up, its temporary
+        # server answers on the socket only.
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d movienest_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci-throwaway@127.0.0.1:55432/movienest_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      # lib/test-database-guard.ts accepts only a database with this comment.
+      # This one was created by this job and is gone with it.
+      - name: Mark the test database as disposable
+        env:
+          CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$CONTAINER" psql -U postgres -d movienest_test \
+            -c "COMMENT ON DATABASE movienest_test IS 'movienest:disposable-test-database'"
+      # The TLS tests of port 465 skip themselves where the port cannot be
+      # listened on, and a skipped test looks like a passed one.
+      - name: Make port 465 available to the tests
+        run: |
+          can_listen() {
+            node -e '
+              require("net").createServer()
+                .once("error", (error) => { console.log(error.message); process.exit(1); })
+                .listen(465, "127.0.0.1", () => process.exit(0));
+            '
+          }
+          if ! can_listen; then
+            sudo sysctl -w net.ipv4.ip_unprivileged_port_start=465
+            can_listen || { echo "::error::Port 465 is not available: the TLS tests would be skipped."; exit 1; }
+          fi
+          echo "Port 465 can be listened on as $(id -un)."
+      - name: Tests with coverage
+        id: tests
+        run: npm run test:coverage
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          if [ "$TESTS" != success ]; then
+            printf '## Coverage\n\nNo report: the tests did not pass.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - >> "$GITHUB_STEP_SUMMARY" <<'SCRIPT'
+          const fs = require("fs");
+          const { total } = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8"));
+          const rows = ["lines", "statements", "branches", "functions"].map((name) => {
+            const { pct, covered, total: all } = total[name];
+            if (typeof pct !== "number") throw new Error(`coverage-summary.json has no percentage of ${name}`);
+            return `| ${name[0].toUpperCase()}${name.slice(1)} | ${pct} % | ${covered} of ${all} |`;
+          });
+          console.log(["## Coverage", "", "| | Covered | |", "|---|---|---|", ...rows].join("\n"));
+          SCRIPT
+      - name: Upload the coverage report
+        id: upload
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        # The report says nothing about the code that the tests did not say.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Warn about a report that was not uploaded
+        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+        run: echo "::warning::The coverage report was not uploaded. The result of the tests is not affected."
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Production build
+        # Made-up values. `next build` loads lib/env.ts, which refuses to start
+        # without them; nothing is connected to, and nothing listens at the
+        # address of the database.
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/none
+          NEXTAUTH_SECRET: ci-build-only-not-a-secret
+          NEXTAUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          GOOGLE_CLIENT_ID: ci-build-only
+          GOOGLE_CLIENT_SECRET: ci-build-only
+          SMTP_HOST: localhost
+          SMTP_PORT: "587"
+          SMTP_USER: ci-build-only
+          SMTP_PASS: ci-build-only
+          FROM_EMAIL: ci@example.invalid
+        run: npm run build
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download Gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check --strict -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the history of the checked out commit
+        # `-m`: Git shows what a merge commit itself changed only when asked.
+        # Gitleaks ends with 0 also when Git could not read the history, so its
+        # log has to say that commits were scanned and that nothing went wrong.
+        run: |
+          log="$RUNNER_TEMP/gitleaks.log"
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --no-color --config .gitleaks.toml \
+            --log-opts="-m HEAD" . 2>&1 | tee "$log"
+          if grep -qE ' (ERR|FTL) ' "$log" || ! grep -qE ' [1-9][0-9]* commits scanned' "$log"; then
+            echo "::error::The history was not scanned."
+            exit 1
+          fi
+
+  workflow-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check --strict -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+      - name: Check the workflows
+        # Without ShellCheck actionlint leaves the scripts out and says nothing.
+        run: |
+          shellcheck --version
+          "$RUNNER_TEMP/actionlint" -color
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+          show-openssf-scorecard: false
+
+  # The one result that speaks for the whole run. `always()`, because GitHub
+  # counts a skipped required check as a passed one.
+  ci-ok:
+    needs: [changes, static, tests, build, secrets, workflow-lint, dependency-review]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every check this event needs has passed
+        env:
+          EVENT: ${{ github.event_name }}
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          STATIC: ${{ needs.static.result }}
+          TESTS: ${{ needs.tests.result }}
+          BUILD: ${{ needs.build.result }}
+          SECRETS: ${{ needs.secrets.result }}
+          WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
+          DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+        run: |
+          failed=0
+          # name, result, "may-skip" when this event does not need the check
+          expect() {
+            if [ "$2" = success ] || { [ "$2" = skipped ] && [ "$3" = may-skip ]; }; then
+              echo "$1: $2"
+            else
+              echo "::error::$1: ${2:-no result}"
+              failed=1
+            fi
+          }
+
+          code_checks=required
+          case "$CODE" in
+            true) ;;
+            false) code_checks=may-skip ;;
+            *) echo "::error::changes did not say what has changed"; failed=1 ;;
+          esac
+          review=may-skip
+          if [ "$EVENT" = pull_request ]; then review=required; fi
+
+          expect changes "$CHANGES" required
+          expect static "$STATIC" "$code_checks"
+          expect tests "$TESTS" "$code_checks"
+          expect build "$BUILD" "$code_checks"
+          expect secrets "$SECRETS" required
+          expect workflow-lint "$WORKFLOW_LINT" required
+          expect dependency-review "$DEPENDENCY_REVIEW" "$review"
+          exit "$failed"

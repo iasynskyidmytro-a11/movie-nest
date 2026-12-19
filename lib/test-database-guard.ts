@@ -13,10 +13,11 @@
 //
 //   2. The live database, read-only (`checkConnectedTestDatabase`): the
 //      connection landed in the named database; it carries the marker
-//      comment, which the tests never write - a person does, once - so a
-//      working database, a copy or anybody else's cannot have it by accident;
-//      and it holds only test data (no user outside the test mail domain, an
-//      empty catalogue).
+//      comment, which the tests never write - whoever created the database
+//      does, once: a person, or CI for the container it has just started - so
+//      a working database, a copy or anybody else's cannot have it by
+//      accident; and it holds only test data (no user outside the test mail
+//      domain, an empty catalogue).
 //
 // By convention in the test files, migrations run with `prisma migrate
 // deploy` only (never a reset or force push), and only rows the run created
@@ -24,7 +25,7 @@
 
 import { checkLocalDatabase, type GuardEnv, type LocalDatabaseTarget } from '@/lib/local-database-guard';
 
-/** `COMMENT ON DATABASE <name> IS '<this>'` - set by hand on a throwaway database. */
+/** `COMMENT ON DATABASE <name> IS '<this>'` - set on a throwaway database by the person, or the CI job, that created it. */
 export const TEST_DATABASE_MARKER = 'movienest:disposable-test-database';
 
 /** Every user a database test creates has an address in this (unroutable) domain. */
