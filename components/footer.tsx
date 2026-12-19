@@ -4,7 +4,7 @@ import Link from "next/link";
 
 export function Footer() {
   return (
-      <footer className="w-full bg-indigo-200 dark:bg-[#121212] border-t border-indigo-400 dark:border-white/30 py-4 px-[clamp(1rem,(100vw-86rem)/2,9rem)]">
+      <footer className="w-full bg-indigo-200 dark:bg-zinc-950 border-t border-indigo-400 dark:border-white/30 py-4 px-[clamp(1rem,(100vw-86rem)/2,9rem)]">
         <Container>
           <div className="flex flex-wrap justify-between items-center gap-x-6 gap-y-2 xl:pl-8">
             <div className="flex flex-col gap-0.5">

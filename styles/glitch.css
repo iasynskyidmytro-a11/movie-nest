@@ -57,13 +57,13 @@ header .glitch-text:before {
 
 /* Header: dark theme */
 .dark header .glitch-text {
-    background-color: #121212;
+    background-color: #09090b;
     color: #fff;
 }
 
 .dark header .glitch-text:after,
 .dark header .glitch-text:before {
-    background-color: #121212;
+    background-color: #09090b;
     color: #fff;
 }
 
@@ -80,13 +80,13 @@ nav .glitch-text:before {
 }
 
 .dark nav .glitch-text {
-    background-color: #121212;
+    background-color: #09090b;
     color: #fff;
 }
 
 .dark nav .glitch-text:after,
 .dark nav .glitch-text:before {
-    background-color: #121212;
+    background-color: #09090b;
     color: #fff;
 }
 

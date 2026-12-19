@@ -12,7 +12,7 @@ export function PublicNav({ hideAuthLinks = false }: { hideAuthLinks?: boolean }
     const pathname = usePathname();
     const { animationsEnabled } = useAnimation();
     return (
-        <nav className="sticky top-0 z-50 w-full bg-[#121212] border-b border-white/30">
+        <nav className="sticky top-0 z-50 w-full bg-zinc-950 border-b border-white/30">
             <Container className="h-14 flex items-center justify-between px-4 sm:px-6 lg:px-8">
                 <div className="flex items-center gap-6">
                     <Link href="/" className="flex items-center gap-2 shrink-0">

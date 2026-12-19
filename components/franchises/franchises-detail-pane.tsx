@@ -85,8 +85,6 @@ type BulkTarget = 'planned' | 'nest';
 // How many "Add N missing to Planned" requests run at once.
 const BULK_CONCURRENCY = 3;
 
-// The pane's surface: the same translucent card as the list beside it
-// (lib/list-styles.ts → LIST_PANE).
 const PANE_SURFACE =
   'h-full bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm rounded-xl border border-white/90 dark:border-zinc-700/30';
 

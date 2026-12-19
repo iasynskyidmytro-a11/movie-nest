@@ -1,14 +1,14 @@
 // The look shared by the sidebar lists - /nest and /wishlist (MediaList),
-// /franchises (FranchisesList) and their loading skeletons. It matches the
-// details pane's cards: a translucent white (light) or near-black (dark)
-// pane, and an accent bar on the open row (indigo light, amber dark).
+// /franchises (FranchisesList) and their loading skeletons: a translucent
+// pane, white in the light theme and darker than the page in the dark one, and
+// an accent bar on the open row (indigo light, amber dark).
 //
 // Tailwind scans lib/ (tailwind.config.ts, `content`), so these raw class
 // strings produce CSS like classes written in a component.
 
 // The pane. It fills its place in LIST_COLUMNS.
 export const LIST_PANE =
-  'flex flex-col h-full bg-white/70 dark:bg-zinc-950/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
+  'flex flex-col h-full bg-white/70 dark:bg-black/60 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 
 // The list and the pane beside it, or under it in a narrow window: the same on
 // /nest, /wishlist, the Top 100, /franchises and in their loading states. It

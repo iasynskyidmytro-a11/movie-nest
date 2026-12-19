@@ -21,7 +21,9 @@ pre-production checklist, plans, the notes about the development setup).
 
 ## Screenshots
 
-Taken on a demo account, in the dark theme.
+Taken on a demo account, in the dark theme. The pictures in them are drawings,
+and the descriptions and the biography are texts written for these
+screenshots; the app shows the real ones from TMDB.
 
 **Nest** - the library, with the details of the selected title:
 
