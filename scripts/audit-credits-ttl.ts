@@ -100,6 +100,6 @@ async function main() {
 main()
   .catch((err: unknown) => {
     console.error('FATAL', err);
-    process.exit(1);
+    process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());
