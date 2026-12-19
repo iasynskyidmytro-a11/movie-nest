@@ -37,7 +37,9 @@ not run the tests, lint, the type checks or the build either:
      job of another, a contract of "Contract stability" changed without the
      confirmation or the mention it asks for, mappers out of step, an
      abstraction nothing needs yet, new infrastructure code without the four
-     answers of § 17.
+     answers of § 17; logic copied where an existing helper fits; a copy
+     changed while its twin was left behind (search for the twin, also
+     outside the diff).
    - Security: a guard of § 8 removed, weakened or missing on new code - the
      session check, `isSameOrigin`, `noStore`, a request limit; a route
      added to a list of exceptions without its reason; a secret, a private
