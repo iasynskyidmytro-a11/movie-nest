@@ -89,6 +89,8 @@ row in the register and no plan file.
 
 Read what the task needs and no more.
 
+- Read and follow applicable instructions before performing the
+  corresponding operations, not afterward.
 - No document has to be read in full before every change. Find the
   subsystem in the table and read the part that the task touches.
 - Search for the place before opening a whole file, and leave alone the
