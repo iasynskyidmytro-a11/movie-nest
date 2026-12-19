@@ -176,9 +176,9 @@ What the words mean:
   group, the infrastructure group, the production build (`npm run build`).
 - Full verification: the standard set, `npm audit`, the secret scan, the
   infrastructure group, the PostgreSQL group and the production build.
-- The secret scan: gitleaks over the Git history, the uncommitted change
-  and the new files, with the rules of the Git hooks - or with the public
-  `.gitleaks.toml` where those are not available.
+- The secret scan: gitleaks over the Git history and its commit messages,
+  the uncommitted change and the new files, with the rules of the Git hooks -
+  or with the public `.gitleaks.toml` where those are not available.
 
 The groups, what they cost and which PostgreSQL file covers which code:
 `docs/agent-operations/TESTING_STRATEGY.md`, "Groups and commands" and

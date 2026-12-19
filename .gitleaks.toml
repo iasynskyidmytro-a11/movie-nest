@@ -1,10 +1,69 @@
 # Rules of the secret scan of this repository: the standard rules of
-# gitleaks. CI scans with this file, and so does `/project-verify` where the
-# private rule file of the Git hooks is not available.
+# gitleaks and two of our own. CI scans with this file, and so does
+# `/project-verify` where the private rule file of the Git hooks is not
+# available.
 title = "movie-nest: public rules of the secret scan"
 
 [extend]
 useDefault = true
+
+# Two kinds of secret that the standard rules do not know. A made-up value is
+# accepted as that exact value, in the files that hold it; the standard rules
+# accept the name of a variable, stars and one repeated letter. The private
+# rules of the Git hooks extend this file. They take over a rule with the
+# allowlists inside it, but not the general allowlist below.
+[[rules]]
+id = "postgres-url-password"
+description = "The address of a PostgreSQL database with its password"
+regex = '''(?i)\bpostgres(?:ql)?://[^\s:@/"'`]*:([^\s@"'`]+)@'''
+keywords = ["postgres"]
+
+[[rules.allowlists]]
+description = "The made-up password of the tests"
+condition = "AND"
+regexes = ['''^not-a-real-password$''']
+paths = ['''^__tests__/''']
+
+[[rules.allowlists]]
+description = "Other made-up passwords, in the tests of the guards and of the messages"
+condition = "AND"
+regexes = ['''^(?:supersecretpassword|supersecret|password|secret)$''']
+paths = [
+  '''^__tests__/unit/(?:client-ip-config|home-preview|local-database-guard|rate-limit-config|seed-test-account)\.test\.ts$''',
+  '''^__tests__/infrastructure/seed-scripts\.test\.ts$''',
+]
+
+[[rules.allowlists]]
+description = "The throwaway databases of CI"
+condition = "AND"
+regexes = ['''^(?:ci|ci-throwaway)$''']
+paths = ['''^\.github/workflows/ci\.yml$''']
+
+[[rules.allowlists]]
+description = "Placeholders of the examples"
+condition = "AND"
+regexes = ['''^(?:PASSWORD|YOUR_LOCAL_PASSWORD|<throwaway>)$''']
+paths = ['''^\.env(?:\.postgresql)?\.example$''', '''^docs/agent-operations/TESTING_STRATEGY\.md$''']
+
+# In quotes; alone on a line of an environment file or of YAML; inside a
+# command. Code that assigns a variable or calls a function does not match.
+[[rules]]
+id = "smtp-password"
+description = "The password of the mail server"
+regex = '''(?im)SMTP_PASS["'`]?[ \t]*[:=][ \t]*["'`]([^"'`\r\n]+)["'`]|^[ \t]*(?:-[ \t]+|export[ \t]+)?SMTP_PASS[ \t]*[:=][ \t]*([^\s"'`=][^\r\n]*?)[ \t\r]*$|SMTP_PASS=([^\s"'`=][^\s"'`]*)'''
+keywords = ["smtp_pass"]
+
+[[rules.allowlists]]
+description = "The made-up password of the mail tests"
+condition = "AND"
+regexes = ['''^smtp-password-of-the-test$''']
+paths = ['''^__tests__/''']
+
+[[rules.allowlists]]
+description = "The made-up values of CI and of the example"
+condition = "AND"
+regexes = ['''^(?:ci-build-only|your-smtp-password)$''']
+paths = ['''^\.github/workflows/ci\.yml$''', '''^\.env\.example$''']
 
 # Two made-up values that the client address tests pass as a wrong entry
 # secret. The standard rules take them for keys. Each is accepted as that

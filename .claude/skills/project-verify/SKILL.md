@@ -39,33 +39,53 @@ verification. Name the mode in the first line of the report.
 5. Dependencies, in both modes: `npm audit`. A finding fails the check; give
    the number of findings by severity. It asks the npm registry, so without
    a network it is not run.
-6. Secrets, in both modes: gitleaks over the whole history, the uncommitted
-   change and the new files.
+6. Secrets, in both modes: gitleaks over the whole history and its commit
+   messages, the uncommitted change and the new files. Start it in the top
+   folder of the repository: the private rule file takes over the public one
+   by its path from there.
    - The program: the one the Git hooks use - `internal/README.md`, "The
      guard", says where it is. Without it, a `gitleaks` on `PATH`. With
      neither, do not install or download anything: report the scan as not
      run.
    - The rules: the rule file of the guard, named in the same place. It
-     holds the standard rules and the private rules of the project.
+     holds the standard rules, the public ones of the project and the
+     private ones.
    - Without `internal/`: scan with the public rule file, `--config
-     .gitleaks.toml`. It holds the standard rules only. Say beside the
-     result that the private rules and the list of private strings were
-     not available.
-   - The history: `<gitleaks> git --redact --no-banner --config <rule
-     file> .`
-   - What is staged: the same with `--pre-commit --staged` added. What is
-     not staged: the same with `--pre-commit` added.
+     .gitleaks.toml`. Say beside the result that the private rules and the
+     list of private strings were not available.
+   - The history: `<gitleaks> git --redact --no-banner --no-color --config
+     <rule file> --log-opts="-m --full-history --all" .` Git shows what a
+     merge commit itself changed only with `-m`.
+   - The messages of the commits and tags, and the names of the refs, with
+     `pipefail` set: `{ git log --all --format=%B && git for-each-ref
+     --format='%(refname) %(contents)'; } | <gitleaks> stdin --redact
+     --no-banner --no-color --config <rule file>`
+   - What is staged: `<gitleaks> git --pre-commit --staged` with the same
+     options and without `--log-opts`. What is not staged: the same without
+     `--staged`, and with `GIT_CONFIG_COUNT=1
+     GIT_CONFIG_KEY_0=core.safecrlf GIT_CONFIG_VALUE_0=false` before the
+     command, so that Git prints no notes about line endings.
    - New files that Git does not track yet: `git ls-files --others
      --exclude-standard` lists them. That leaves out everything ignored -
      `internal/`, the environment files, what the tools write. Scan each
-     listed file with `<gitleaks> dir --redact --no-banner --config <rule
-     file> <file>`. Never scan a whole folder: the working folder holds
-     ignored files with real secrets.
+     listed file with `<gitleaks> dir --redact --no-banner --no-color
+     --config <rule file> <file>`. Never scan a whole folder: the working
+     folder holds ignored files with real secrets.
+   - What a push would publish, where `internal/` is there: the check of
+     the hook itself, without a push. It also compares the list of private
+     strings, and it asks the remote for its refs: `printf 'refs/heads/main
+     %s refs/heads/main %s\n' "$(git rev-parse HEAD)"
+     0000000000000000000000000000000000000000 | sh internal/guard/pre-push
+     origin "$(git remote get-url --push origin)"`. It says nothing and ends
+     with 0 when it has no objection. Both hooks have to be installed as they
+     are in `internal/guard/`: `cmp` each with its copy in `.git/hooks/`.
 
-   Always with `--redact`. The result of a scan is its last line and its
-   exit code: the scan of what is not staged also prints Git's notes about
-   line endings as errors, and they are not findings. Do not dismiss a
-   finding on your own.
+   Always with `--redact`. A scan has passed only when it ended with 0, its
+   last line says that no leaks were found, and no line of it is marked
+   `ERR` or `FTL`: gitleaks ends with 0 also when Git could not read
+   something. The scan of the history has to name more than 0 commits. A
+   scan without all of this is a failed check, not a clean one. Do not
+   dismiss a finding on your own.
 
 Never copy a sensitive value into the report - a secret, a token, a
 password, a connection string, a string of the private list, a personal
