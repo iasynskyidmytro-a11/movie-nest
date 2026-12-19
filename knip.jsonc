@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+
+  // Started by hand or as a process of their own, so nothing imports them.
+  // What Next.js, Vitest, Prisma and the npm scripts start is found by Knip.
+  "entry": ["scripts/**/*.ts", "__tests__/helpers/send-one-email.ts"],
+
+  // Knip's standard set plus `cycles`. The whole set is written out because
+  // `cycles` named alone would switch all the others off. Type-only imports and
+  // `import()` make no cycle here.
+  "include": [
+    "files",
+    "subpaths",
+    "dependencies",
+    "unlisted",
+    "binaries",
+    "unresolved",
+    "exports",
+    "types",
+    "enumMembers",
+    "namespaceMembers",
+    "duplicates",
+    "catalog",
+    "catalogReferences",
+    "cycles"
+  ],
+
+  // By default a cycle is only a warning and the exit code stays 0.
+  "rules": { "cycles": "error" },
+
+  // An export that only its own file uses is live code with a spare keyword.
+  "ignoreExportsUsedInFile": true,
+
+  // Parts of the shadcn/ui components that are kept though no page uses them
+  // yet. Only their exports; everything else in these files is checked.
+  "ignoreIssues": {
+    "components/ui/command.tsx": ["exports"],
+    "components/ui/dialog.tsx": ["exports"],
+    "components/ui/dropdown-menu.tsx": ["exports"],
+    "components/ui/select.tsx": ["exports"]
+  }
+}

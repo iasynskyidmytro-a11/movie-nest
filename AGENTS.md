@@ -165,8 +165,11 @@ What the words mean:
 - The fast group: `npm test`. The infrastructure group:
   `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
   a throwaway database only.
-- The standard set: `npm run check` - the three type checks, lint and the
-  fast group, one after another.
+- Unused files, exports and packages, undeclared packages and static import
+  cycles: `npm run knip`. Its exceptions and their reasons are in
+  `knip.jsonc`.
+- The standard set: `npm run check` - the three type checks, lint, Knip and
+  the fast group, one after another.
 - Extended verification: the standard set, `npm audit` and the secret
   scan, and on top of them what the change can break - the PostgreSQL
   group, the infrastructure group, the production build (`npm run build`).
