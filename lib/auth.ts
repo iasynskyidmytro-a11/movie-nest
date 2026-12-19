@@ -116,6 +116,9 @@ async function requestUserAgent(): Promise<string | null> {
 // there because that module imports this one.
 const SESSION_COOKIE_FIRST_PATH = "/session-expired";
 
+// What the page sends with `useSession().update(...)` (components/nickname-form.tsx).
+type NicknameUpdate = { nickname?: string | null };
+
 export const authOptions: AuthOptions = {
     adapter,
 
@@ -295,7 +298,7 @@ export const authOptions: AuthOptions = {
                         // `linkAccount` above).
                         prisma.account.create({ data: accountLink(existingUser.id, account) }),
                     ]);
-                    (user as any).id = existingUser.id;
+                    user.id = existingUser.id;
                 }
             }
             return true;
@@ -311,7 +314,7 @@ export const authOptions: AuthOptions = {
                 // is refused on the very next request (see `session`
                 // below), so failing here is the honest outcome and the
                 // person signs in again.
-                const userId = (user as any).id as string;
+                const userId = user.id;
                 const dbUser = await prisma.user.findUnique({
                     where:  { id: userId },
                     select: { nickname: true },
@@ -330,8 +333,8 @@ export const authOptions: AuthOptions = {
             }
 
             // Client-triggered refresh via useSession().update({ nickname })
-            if (trigger === 'update' && (session as any)?.nickname !== undefined) {
-                token.nickname = (session as any).nickname;
+            if (trigger === 'update' && (session as NicknameUpdate)?.nickname !== undefined) {
+                token.nickname = (session as NicknameUpdate).nickname;
             }
 
             // No database here: the token only says who is asking and with
@@ -372,8 +375,8 @@ export const authOptions: AuthOptions = {
             void cleanupExpiredSessionsIfDue();
 
             if (session.user && token.id) {
-                (session.user as any).id = token.id as string;
-                (session.user as any).nickname = (token as any).nickname ?? null;
+                session.user.id = token.id;
+                session.user.nickname = token.nickname ?? null;
             }
             // The session id stays on the server: it is not copied here.
             return session;
