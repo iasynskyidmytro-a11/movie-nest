@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
     return (
         <div className="flex flex-col h-full overflow-y-auto bg-indigo-100 dark:bg-transparent">
-            <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-16 max-w-2xl">
+            <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-16">
 
                 <Link
                     href="/"
@@ -205,7 +205,7 @@ export default function PrivacyPage() {
                             <li>Sign-in and account emails are delivered through an email provider, which
                                 processes your email address to deliver them.</li>
                             <li>If you choose Google sign-in, Google handles that sign-in.</li>
-                            <li>Your browser loads posters from TMDB and a font from Google Fonts, and the
+                            <li>Your browser loads posters from TMDB, and the
                                 YouTube player when you play a trailer. As with any website, those services
                                 see your IP address when your browser asks them for that content.</li>
                         </ul>
