@@ -135,8 +135,12 @@ What has to be known outside it:
   It passes only when every check that the event needs has passed. Two things
   may be skipped: the type checks, lint, Knip, the tests and the build when
   only documentation has changed, and the review of dependencies outside a
-  pull request. A new job is added to `ci-ok` as well, or nothing notices
-  that it failed.
+  pull request. A run started by hand checks the code whatever was changed
+  last. A new job is added to `ci-ok` as well, or nothing notices that it
+  failed.
+- **A green run of a change of documentation says nothing about the code.**
+  The checks it skipped were not repeated: a failure that an earlier push
+  left on `main` is still there.
 - **Documentation** is what the pattern in the job `changes` names: the
   Markdown files under `docs/`, `.claude/` and `.agents/`, and `README.md`,
   `AGENTS.md` and `CLAUDE.md`. Everything else counts as code. A file that
