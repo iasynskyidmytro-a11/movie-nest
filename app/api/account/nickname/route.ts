@@ -6,6 +6,7 @@ import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { limitRefusal } from '@/lib/rate-limit';
 import { ipLimitKey } from '@/lib/client-ip';
 import { noStore } from '@/lib/no-store';
+import { checkNickname, NICKNAME_MAX_LEN } from '@/lib/nickname';
 
 // ─── PATCH /api/account/nickname ─────────────────────────────────────────────
 // Updates the authenticated user's display nickname. `null` clears it; the
@@ -13,8 +14,11 @@ import { noStore } from '@/lib/no-store';
 // are REJECTED (not silently stripped) so callers see a real error instead of
 // silently storing a different value than what was submitted.
 
-const NICKNAME_RE      = /^[\p{L}\p{N} ._-]+$/u;
-const NICKNAME_MAX_LEN = 30;
+const REFUSALS = {
+  'not-a-nickname': 'Invalid body - expected { nickname: string | null }',
+  'too-long':       `Nickname too long - max ${NICKNAME_MAX_LEN} characters`,
+  'characters':     'Nickname contains disallowed characters - letters, digits, spaces, ".", "_" and "-" only',
+};
 
 export const PATCH = noStore(async function PATCH(request: Request) {
   const session = await getServerSession(authOptions);
@@ -35,34 +39,11 @@ export const PATCH = noStore(async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
-  const raw = (body as { nickname?: unknown })?.nickname;
-
-  let nickname: string | null;
-  if (raw === null) {
-    nickname = null;
-  } else if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) {
-      nickname = null;
-    } else if (trimmed.length > NICKNAME_MAX_LEN) {
-      return NextResponse.json(
-        { error: `Nickname too long - max ${NICKNAME_MAX_LEN} characters` },
-        { status: 400 },
-      );
-    } else if (!NICKNAME_RE.test(trimmed)) {
-      return NextResponse.json(
-        { error: 'Nickname contains disallowed characters - letters, digits, spaces, ".", "_" and "-" only' },
-        { status: 400 },
-      );
-    } else {
-      nickname = trimmed;
-    }
-  } else {
-    return NextResponse.json(
-      { error: 'Invalid body - expected { nickname: string | null }' },
-      { status: 400 },
-    );
+  const checked = checkNickname((body as { nickname?: unknown } | null)?.nickname);
+  if (!checked.ok) {
+    return NextResponse.json({ error: REFUSALS[checked.reason] }, { status: 400 });
   }
+  const { nickname } = checked;
 
   try {
     await prisma.user.update({

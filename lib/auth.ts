@@ -6,6 +6,7 @@ import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { normalizeEmail } from "@/lib/utils";
+import { checkNickname } from "@/lib/nickname";
 import { allow } from "@/lib/rate-limit";
 import { ipLimitKey } from "@/lib/client-ip";
 import { SessionRevokedError } from "@/lib/auth/session-revoked";
@@ -115,9 +116,6 @@ async function requestUserAgent(): Promise<string | null> {
 // `SESSION_EXPIRED_PATH` in `lib/auth/require-user.ts`; not imported from
 // there because that module imports this one.
 const SESSION_COOKIE_FIRST_PATH = "/session-expired";
-
-// What the page sends with `useSession().update(...)` (components/nickname-form.tsx).
-type NicknameUpdate = { nickname?: string | null };
 
 export const authOptions: AuthOptions = {
     adapter,
@@ -333,8 +331,12 @@ export const authOptions: AuthOptions = {
             }
 
             // Client-triggered refresh via useSession().update({ nickname })
-            if (trigger === 'update' && (session as NicknameUpdate)?.nickname !== undefined) {
-                token.nickname = (session as NicknameUpdate).nickname;
+            // (components/nickname-form.tsx). Anybody signed in can send
+            // anything here, so it passes the same rule as the saved
+            // nickname; what does not pass leaves the token as it was.
+            if (trigger === 'update') {
+                const sent = checkNickname((session as { nickname?: unknown } | null | undefined)?.nickname);
+                if (sent.ok) token.nickname = sent.nickname;
             }
 
             // No database here: the token only says who is asking and with

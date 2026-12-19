@@ -193,6 +193,8 @@ contracts between the client and the server.
   address of** is given back to the mailbox's limit, never to the limit
   per network address or per account.
 - **A nickname** with a disallowed character is refused, never stripped.
+  The rule is `lib/nickname.ts`; the session token takes a nickname from
+  the browser by the same rule.
 
 ## The library: add, move, delete and Undo
 

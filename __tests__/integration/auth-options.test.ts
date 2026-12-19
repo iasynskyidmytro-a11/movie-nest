@@ -763,6 +763,24 @@ describe("jwt callback - refreshing the token", () => {
         expect(createSession).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["too long",                { nickname: "n".repeat(31) }],
+        ["a disallowed character",  { nickname: "<b>new</b>" }],
+        ["a number",                { nickname: 7 }],
+        ["an object",               { nickname: { toString: "new" } }],
+        ["no nickname in it",       { name: "new" }],
+    ])("a client update that is not a nickname leaves the token as it was: %s", async (_name, session) => {
+        const token = await jwtCallback({ token: { id: "u1", sid: "sess_1", nickname: "old" }, trigger: "update", session });
+
+        expect(token).toEqual({ id: "u1", sid: "sess_1", nickname: "old" });
+    });
+
+    it("a client update with null clears the nickname", async () => {
+        const token = await jwtCallback({ token: { id: "u1", sid: "sess_1", nickname: "old" }, trigger: "update", session: { nickname: null } });
+
+        expect(token.nickname).toBeNull();
+    });
+
     it("a client update cannot change the session id or the account id", async () => {
         const token = await jwtCallback({
             token:   { id: "u1", sid: "sess_1", nickname: "old" },
