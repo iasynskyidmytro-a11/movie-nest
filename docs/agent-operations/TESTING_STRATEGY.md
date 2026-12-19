@@ -117,8 +117,13 @@ passes. So:
 
 - **A fixture is a whole value of its type.** When a field is added to
   a type, the fixtures get it too; the check names each one.
-- **No `any`, no `@ts-ignore`, no `as unknown as`.** Lint refuses the
-  first two. A cast needs a reason written beside it.
+- **No `any`, no `@ts-ignore`.** Lint refuses both. A cast needs a
+  reason written beside it.
+- **`as unknown as` is not an ordinary way to type a test.** It is
+  accepted at the edge of a test, where a value is on purpose not what
+  its type says - a wrong argument, a stand-in for a part of a foreign
+  object, something kept on `globalThis` - and only when nothing simpler
+  does the job.
 - **A stand-in may answer with a part of a value**:
   `vi.mocked(fn, { partial: true })`, for a list of rows with
   `deep: true` as well. The fields that are given are still checked. A
