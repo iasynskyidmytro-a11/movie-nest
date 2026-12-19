@@ -72,6 +72,7 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/ban-ts-comment": "error",
+      "@typescript-eslint/no-explicit-any": "error",
       // `void` is accepted as the mark of a promise nobody waits for. It
       // handles nothing: it says that the operation deals with its own failure.
       "@typescript-eslint/no-floating-promises": "error",

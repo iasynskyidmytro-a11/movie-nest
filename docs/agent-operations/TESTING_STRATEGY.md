@@ -117,10 +117,14 @@ passes. So:
 
 - **A fixture is a whole value of its type.** When a field is added to
   a type, the fixtures get it too; the check names each one.
-- **No `any`, no `@ts-ignore`, no `as unknown as`.** A cast needs a
-  reason written beside it. The ones in the tests today replace
-  `process.env` with an environment that has no `NODE_ENV`, which
-  Next's types call impossible and a script started by hand is not.
+- **No `any`, no `@ts-ignore`, no `as unknown as`.** Lint refuses the
+  first two. A cast needs a reason written beside it.
+- **A stand-in may answer with a part of a value**:
+  `vi.mocked(fn, { partial: true })`, for a list of rows with
+  `deep: true` as well. The fields that are given are still checked. A
+  stand-in for the whole database client is an object of `vi.fn()` made
+  in `vi.hoisted` (`cross-user-access.test.ts`), not a cast of the real
+  one.
 - **A spy has its real type**: `MockInstance<typeof console.error>`
   (from `vitest`), not `ReturnType<typeof vi.spyOn>` - the latter is
   `any`, so nothing read from such a spy is checked.
