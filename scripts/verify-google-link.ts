@@ -22,6 +22,7 @@
  */
 import { randomBytes } from "crypto";
 import { loadEnvConfig } from "@next/env";
+import type { AdapterAccount, AdapterUser } from "next-auth/adapters";
 
 // The app's modules read their settings at import time (lib/env.ts), so the
 // environment is loaded first - the same files Next itself reads - and the
@@ -56,6 +57,10 @@ async function main() {
     const { normalizeEmail } = await import("@/lib/utils");
 
     const adapter = authOptions.adapter!;
+    // NextAuth takes the types of these two from a package that is not
+    // installed (`@auth/core`), so without a type here they are `any`.
+    const createUser = adapter.createUser as (user: Omit<AdapterUser, "id">) => Promise<AdapterUser>;
+    const linkAccount = adapter.linkAccount as (account: AdapterAccount) => Promise<void>;
     const signIn = authOptions.callbacks!.signIn!;
     const findLink = (sub: string) =>
         prisma.account.findUnique({ where: { provider_providerAccountId: { provider: "google", providerAccountId: sub } } });
@@ -74,8 +79,8 @@ async function main() {
             const allowed = await signIn({ user: { id: sub, email }, account: googleAccount(sub), profile: googleProfile(email) });
             check("new user: the signIn callback lets them through", allowed === true, String(allowed));
 
-            const user = await adapter.createUser({ email, name: "Verify", image: null, emailVerified: null });
-            await adapter.linkAccount({ ...googleAccount(sub), userId: user.id });
+            const user = await createUser({ email, name: "Verify", image: null, emailVerified: null });
+            await linkAccount({ ...googleAccount(sub), userId: user.id });
             const link = await findLink(sub);
             check("…the Google account is linked to the new user", link?.userId === user.id && link?.type === "oauth");
             check("…the Google id (sub) is stored exactly as given", link?.providerAccountId === sub);

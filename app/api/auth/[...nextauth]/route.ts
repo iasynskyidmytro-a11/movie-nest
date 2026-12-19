@@ -3,9 +3,11 @@ import type { NextRequest } from "next/server";
 import { authOptions } from "@/lib/auth";
 import { gateSignOut } from "@/lib/auth/sign-out-gate";
 
-const handler = NextAuth(authOptions);
-
 type Context = { params: Promise<{ nextauth?: string[] }> };
+
+// NextAuth declares its handler as `any`: one function serves the Pages Router
+// and the App Router. Called with a route's context it answers a `Response`.
+const handler = NextAuth(authOptions) as (request: NextRequest, context: Context) => Promise<Response>;
 
 export { handler as GET };
 
