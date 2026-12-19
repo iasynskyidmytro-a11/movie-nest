@@ -29,6 +29,7 @@
     "test:infra": "vitest run --project infrastructure",
     "test:postgres": "vitest run --project postgres",
     "test:all": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",

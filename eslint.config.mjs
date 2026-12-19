@@ -152,7 +152,7 @@ const eslintConfig = defineConfig([
     rules: { "react-hooks/static-components": "off" },
   },
   // `internal/` is a repository of its own and is absent in a fresh clone.
-  globalIgnores(["node_modules/**", ".next/**", "out/**", "build/**", "internal/**", "next-env.d.ts"]),
+  globalIgnores(["node_modules/**", ".next/**", "out/**", "build/**", "coverage/**", "internal/**", "next-env.d.ts"]),
 ]);
 
 export default eslintConfig;

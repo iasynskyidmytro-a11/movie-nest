@@ -67,8 +67,10 @@ The tests are in three groups. A test belongs to the group of its folder
 | infrastructure | `__tests__/infrastructure` | `npm run test:infra` | real sockets, SMTP, TLS, child processes |
 | postgres | `__tests__/postgres` | `npm run test:postgres` | a real PostgreSQL (below) |
 
-`npm run test:all` runs the three together, and `npm run test:watch`
-watches the fast group. One file: `npx vitest run <path>`.
+`npm run test:all` runs the three together, `npm run test:coverage` does
+the same and measures what they execute ("Coverage" below), and
+`npm run test:watch` watches the fast group. One file:
+`npx vitest run <path>`.
 
 How long they take on a developer's desktop: the fast
 group about 15 seconds, the infrastructure group about 10, the postgres
@@ -76,14 +78,51 @@ group about two minutes. The fast group is bounded by its longest file,
 `dashboard-list-position.test.tsx`.
 
 The postgres group does not start without `TEST_DATABASE_URL` - it
-fails with a message instead of skipping its tests, and so does
-`npm run test:all` (and a plain `npx vitest run`, which is the same
-thing). A skipped test would look like a passed one.
+fails with a message instead of skipping its tests, and so do
+`npm run test:all` (a plain `npx vitest run` is the same thing) and
+`npm run test:coverage`. A skipped test would look like a passed one.
 
 A new test goes where its dependencies put it: anything that opens a
 real socket, starts a process or waits out a real time limit belongs to
 `__tests__/infrastructure`, anything that needs a database to
 `__tests__/postgres` - not to the fast group.
+
+## Coverage
+
+`npm run test:coverage` runs the three groups once, together, and reports
+which code they executed. It needs the throwaway database like
+`npm run test:all` and takes about as long. No other command measures
+coverage, and it is not one of the checks of `AGENTS.md`.
+
+It writes a table to the console and two reports to `coverage/`, which
+Git ignores: `index.html` shows every file line by line, and
+`coverage-summary.json` holds the numbers of every file for a program to
+read. A run with a failed test writes no report.
+
+**What is measured** (`vitest.config.ts`): the code of the running
+application - `app`, `components`, `contexts`, `hooks`, `lib`, `types`,
+`instrumentation.ts`, `proxy.ts`, `server.js`. A file that no test loads
+is in the report with 0 %. Left out are the tests themselves, `scripts/`
+(started by hand, not a part of the application), configuration files and
+declaration files. A new folder with application code is added to the list.
+
+**No threshold is set, and the percentage is not a goal** (principle 7). No
+part of the application is excluded and no ignore directive is written to
+make a number better; no test is written for the number alone.
+
+**What the numbers do not say:**
+
+- Executed is not the same as checked. The guard tests call every API
+  route without a session, so no route shows 0 %, also one whose work no
+  test reaches: look at the lines, not at the percentage.
+- Only code that runs inside the test process is counted. What a test
+  starts as a process of its own is not: the branch of `lib/mailer.ts` for
+  port 465 is tested by `mailer-tls.test.ts` and still shown as not
+  executed.
+- A rule that a test checks over the source as text (every page calls
+  `requireUserId()` first) executes nothing.
+- A page or a component that is looked at in a browser only is shown as
+  not executed.
 
 ## Tools
 
