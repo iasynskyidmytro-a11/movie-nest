@@ -4,7 +4,7 @@
  *
  * Rollback: restore DATABASE_URL to file:./dev.db in .env - SQLite is untouched.
  */
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import fs from 'fs'
 import path from 'path'
 
@@ -30,17 +30,19 @@ async function main() {
   // Read all JSON sources up front so row counts can be verified after import.
   // An export from an old database still has a `password` column, which the
   // User table no longer has.
-  const users      = read<any>('users.json').map(({ password: _password, ...user }: any) => user)
+  const users      = read<Prisma.UserCreateManyInput & { password?: unknown }>('users.json').map(({ password: _password, ...user }) => user)
   // OAuth tokens are not stored: keep only the account link from an old export.
-  const accounts   = read<any>('accounts.json').map((a: any) => ({
+  const accounts   = read<Prisma.AccountCreateManyInput>('accounts.json').map((a) => ({
     id: a.id, userId: a.userId, type: a.type, provider: a.provider, providerAccountId: a.providerAccountId,
   }))
-  const mediaItems = read<any>('media-items.json').map((item: any) => ({
+  // JSON has no BigInt: the export wrote budget and revenue as strings.
+  type ExportedMediaItem = Omit<Prisma.MediaItemCreateManyInput, 'budget' | 'revenue'> & { budget: string | null; revenue: string | null }
+  const mediaItems = read<ExportedMediaItem>('media-items.json').map((item) => ({
     ...item,
     budget:  item.budget  != null ? BigInt(item.budget)  : null,
     revenue: item.revenue != null ? BigInt(item.revenue) : null,
   }))
-  const userMedia  = read<any>('user-media.json')
+  const userMedia  = read<Prisma.UserMediaCreateManyInput>('user-media.json')
 
   await prisma.$transaction(async (tx) => {
     // 1. User - no FK deps

@@ -15,6 +15,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 import {
   refreshMediaItem,
   type MediaTypeKey,
@@ -80,7 +81,7 @@ type Row = { tmdbId: number; mediaType: MediaTypeKey; title: string; tmdbSyncedA
 // Always skips soft-deleted rows. `--older-than` includes NULL `tmdbSyncedAt`
 // rows: never refreshed counts as older than any day count.
 export async function selectStaleRows(args: Args): Promise<Row[]> {
-  const ageFilter: any = args.olderThan != null
+  const ageFilter: Prisma.MediaItemWhereInput = args.olderThan != null
     ? {
         OR: [
           { tmdbSyncedAt: null },

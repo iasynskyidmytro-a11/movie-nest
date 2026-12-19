@@ -51,14 +51,14 @@ async function main() {
     'people',
   ];
   for (const k of requiredString) {
-    typeof (formatted as any)[k] === 'string' && (formatted as any)[k].length > 0
+    typeof formatted[k] === 'string' && formatted[k].length > 0
       ? pass(`${k} is non-empty string`)
       : bad(`${k} missing or not string`);
   }
   for (const k of requiredBool) {
-    (formatted as any)[k] === false
+    formatted[k] === false
       ? pass(`${k} stubbed to false`)
-      : bad(`${k} = ${(formatted as any)[k]} (expected false)`);
+      : bad(`${k} = ${formatted[k]} (expected false)`);
   }
   const expectedId = `tmdb-${seed.mediaType}-${seed.tmdbId}`;
   formatted.id === expectedId
@@ -92,8 +92,8 @@ async function main() {
     const json = JSON.stringify(formatted);
     JSON.parse(json);
     pass('formatted output round-trips through JSON');
-  } catch (e: any) {
-    bad(`JSON serialization failed: ${e?.message ?? e}`);
+  } catch (e) {
+    bad(`JSON serialization failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   console.log(`\n=== RESULT: ${fail === 0 ? 'PASS' : 'FAIL'} (${ok} ok, ${fail} fail) ===`);

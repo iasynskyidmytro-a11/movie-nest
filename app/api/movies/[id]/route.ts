@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { fetchPeopleForMedia } from '@/lib/media-item-service';
 import { parseLibraryId } from '@/lib/library-id';
-import { formatUserMedia } from '@/lib/format-user-media';
+import { formatUserMedia, type UserMediaWithMediaItem } from '@/lib/format-user-media';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
 
@@ -16,7 +16,7 @@ interface Params {
 // "tmdb-{mediaType}-{tmdbId}" format — mediaType is read inline from the id,
 // disambiguating the composite (tmdbId, mediaType) unique key on MediaItem.
 type ResolveResult =
-    | { kind: 'ok'; um: any }
+    | { kind: 'ok'; um: UserMediaWithMediaItem }
     | { kind: 'not-found' };
 
 async function resolveUserMedia(

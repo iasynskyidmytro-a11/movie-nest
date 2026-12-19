@@ -47,7 +47,7 @@ const GOOGLE_TOKENS = {
     token_type:   "Bearer",
     scope:        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
 };
-const googleAccount = (sub: string) => ({ type: "oauth", provider: "google", providerAccountId: sub, ...GOOGLE_TOKENS });
+const googleAccount = (sub: string) => ({ type: "oauth" as const, provider: "google", providerAccountId: sub, ...GOOGLE_TOKENS });
 const googleProfile = (email: string) => ({ email, email_verified: true, hd: DOMAIN });
 
 async function main() {
@@ -55,8 +55,8 @@ async function main() {
     const { authOptions } = await import("@/lib/auth");
     const { normalizeEmail } = await import("@/lib/utils");
 
-    const adapter = authOptions.adapter as any;
-    const signIn = authOptions.callbacks!.signIn! as (args: any) => Promise<boolean | string>;
+    const adapter = authOptions.adapter!;
+    const signIn = authOptions.callbacks!.signIn!;
     const findLink = (sub: string) =>
         prisma.account.findUnique({ where: { provider_providerAccountId: { provider: "google", providerAccountId: sub } } });
     const cleanup = () => prisma.user.deleteMany({ where: { email: { startsWith: `${TAG}.` } } });
@@ -81,7 +81,7 @@ async function main() {
             check("…the Google id (sub) is stored exactly as given", link?.providerAccountId === sub);
             check("…and the link holds nothing else", !!link && Object.keys(link).sort().join(",") === LINK_COLUMNS, link ? Object.keys(link).sort().join(",") : "no row");
 
-            const found = await adapter.getUserByAccount({ provider: "google", providerAccountId: sub });
+            const found = await adapter.getUserByAccount!({ provider: "google", providerAccountId: sub });
             check("…the user is found again by the Google id", found?.id === user.id);
 
             // 2 ── the same person comes back ───────────────────────────────

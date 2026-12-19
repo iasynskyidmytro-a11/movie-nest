@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { DiscoverTrending } from '@/components/discover-trending';
 import { MovieCardWithStatus, fallbackStatusFromArrays } from '@/components/movie-card-with-status';
 import type { MovieFromSearch } from '@/types/movie';
+import type { MediaSearchHit, SearchResponse } from '@/lib/media-search';
 import { parseLibraryId } from '@/lib/library-id';
 import { toast } from "@/hooks/use-toast";
 import { useLibraryAddActions } from '@/lib/use-library-add-actions';
@@ -128,14 +129,14 @@ export function MovieSearch() {
       // /api/search returns { source: 'db' | 'mixed' | 'tmdb', results: [...] };
       // a legacy bare array is tolerated too, so a stale CDN/Edge cache
       // mid-deploy does not break the search box.
-      const payload = await res.json();
-      const rawResults: any[] = Array.isArray(payload)
+      const payload = await res.json() as SearchResponse | MediaSearchHit[];
+      const rawResults = Array.isArray(payload)
         ? payload
         : Array.isArray(payload?.results)
           ? payload.results
           : [];
 
-      const movies: MovieFromSearch[] = rawResults.map((m: any) => {
+      const movies: MovieFromSearch[] = rawResults.map((m) => {
         const parsed = parseLibraryId(m.id);
         return {
           id: m.id,
@@ -162,13 +163,13 @@ export function MovieSearch() {
           description: 'Please check your search terms and try again.',
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
 
       toast({
         variant: 'destructive',
         title: 'Search failed',
-        description: err.message || 'An unknown error occurred.',
+        description: (err instanceof Error && err.message) || 'An unknown error occurred.',
       });
 
       setResults([]);

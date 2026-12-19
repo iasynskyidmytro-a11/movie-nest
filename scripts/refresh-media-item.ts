@@ -112,8 +112,8 @@ async function main() {
   console.log('─── Diff ─────────────────────────────────────────────────────');
   let changedCount = 0;
   for (const f of DIFF_FIELDS) {
-    const b = serialize((before as any)[f]);
-    const a = serialize((after as any)[f]);
+    const b = serialize(before[f]);
+    const a = serialize(after[f]);
     if (b !== a) {
       changedCount++;
       console.log(`  ${f}:`);

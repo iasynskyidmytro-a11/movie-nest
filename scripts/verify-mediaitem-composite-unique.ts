@@ -47,8 +47,8 @@ async function main() {
     });
     created.push(tvRow.id);
     pass(`tv row created with same tmdbId=${TEST_TMDB_ID} (${tvRow.id})`);
-  } catch (e: any) {
-    bad(`unexpected create failure: ${e?.message ?? e}`);
+  } catch (e) {
+    bad(`unexpected create failure: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   console.log('\n=== 3. Composite unique violation on duplicate (tmdbId, mediaType) ===');
@@ -57,11 +57,11 @@ async function main() {
       data: { tmdbId: TEST_TMDB_ID, mediaType: 'movie', title: '__should_fail__' },
     });
     bad('duplicate (tmdbId, mediaType) was inserted — composite unique not enforced');
-  } catch (e: any) {
-    if (typeof e?.message === 'string' && e.message.includes('Unique constraint')) {
+  } catch (e) {
+    if (e instanceof Error && e.message.includes('Unique constraint')) {
       pass('duplicate (tmdbId, mediaType) correctly rejected');
     } else {
-      bad(`unexpected error on dup insert: ${e?.message ?? e}`);
+      bad(`unexpected error on dup insert: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
