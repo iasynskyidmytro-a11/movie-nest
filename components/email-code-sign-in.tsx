@@ -115,7 +115,8 @@ export function EmailCodeSignIn() {
                 body:    JSON.stringify({ email: address, callbackUrl }),
             });
             if (!res.ok) {
-                const data = await res.json().catch(() => null);
+                const data = (await res.json().catch(() => null)) as
+                    { error?: unknown; code?: unknown; retryAfterSeconds?: unknown } | null;
                 // A refusal that says how long it lasts: remember it and
                 // count down. One without a usable time is shown as it is -
                 // no number is made up here.
@@ -124,10 +125,11 @@ export function EmailCodeSignIn() {
                     : null;
                 if (seconds !== null) {
                     const now = Date.now();
+                    const code = data?.code;
                     setClock(now);
                     setSendBlock({
                         address,
-                        code:  isSignInEmailLimitCode(data?.code) ? data.code : "too_many_emails",
+                        code:  isSignInEmailLimitCode(code) ? code : "too_many_emails",
                         until: now + seconds * 1000,
                     });
                     return;

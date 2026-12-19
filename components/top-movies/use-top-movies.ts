@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { readApiError } from '@/lib/api-error';
 import type { MediaTypeKey } from '@/lib/media-item-service';
 import type {
   TopMovieItem,
@@ -87,8 +88,7 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
       .then(async (res) => {
         if (!res.ok) {
           if (res.status === 401) throw new Error('UNAUTHENTICATED');
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         return res.json() as Promise<TopMoviesResponse>;
       })

@@ -9,6 +9,7 @@ import { useDeepDive } from '@/contexts/deep-dive-context';
 import { useMediaStatusStore } from '@/contexts/media-status-context';
 // Type-only import — no runtime dependency on the server-side helper.
 import type { TopPerson, Role as LeaderboardRole } from '@/lib/people-leaderboard';
+import { readApiError } from '@/lib/api-error';
 import { buildPosterUrl } from '@/lib/tmdb';
 import type {
   SearchResult,
@@ -203,8 +204,7 @@ export function PeopleExplorer() {
           body: JSON.stringify({ query: trimmed }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: { source: SearchSource; results: SearchResult[] } =
-          await res.json();
+        const data = (await res.json()) as { source: SearchSource; results: SearchResult[] };
         if (cancelled) return;
         setResults(data.results ?? []);
         setSearchSource(data.source);
@@ -243,8 +243,7 @@ export function PeopleExplorer() {
           `/api/people/top?role=${leaderboardRole}&limit=${TOP_PEOPLE_LIMIT}`,
         );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: { role: LeaderboardRole; results: TopPerson[] } =
-          await res.json();
+        const data = (await res.json()) as { role: LeaderboardRole; results: TopPerson[] };
         if (cancelled) return;
         setTopPeople(data.results ?? []);
       } catch (err) {
@@ -328,7 +327,7 @@ export function PeopleExplorer() {
       try {
         const res = await fetch(`/api/people/${selectedId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: PersonResponse = await res.json();
+        const data = (await res.json()) as PersonResponse;
         if (!cancelled) setDetails(data);
       } catch (err) {
         console.error(err);
@@ -370,8 +369,7 @@ export function PeopleExplorer() {
         body: JSON.stringify({ tmdbPersonId: p.tmdbPersonId }),
       });
       if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        throw new Error(errBody?.error ?? `HTTP ${res.status}`);
+        throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
       }
       setImportedIds((prev) => {
         const next = new Set(prev);

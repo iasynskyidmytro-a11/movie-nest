@@ -9,6 +9,7 @@ import { DeepDiveCollectionContent } from '@/components/deep-dive/deep-dive-coll
 import { DeepDiveMovieContent } from '@/components/deep-dive/deep-dive-movie-content';
 import { DeepDiveRankingContent } from '@/components/deep-dive/deep-dive-ranking-content';
 import { DeepDiveRecommendationsContent } from '@/components/deep-dive/deep-dive-recommendations-content';
+import { readApiError } from '@/lib/api-error';
 import type { CollectionPayload } from '@/types/collection';
 import type { RecommendationsPayload } from '@/types/recommendations';
 import type { MovieFromSearch } from '@/types/movie';
@@ -185,8 +186,7 @@ export function DeepDiveModal() {
       try {
         const res = await fetch(url);
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         const payload = (await res.json()) as TopByYearResponse;
         if (cancelled) return;
@@ -241,8 +241,7 @@ export function DeepDiveModal() {
       try {
         const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}/recommendations`);
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         const payload = (await res.json()) as RecommendationsPayload;
         if (cancelled) return;

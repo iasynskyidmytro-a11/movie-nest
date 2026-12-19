@@ -34,9 +34,9 @@ function readCache(): CachedTrending | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (typeof parsed?.fetchedAt !== 'number' || !Array.isArray(parsed?.items)) return null;
-    return parsed as CachedTrending;
+    const parsed = JSON.parse(raw) as Partial<CachedTrending> | null;
+    if (typeof parsed?.fetchedAt !== 'number' || !Array.isArray(parsed.items)) return null;
+    return { fetchedAt: parsed.fetchedAt, items: parsed.items };
   } catch {
     return null;
   }

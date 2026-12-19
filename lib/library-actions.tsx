@@ -13,6 +13,7 @@
 import { Undo2 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
+import { readApiError } from '@/lib/api-error';
 import { buildLibraryId } from '@/lib/library-id';
 
 // How long a toast with an "Undo" button stays up: long enough to notice a
@@ -186,8 +187,7 @@ export async function performLibraryAction(args: LibraryActionArgs): Promise<Lib
           }),
         });
     if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      throw new Error(body?.error ?? `HTTP ${res.status}`);
+      throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
     }
 
     // "Undo" is offered only when the surface can show the reversal

@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, AlertCircle, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { readApiError } from '@/lib/api-error';
 import {
   TEXTLESS,
   type LangFilter,
@@ -70,8 +71,7 @@ export function FranchisePosterPickerModal({
     fetch(`/api/collections/${collectionId}/posters`)
       .then(async (res) => {
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         return res.json() as Promise<{ posters: PosterEntry[] }>;
       })
@@ -128,8 +128,7 @@ export function FranchisePosterPickerModal({
           body:    JSON.stringify({ posterPath: filePath }),
         });
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         const updated = await res.json() as { posterPath: string | null };
         onSelectedRef.current(updated.posterPath);

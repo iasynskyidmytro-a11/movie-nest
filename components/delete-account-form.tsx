@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { readApiError } from "@/lib/api-error";
 import { UNAVAILABLE_MESSAGE } from "@/lib/retry-after";
 
 const EMAIL_ERROR_FALLBACK = "Something went wrong. Please try again.";
@@ -37,14 +38,14 @@ export function DeleteAccountForm() {
             const res = await fetch("/api/account/delete/request", { method: "POST" });
 
             if (!res.ok) {
-                const data = await res.json().catch(() => null);
+                const reason = await readApiError(res);
                 setError(
                     res.status === 429
                         ? "Too many attempts. Please try again in an hour."
                         // The limit on these emails could not be checked: nothing was sent.
                         : res.status === 503
                             ? UNAVAILABLE_MESSAGE
-                            : EMAIL_ERROR_MESSAGES[data?.error ?? ""] ?? EMAIL_ERROR_FALLBACK,
+                            : EMAIL_ERROR_MESSAGES[reason ?? ""] ?? EMAIL_ERROR_FALLBACK,
                 );
                 return;
             }

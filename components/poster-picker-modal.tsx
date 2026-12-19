@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, AlertCircle, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { readApiError } from '@/lib/api-error';
 import type { MovieFromSearch } from '@/types/movie';
 import {
   ALL,
@@ -86,8 +87,7 @@ export function PosterPickerModal({
     fetch(`/api/media/${mediaType}/${tmdbId}/posters`)
       .then(async (res) => {
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         return res.json() as Promise<{ posters: PosterEntry[] }>;
       })
@@ -154,8 +154,7 @@ export function PosterPickerModal({
           body:    JSON.stringify({ posterPathOverride: filePath }),
         });
         if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          throw new Error(body?.error ?? `HTTP ${res.status}`);
+          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         const updated = await res.json() as MovieFromSearch;
         onSelectedRef.current(updated);

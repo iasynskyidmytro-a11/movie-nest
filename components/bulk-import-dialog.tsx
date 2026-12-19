@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
+import { readApiError } from '@/lib/api-error';
 import { analyzeDirectory, type SkippedFile } from '@/lib/bulk-import-parser';
 import { HARD_CAP } from '@/components/bulk-import/bulk-import-types';
 import type {
@@ -372,8 +373,7 @@ export function BulkImportFlow({ onExit }: { onExit?: () => void }) {
       });
 
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error ?? `HTTP ${res.status}`);
+        throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
       }
       if (!res.body) {
         throw new Error('Server returned no body');

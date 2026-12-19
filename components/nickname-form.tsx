@@ -43,14 +43,14 @@ export function NicknameForm({ initialNickname }: { initialNickname: string | nu
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ nickname }),
         });
-        const data = await res.json().catch(() => ({} as Record<string, unknown>));
+        const data = (await res.json().catch(() => null)) as { error?: unknown; nickname?: string | null } | null;
         if (!res.ok) {
           const msg = typeof data?.error === 'string' ? data.error : 'Failed to update nickname.';
           setError(msg);
           toast({ variant: 'destructive', title: 'Could not update nickname', description: msg });
           return;
         }
-        savedNickname = (data as { nickname?: string | null })?.nickname ?? null;
+        savedNickname = data?.nickname ?? null;
       } catch {
         // Transport-level failure BEFORE the server saw the PATCH.
         // Safe to claim the save did not happen.

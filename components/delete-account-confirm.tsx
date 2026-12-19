@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { readApiError } from "@/lib/api-error";
 
 const FALLBACK = "Something went wrong. Please try again.";
 
@@ -70,8 +71,8 @@ export function DeleteAccountConfirm({ token, email }: { token: string; email: s
         }
 
         if (!res.ok) {
-            const data = await res.json().catch(() => null);
-            setError(ERROR_MESSAGES[data?.error ?? ""] ?? FALLBACK);
+            const reason = await readApiError(res);
+            setError(ERROR_MESSAGES[reason ?? ""] ?? FALLBACK);
             setLoading(false);
             return;
         }
