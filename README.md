@@ -263,3 +263,10 @@ This product uses TMDB and the TMDB APIs but is not endorsed, certified, or
 otherwise approved by TMDB.
 
 Where-to-watch data is powered by JustWatch and comes through TMDB.
+
+## License
+
+Copyright (c) 2024-2026 Dmytro Yasynskyi. All rights reserved. The source code
+is public so that it can be read; it is not open source. The terms are in
+[`LICENSE`](LICENSE). Third-party code and material stay under their own
+licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

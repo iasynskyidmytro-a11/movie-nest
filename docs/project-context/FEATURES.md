@@ -697,7 +697,10 @@ What the user sees:
   "Create your Nest", "Get started" and "Sign in" all lead to `/login`.
 - **`/guide`** is static.
 - **`/terms`, `/privacy`** are static and describe passwordless sign-in
-  and permanent self-service deletion.
+  and permanent self-service deletion. TMDB wants its attribution in a
+  section named "About" or "Credits": it is "Credits" on `/terms`, with the
+  logo and the same notice as the footer and the README - the words of
+  TMDB's API terms, § 3.
 - **`/auth/redirect`** is where a sign-in lands; it always leads to
   `/nest`.
 

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { ScrollText } from "lucide-react";
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function TermsPage() {
     return (
         <div className="flex flex-col h-full overflow-y-auto bg-indigo-100 dark:bg-transparent">
-            <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-16 max-w-2xl">
+            <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-16">
 
                 <Link
                     href="/"
@@ -88,7 +89,7 @@ export default function TermsPage() {
                             <li>Use automated tools, bots, or scripts to scrape, crawl, or extract data from the service.</li>
                             <li>Interfere with or disrupt the availability or performance of the service for other users.</li>
                             <li>Use the service in any way that violates applicable laws or regulations.</li>
-                            <li>Attempt to reverse-engineer, decompile, or otherwise extract the source code of the application.</li>
+                            <li>Copy, modify, or redistribute the application or its source code, except where its license or the law allows it.</li>
                         </ul>
                     </section>
 
@@ -201,7 +202,6 @@ export default function TermsPage() {
                                 <strong className="text-gray-900 dark:text-zinc-100">The Movie Database (TMDB)</strong> - movie
                                 and series metadata is sourced from TMDB. Your personal data is not
                                 shared with TMDB. TMDB content is subject to their own terms of use.
-                                This product uses the TMDB API but is not endorsed or certified by TMDB.
                             </li>
                         </ul>
                     </section>
@@ -253,9 +253,67 @@ export default function TermsPage() {
                         </p>
                     </section>
 
+                    {/* ── 11. Copyright ─────────────────────────────────────── */}
+                    <section id="copyright">
+                        <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
+                            11. Copyright
+                        </h2>
+                        <p>
+                            The source code, design, and images made for Movie Nest are copyright
+                            © 2024-2026 Dmytro Yasynskyi. All rights reserved. The source code is
+                            public so that it can be read; it is not open source. The{" "}
+                            <a
+                                href="https://github.com/iasynskyidmytro-a11/movie-nest/blob/main/LICENSE"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-indigo-600 dark:text-amber-400 underline underline-offset-2"
+                            >
+                                LICENSE
+                            </a>{" "}
+                            file in its repository sets the terms.
+                        </p>
+                        <p className="mt-3">
+                            Third-party code, fonts, and pictures belong to their owners and stay under
+                            their own licenses. We claim no rights to them, and these Terms do not limit
+                            the rights that those licenses give you.
+                        </p>
+                    </section>
+
+                    {/* ── 12. Credits ───────────────────────────────────────── */}
+                    {/* The notice is verbatim from TMDB's API Terms of Use §3, as in the footer. */}
+                    <section>
+                        <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
+                            12. Credits
+                        </h2>
+                        <a
+                            href="https://www.themoviedb.org/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block mb-3 bg-black dark:bg-transparent rounded px-2 py-1"
+                        >
+                            <Image src="/tmdb-logo.svg" alt="TMDB logo" width={90} height={12} className="h-auto" />
+                        </a>
+                        <p>
+                            Movie and series data, posters and other pictures come from{" "}
+                            <a
+                                href="https://www.themoviedb.org/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-indigo-600 dark:text-amber-400 underline underline-offset-2"
+                            >
+                                The Movie Database (TMDB)
+                            </a>
+                            . This product uses TMDB and the TMDB APIs but is not endorsed, certified,
+                            or otherwise approved by TMDB.
+                        </p>
+                        <p className="mt-3">
+                            Where-to-watch data is powered by JustWatch and comes through TMDB.
+                        </p>
+                    </section>
+
                     {/* ── Footer ────────────────────────────────────────────── */}
                     <p className="text-xs text-zinc-400 dark:text-zinc-500 border-t border-gray-100 dark:border-zinc-800 pt-6">
-                        Last updated: November 2026
+                        Last updated: December 2026
                     </p>
 
                 </div>
