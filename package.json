@@ -5,6 +5,13 @@
   "engines": {
     "node": ">=20.19.0"
   },
+  "allowScripts": {
+    "@prisma/client": false,
+    "@prisma/engines": false,
+    "esbuild": false,
+    "fsevents": false,
+    "prisma": false
+  },
   "scripts": {
     "dev": "node server.js --dev",
     "dev:full": "npm run db:start && npm run dev",

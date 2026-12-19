@@ -218,11 +218,36 @@ Procedures for the local database: `DATABASE_LOCAL.md`.
   everywhere.
 - **`npm audit fix` or `npm update <package>` crashes with "Cannot read
   properties of null (reading 'edgesOut')"** - a bug in npm 10,
-  triggered here by the `overrides` entry for `nodemailer`. Run the same
-  command with a newer npm: `npx -y npm@11 <same arguments>`.
+  triggered here by the `overrides` entry for `nodemailer`. npm 10 is
+  not supported here: run the same command through
+  `npx -y npm@<version> ...`, with the version that `README.md` names
+  ("Getting started").
 - **`npm install` says "up to date" and `npm ls` shows the new version,
   but the old one is still in `node_modules`** - a lock-only command
   (`npm audit fix --package-lock-only`) rewrote npm's record of what is
   installed without installing. Delete
   `node_modules/.package-lock.json`, run `npm install` again, and read
   the version from the package's own `package.json` on disk.
+- **`npm install` or `npm ci` stops with `ESTRICTALLOWSCRIPTS`** - the
+  package it names has an install script and is not in `allowScripts` of
+  `package.json`; `.npmrc` makes that an error. Nothing was installed.
+  Read the script, find out whether the package works without it, and
+  write the answer into `allowScripts` by hand: `"<package>": false`, or
+  `"<package>@<version>": true` for the one version that was read. (`npm
+  install-scripts deny`, which npm suggests, knows only packages that are
+  installed already.) Never `--dangerously-allow-all-scripts`. The five
+  that are denied do without theirs: the `postinstall` of the project
+  (`prisma generate`) fetches the Prisma engines and writes the client,
+  the binary of esbuild comes as a package of its own for each platform,
+  and `fsevents` (macOS only) carries its binary. A denial holds for
+  every later version, so after an update of one of them a clean install
+  is tried again: no `node_modules`, an empty npm cache and an empty
+  Prisma cache.
+- **After a change of the Prisma version the client is still the old one,
+  or there is none (`Cannot find module '.prisma/client/default'`)** -
+  npm runs the `postinstall` of the project, which writes the client,
+  only for `npm ci` and for `npm install` without package names.
+  `npm install <package>`, `npm update` and `npm audit fix` do not run
+  it, and the script of `@prisma/client` is denied. npm leaves a client
+  that is already there as it is and says nothing about it. Run
+  `npm install` once more, without names.

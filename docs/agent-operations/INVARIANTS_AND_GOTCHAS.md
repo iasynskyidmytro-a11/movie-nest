@@ -227,10 +227,18 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
 - **Lint is not part of `next build`** - `npm run lint` is its own gate.
   ESLint is a development dependency: nothing the running app or the
   build needs may import it. → `eslint.config.mjs`
-- **Dependency changes need npm 11 or newer** (`npx -y npm@11 ...`) -
-  npm 10 crashes on `npm audit fix`. After a lock-only change check that
-  the disk followed. Never `--force`, never `--legacy-peer-deps`.
-  → `DEBUGGING_GUIDE.md`
+- **Dependencies are installed and changed with the one npm version that
+  `README.md` names**, on a host too; npm 10 ignores `allowScripts`. That
+  npm comes with the Node.js of `.nvmrc`: when `.nvmrc` is updated, a
+  clean install is tried with the npm it brings, and the version in
+  `README.md` follows. After a lock-only change check that the disk
+  followed. Never `--force`, never `--legacy-peer-deps`.
+  → `README.md` ("Getting started"), `DEBUGGING_GUIDE.md`
+- **A package that announces an install script needs a decision in
+  `package.json`** (`allowScripts`, strict through `.npmrc`) - without
+  one the install is refused. When `npm install <package>`, `npm update`
+  or `npm audit fix` has changed Prisma, `npm install` is run once more,
+  without names. → `DEBUGGING_GUIDE.md`
 - **A test that needs the app's own copy of a module takes it from where
   the route takes it** - after a reset of the module registry
   (`rate-limit-postgres.test.ts`) a module imported at the top of the
