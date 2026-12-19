@@ -123,8 +123,10 @@ otherwise approved by TMDB.
 - `public/tmdb-logo.svg` is one of the
   [approved logos](https://www.themoviedb.org/about/logos-attribution) of TMDB
   and is not changed.
-- Posters, stills and portraits that came through TMDB can be seen in the
-  screenshots in `docs/screenshots/`. They belong to their owners.
+- The screenshots in `docs/screenshots/` show facts that came through TMDB,
+  among others titles, names, dates, genres, ratings and amounts. The posters,
+  stills, portraits, descriptions and the biography in them did not: the
+  drawings and the texts in their place were made for Movie Nest.
 
 ## Trademarks
 

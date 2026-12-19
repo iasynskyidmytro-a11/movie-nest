@@ -36,8 +36,9 @@ there is not claimed by that as a part of the Material.
 The packages named in package.json are installed from the npm registry under
 their own licences and are not part of this repository.
 
-The data, posters and other pictures that come from TMDB, including those
-seen in screenshots, and all trademarks belong to their owners.
+The data, posters and other pictures that come from TMDB, and all
+trademarks, belong to their owners. The screenshots in docs/screenshots show
+factual data that came from TMDB, but no posters, stills or portraits.
 
 4. No warranty
 
