@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import type { Prisma } from "@prisma/client";
 
 // The logic of the session registry with the database replaced: which
 // conditions each statement carries, where the time boundaries are, and what
@@ -6,15 +7,19 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 // (concurrent requests, a blocked statement arriving late, the cascade) is in
 // `__tests__/postgres/user-sessions-postgres.test.ts`.
 
+// What the tests read of the conditions of a statement.
+type Edges = { expiresAt?: unknown; lastActiveAt?: unknown };
+type Conditions = { where: Edges & { OR?: Edges[] } };
+
 const { db } = vi.hoisted(() => ({
     db: {
-        create:     vi.fn(),
+        create:     vi.fn<(args: Prisma.UserSessionCreateArgs) => Promise<unknown>>(),
         findUnique: vi.fn(),
-        updateMany: vi.fn(),
+        updateMany: vi.fn<(args: Prisma.UserSessionUpdateManyArgs) => Promise<{ count: number }>>(),
         upsert:     vi.fn(),
-        deleteMany: vi.fn(),
-        findMany:   vi.fn(),
-        count:      vi.fn(),
+        deleteMany: vi.fn<(args: Conditions) => Promise<{ count: number }>>(),
+        findMany:   vi.fn<(args: Conditions) => Promise<unknown>>(),
+        count:      vi.fn<(args: Conditions) => Promise<number>>(),
     },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { userSession: db } }));
@@ -520,7 +525,7 @@ describe("cleanupExpiredSessions", () => {
         await cleanupExpiredSessions(NOW);
 
         const active = db.findMany.mock.calls[0][0].where;
-        const [byEnd, byIdle] = db.deleteMany.mock.calls[0][0].where.OR;
+        const [byEnd, byIdle] = db.deleteMany.mock.calls[0][0].where.OR!;
 
         // "good": expiresAt > now AND lastActiveAt >= edge
         // "ended": expiresAt <= now OR lastActiveAt < edge

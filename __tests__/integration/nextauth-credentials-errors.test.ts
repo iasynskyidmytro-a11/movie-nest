@@ -119,7 +119,7 @@ const context = (...nextauth: string[]) => ({ params: Promise.resolve({ nextauth
 async function csrf(): Promise<string> {
     current.cookies = [];
     const res = await route.GET(request("GET", ["csrf"]), context("csrf"));
-    const { csrfToken } = await res.json();
+    const { csrfToken } = (await res.json()) as { csrfToken: string };
     for (const cookie of res.headers.getSetCookie()) {
         const [pair] = cookie.split(";");
         const at = pair.indexOf("=");
@@ -140,7 +140,7 @@ async function attempt(credentials: Record<string, string>): Promise<Answer> {
     const body = await res.text();
     const headerLines = [...res.headers.entries()].map(([name, value]) => `${name}: ${value}`).join("\n");
     let url: string | null = null;
-    try { url = JSON.parse(body).url ?? null; } catch { /* not JSON */ }
+    try { url = (JSON.parse(body) as { url?: string }).url ?? null; } catch { /* not JSON */ }
     return {
         status:  res.status,
         url,

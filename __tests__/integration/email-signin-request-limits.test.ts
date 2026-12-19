@@ -370,7 +370,7 @@ describe("sign-in email: the network address cannot be chosen by the caller", ()
     });
 
     it("every kind of forgery at once changes nothing either", async () => {
-        const all = (n: number) => Object.assign({}, ...FORGERIES.map((forge) => forge(n)));
+        const all = (n: number) => FORGERIES.reduce<Record<string, string>>((headers, forge) => ({ ...headers, ...forge(n) }), {});
         for (let i = 0; i < 10; i++) expect((await ask(`all${i}@example.com`, HOME, all(i + 1))).status).toBe(200);
 
         const eleventh = await ask("all-eleven@example.com", HOME, all(50));

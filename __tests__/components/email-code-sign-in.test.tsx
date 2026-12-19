@@ -58,7 +58,7 @@ beforeEach(() => {
     asked.length = 0;
     vi.mocked(signIn).mockReset();
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-        asked.push(JSON.parse(String(init?.body)).email);
+        asked.push((JSON.parse(String(init?.body)) as { email: string }).email);
         const reply = replies.shift();
         if (!reply) throw new Error(`unexpected request to ${url}`);
         return responseOf(reply);

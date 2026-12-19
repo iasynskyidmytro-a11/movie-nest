@@ -39,7 +39,8 @@ import {
 } from '@/lib/media-item-service';
 
 type Mock = ReturnType<typeof vi.fn>;
-// The part of a catalogue query the tests read.
+// The part of a write of ranking rows, and of a catalogue query, the tests read.
+type RankingWrite = { data: { tmdbId: number; rank: number; mediaType: string }[] };
 type MediaQuery = { where: { tmdbId: { in: number[] }; mediaType: string }; orderBy?: unknown; take?: number };
 
 const mockedDiscover = discoverMoviesByYear as unknown as Mock;
@@ -50,7 +51,7 @@ const mockedFindUnique = prisma.mediaItem.findUnique as unknown as Mock;
 const mockedMediaFindMany = prisma.mediaItem.findMany as unknown as MockOf<(args: MediaQuery) => Promise<{ tmdbId: number }[]>>;
 const mockedRankingFindMany = prisma.topMovieRanking.findMany as unknown as Mock;
 const mockedDeleteMany = prisma.topMovieRanking.deleteMany as unknown as Mock;
-const mockedCreateMany = prisma.topMovieRanking.createMany as unknown as Mock;
+const mockedCreateMany = prisma.topMovieRanking.createMany as unknown as MockOf<(args: RankingWrite) => Promise<{ count: number }>>;
 const mockedTransaction = prisma.$transaction as unknown as MockOf<(ops: Promise<unknown>[]) => Promise<unknown[]>>;
 
 // Helper: build a TMDB discover page with N synthetic results.
@@ -196,11 +197,11 @@ describe('buildYearSnapshot', () => {
     expect(result).toMatchObject({ candidates: 35, inserted: 35 });
 
     const createCall = mockedCreateMany.mock.calls[0][0];
-    const insertedTmdbIds = createCall.data.map((r: { tmdbId: number }) => r.tmdbId);
+    const insertedTmdbIds = createCall.data.map((r) => r.tmdbId);
     // No duplicates in the inserted set.
     expect(new Set(insertedTmdbIds).size).toBe(insertedTmdbIds.length);
     // Ranks are dense 1..35 — no gaps left from deduped slots.
-    const ranks = createCall.data.map((r: { rank: number }) => r.rank);
+    const ranks = createCall.data.map((r) => r.rank);
     expect(ranks).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
   });
 
@@ -258,8 +259,8 @@ describe('buildYearSnapshot', () => {
     expect(mockedCreateMany).toHaveBeenCalledTimes(1);
     const createCall = mockedCreateMany.mock.calls[0][0];
     expect(createCall.data).toHaveLength(3);
-    expect(createCall.data.map((r: { tmdbId: number }) => r.tmdbId)).toEqual([101, 103, 105]);
-    expect(createCall.data.map((r: { rank: number }) => r.rank)).toEqual([1, 2, 3]);
+    expect(createCall.data.map((r) => r.tmdbId)).toEqual([101, 103, 105]);
+    expect(createCall.data.map((r) => r.rank)).toEqual([1, 2, 3]);
   });
 
   it('Case 9: rating sort skips revenue filter entirely', async () => {

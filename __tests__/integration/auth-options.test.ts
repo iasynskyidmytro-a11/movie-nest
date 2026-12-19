@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
+import type { Prisma } from "@prisma/client";
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
 const { db } = vi.hoisted(() => ({
     db: {
-        user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
-        account: { findUnique: vi.fn(), create: vi.fn() },
+        user: {
+            findUnique: vi.fn(),
+            update:     vi.fn<(args: Prisma.UserUpdateArgs) => Promise<unknown>>(),
+            create:     vi.fn<(args: Prisma.UserCreateArgs) => Promise<unknown>>(),
+        },
+        account: { findUnique: vi.fn(), create: vi.fn<(args: Prisma.AccountCreateArgs) => Promise<unknown>>() },
         $transaction: vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
 }));
@@ -44,7 +49,8 @@ vi.mock("@/lib/auth/sessions", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn(), cookies: vi.fn() }));
 
-import type { Session } from "next-auth";
+import type { Session, User } from "next-auth";
+import type { AdapterAccount, AdapterUser } from "next-auth/adapters";
 import type { JWT } from "next-auth/jwt";
 import { authOptions } from "@/lib/auth";
 import { allow } from "@/lib/rate-limit";
@@ -55,12 +61,16 @@ import { checkSession, cleanupExpiredSessionsIfDue, createSession, revokeSession
 import { cookies, headers } from "next/headers";
 import { SESSION_EXPIRED_PATH } from "@/lib/auth/require-user";
 
-// CredentialsProvider keeps what it was given under `.options`.
-const emailCode = authOptions.providers.find(p => p.options?.id === "email-code")!;
+// CredentialsProvider keeps what it was given under `.options`, which NextAuth
+// declares as `any`: typed here by what the tests read and call.
+type Authorize = (credentials: Record<string, string>, req: { headers: Record<string, string> }) => Promise<User | null>;
+const optionsOf = (provider: (typeof authOptions.providers)[number]) =>
+    provider.options as { id?: string; authorize?: Authorize } | undefined;
+const emailCode = authOptions.providers.find(p => optionsOf(p)?.id === "email-code")!;
 // The request as NextAuth hands it to `authorize`: its headers as a plain
 // object. The address of the connection is on it the way `server.js` writes it.
 const authorize = (credentials: Record<string, string>, headers: Record<string, string> = { "x-movienest-peer-address": "203.0.113.7" }) =>
-    emailCode.options.authorize(credentials, { headers });
+    optionsOf(emailCode)!.authorize!(credentials, { headers });
 
 // A test hands a callback only the arguments it reads: they are typed by what
 // the tests pass, not by everything NextAuth would.
@@ -113,7 +123,7 @@ beforeEach(() => {
 
 describe("sign-in providers", () => {
     it("are exactly the emailed code and Google - there is no password provider", () => {
-        const ids = authOptions.providers.map(p => p.options?.id ?? p.id).sort();
+        const ids = authOptions.providers.map(p => optionsOf(p)?.id ?? p.id).sort();
 
         expect(ids).toEqual(["email-code", "google"]);
     });
@@ -622,17 +632,20 @@ describe("signIn callback - the emailed code and link are not affected", () => {
 });
 
 describe("adapter", () => {
-    const adapter = authOptions.adapter!;
+    // NextAuth takes the types of these two from a package that is not
+    // installed (`@auth/core`), so without a type here they are `any`.
+    const linkAccount = authOptions.adapter!.linkAccount as (account: AdapterAccount) => Promise<void>;
+    const createUser  = authOptions.adapter!.createUser as (user: Omit<AdapterUser, "id">) => Promise<AdapterUser>;
 
     it("linkAccount stores the link only - Google's tokens are not kept", async () => {
-        await adapter.linkAccount!({ userId: "user_new", ...GOOGLE_ACCOUNT, ...GOOGLE_TOKENS });
+        await linkAccount({ userId: "user_new", ...GOOGLE_ACCOUNT, ...GOOGLE_TOKENS });
 
         expect(db.account.create).toHaveBeenCalledTimes(1);
         expect(db.account.create.mock.calls[0][0]).toEqual({ data: { userId: "user_new", ...LINK_ONLY } });
     });
 
     it("linkAccount keeps the Google account id (sub) exactly as given", async () => {
-        await adapter.linkAccount!({ userId: "user_new", ...GOOGLE_ACCOUNT, providerAccountId: "108123456789012345678", ...GOOGLE_TOKENS });
+        await linkAccount({ userId: "user_new", ...GOOGLE_ACCOUNT, providerAccountId: "108123456789012345678", ...GOOGLE_TOKENS });
 
         expect(db.account.create.mock.calls[0][0].data.providerAccountId).toBe("108123456789012345678");
     });
@@ -640,7 +653,7 @@ describe("adapter", () => {
     it("createUser fills in the canonical address and marks the email proven", async () => {
         db.user.create.mockResolvedValue({ id: "user_new" });
 
-        await adapter.createUser!({ email: "J.Doe+films@gmail.com", name: "J", image: null, emailVerified: null });
+        await createUser({ email: "J.Doe+films@gmail.com", name: "J", image: null, emailVerified: null });
 
         const data = db.user.create.mock.calls[0][0].data;
         expect(data.email).toBe("J.Doe+films@gmail.com");

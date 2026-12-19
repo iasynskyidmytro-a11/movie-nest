@@ -58,6 +58,8 @@ beforeEach(() => {
 // ── GET /api/account/sessions ────────────────────────────────────────────────
 
 describe("GET /api/account/sessions", () => {
+    type SessionList = { count: number; sessions: { id: string; isCurrent: boolean }[] };
+
     it("answers with the caller's sessions and how many there are", async () => {
         const res = await getList();
 
@@ -80,13 +82,13 @@ describe("GET /api/account/sessions", () => {
     });
 
     it("exactly one session is marked current", async () => {
-        const body = await (await getList()).json();
+        const body = (await (await getList()).json()) as SessionList;
 
-        expect(body.sessions.filter((s: { isCurrent: boolean }) => s.isCurrent).map((s: { id: string }) => s.id)).toEqual(["sess_current"]);
+        expect(body.sessions.filter((s) => s.isCurrent).map((s) => s.id)).toEqual(["sess_current"]);
     });
 
     it("a session says only this about itself - no owner, no end time, nothing about the token or the device beyond two words", async () => {
-        const body = await (await getList()).json();
+        const body = (await (await getList()).json()) as SessionList;
 
         for (const session of body.sessions) {
             expect(Object.keys(session).sort()).toEqual(["browser", "createdAt", "id", "isCurrent", "lastActiveAt", "os"]);
@@ -96,7 +98,7 @@ describe("GET /api/account/sessions", () => {
     });
 
     it("the count is the length of the list - no second query for it", async () => {
-        const body = await (await getList()).json();
+        const body = (await (await getList()).json()) as SessionList;
 
         expect(body.count).toBe(body.sessions.length);
         expect(countActiveSessions).not.toHaveBeenCalled();

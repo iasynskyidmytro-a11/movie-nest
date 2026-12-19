@@ -130,6 +130,16 @@ passes. So:
   stand-in for the whole database client is an object of `vi.fn()` made
   in `vi.hoisted` (`cross-user-access.test.ts`), not a cast of the real
   one.
+- **A stand-in whose calls the test reads is typed where it is made**:
+  `vi.fn<(args: Prisma.UserUpdateArgs) => Promise<unknown>>()`, or with
+  the part of the query the test reads (`OwnerQuery` in
+  `cross-user-access.test.ts`). A plain `vi.fn()` records `any`, and
+  an assertion that something is absent then passes on a wrong name.
+- **`any` does not enter the code under test.** Lint refuses an `any`
+  that is passed on, called or returned
+  (`no-unsafe-argument`, `-call`, `-return`). Reading one to compare
+  it - `(await res.json()).error` - is allowed in tests only; the
+  reason is in `eslint.config.mjs`.
 - **A spy has its real type**: `MockInstance<typeof console.error>`
   (from `vitest`), not `ReturnType<typeof vi.spyOn>` - the latter is
   `any`, so nothing read from such a spy is checked.

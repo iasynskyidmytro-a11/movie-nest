@@ -13,7 +13,9 @@
 import { sendEmail, MailSendError, configureMailerForTests, allowPlaintextToLoopbackForTests } from "@/lib/mailer";
 
 async function main() {
-    if (process.env.MAIL_TEST_LIMITS) configureMailerForTests(JSON.parse(process.env.MAIL_TEST_LIMITS));
+    if (process.env.MAIL_TEST_LIMITS) {
+        configureMailerForTests(JSON.parse(process.env.MAIL_TEST_LIMITS) as Parameters<typeof configureMailerForTests>[0]);
+    }
     if (process.env.MAIL_TEST_ASK_FOR_PLAINTEXT === "yes") allowPlaintextToLoopbackForTests();
 
     const print = console.log;

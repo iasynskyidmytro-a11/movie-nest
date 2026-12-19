@@ -104,7 +104,7 @@ describe('/api/trending GET', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-05-10T09:00:00Z'));
     const res1 = await GET();
-    const body1 = await res1.json();
+    const body1 = (await res1.json()) as { fetchedAt: number; items: unknown[] };
 
     vi.setSystemTime(new Date('2026-05-10T11:30:00Z'));
     const res2 = await GET();

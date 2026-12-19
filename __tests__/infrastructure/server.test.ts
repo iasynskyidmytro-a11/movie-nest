@@ -134,7 +134,7 @@ describe("the address of the connection on every request", () => {
 
         const answers = await Promise.all(Array.from({ length: 80 }, (_unused, i) =>
             get(port, { "x-movienest-peer-address": "203.0.113.7" }, { localAddress: i % 2 ? "127.0.0.2" : "127.0.0.3" })
-                .then((got) => [i % 2 ? "127.0.0.2" : "127.0.0.3", JSON.parse(got.body).header])));
+                .then((got) => [i % 2 ? "127.0.0.2" : "127.0.0.3", (JSON.parse(got.body) as { header: string }).header])));
 
         expect(answers.every(([want, header]) => want === header)).toBe(true);
     });

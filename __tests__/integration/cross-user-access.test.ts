@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Prisma } from "@prisma/client";
 import { signedInAs, jsonRequest } from "../helpers/route-call";
 
 /**
@@ -24,13 +25,25 @@ const ALICE_ROW = {
     mediaItem: { id: "mi_603", tmdbId: 603, mediaType: "movie", title: "The Matrix" },
 };
 
+/** What the tests read of a query: whose rows it is about. */
+type OwnerQuery = { where: { userId?: string; id?: string | { in: string[] }; mediaItem?: { tmdbId?: number } } };
+
 const { readSessionState, db } = vi.hoisted(() => ({
     readSessionState: vi.fn(),
     db: {
-        userSession:         { findMany: vi.fn(), deleteMany: vi.fn() },
-        user:                { update: vi.fn() },
-        userMedia:           { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
-        userMovieCollection: { upsert: vi.fn(), deleteMany: vi.fn() },
+        userSession: {
+            findMany:   vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
+            deleteMany: vi.fn<(query: OwnerQuery) => Promise<{ count: number }>>(),
+        },
+        user:      { update: vi.fn<(args: Prisma.UserUpdateArgs) => Promise<unknown>>() },
+        userMedia: {
+            findFirst:  vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
+            findMany:   vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
+            update:     vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
+            updateMany: vi.fn<(query: OwnerQuery) => Promise<{ count: number }>>(),
+            delete:     vi.fn(),
+        },
+        userMovieCollection: { upsert: vi.fn<(args: Prisma.UserMovieCollectionUpsertArgs) => Promise<unknown>>(), deleteMany: vi.fn() },
         movieCollection:     { findUnique: vi.fn() },
         $transaction:        vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
@@ -61,9 +74,6 @@ import * as sessionsRoute from "@/app/api/account/sessions/route";
 import { DELETE as sessionDelete } from "@/app/api/account/sessions/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-
-/** What the mocked database reads of a query to decide whose rows it is about. */
-type OwnerQuery = { where: { userId?: string; id?: string; mediaItem?: { tmdbId?: number } } };
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -191,7 +201,7 @@ describe("another user's library in bulk operations", () => {
         expect(db.userMedia.findMany.mock.calls[0][0].where.userId).toBe(MALLORY);
         // No row of Mallory's matched, so there is no id to update.
         for (const [args] of db.userMedia.updateMany.mock.calls) {
-            expect(args.where.id.in).toEqual([]);
+            expect(args.where.id).toEqual({ in: [] });
         }
     });
 
@@ -296,10 +306,10 @@ describe("another user's sessions (/api/account/sessions)", () => {
 
     it("the list holds the caller's sessions only", async () => {
         const res = await sessionsRoute.GET(jsonRequest("GET", `/api/account/sessions?userId=${ALICE}`));
-        const body = await res.json();
+        const body = (await res.json()) as { count: number; sessions: { id: string }[] };
 
         expect(body.count).toBe(1);
-        expect(body.sessions.map((s: { id: string }) => s.id)).toEqual(["sess_mallory"]);
+        expect(body.sessions.map((s) => s.id)).toEqual(["sess_mallory"]);
         expect(JSON.stringify(body)).not.toContain("alice");
         // The lookup was filtered by the SESSION's user, whatever the address said.
         expect(db.userSession.findMany.mock.calls[0][0].where.userId).toBe(MALLORY);

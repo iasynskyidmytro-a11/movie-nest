@@ -217,9 +217,9 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
     const own = stylesOf(element);
     return new Proxy(realStyle(element, pseudo), {
-      get(style, key) {
+      get(style, key): unknown {
         if (key in own) return own[key as string];
-        const value = Reflect.get(style, key, style);
+        const value: unknown = Reflect.get(style, key, style);
         return typeof value === 'function' ? value.bind(style) : value;
       },
     });
@@ -1018,7 +1018,7 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
 
   describe('an empty library', () => {
     const key   = `dashboard:${mode}`;
-    const saved = () => JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    const saved = () => JSON.parse(sessionStorage.getItem(key) ?? 'null') as { selectedId: string | null };
 
     once('is not a closed title: the first titles to come are met as on a first visit', () => {
       const { give, unmount } = open(mode, []);

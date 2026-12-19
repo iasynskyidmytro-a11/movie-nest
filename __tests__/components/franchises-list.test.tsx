@@ -45,9 +45,9 @@ describe('FranchisesList', () => {
       const faked: Record<string, string> = element.tagName === 'UL' ? { rowGap: `${GAP}px` }
         : element.tagName === 'LI' ? { lineHeight: '24px' }
         : element.className.includes?.('scrollbar-gutter-stable') ? { height: `${room.height}px` } : {};
-      return new Proxy(own, { get: (style, key) => {
+      return new Proxy(own, { get: (style, key): unknown => {
         if (typeof key === 'string' && key in faked) return faked[key];
-        const value = Reflect.get(style, key, style);
+        const value: unknown = Reflect.get(style, key, style);
         return typeof value === 'function' ? value.bind(style) : value;
       } });
     });

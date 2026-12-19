@@ -84,7 +84,7 @@ describe("API routes: no session -> 401 from the route itself", () => {
             expect(res.status, `${method} ${route}`).toBe(401);
             expect(touched, `${method} ${route} reached data before checking the session`).toEqual([]);
             // the answer says nothing beyond "not signed in"
-            const body = await res.json();
+            const body = (await res.json()) as { error?: unknown };
             expect(Object.keys(body), `${method} ${route}`).toEqual(["error"]);
             expect(String(body.error)).toMatch(/^(Not authenticated|Unauthorized)$/);
         }

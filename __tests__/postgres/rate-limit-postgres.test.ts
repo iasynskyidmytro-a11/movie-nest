@@ -1653,7 +1653,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             }));
             let refused = 0;
             appDatabase.client = new Proxy(raw, {
-                get(target, property) {
+                get(target, property): unknown {
                     if (property === "$executeRaw") {
                         return (strings: TemplateStringsArray, ...values: unknown[]) => {
                             if (!strings.join("?").includes('"count" - 1')) return target.$executeRaw(strings, ...values);
@@ -1724,7 +1724,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             function signedIn(id: string, email: string) {
                 vi.mocked(getServerSession, { partial: true }).mockResolvedValue({ user: { id, email } });
                 appDatabase.client = new Proxy(raw, {
-                    get(target, property) {
+                    get(target, property): unknown {
                         if (property === "user") return { findUnique: async () => ({ email }) };
                         const value: unknown = target[property as keyof typeof target];
                         return typeof value === "function" ? value.bind(target) : value;

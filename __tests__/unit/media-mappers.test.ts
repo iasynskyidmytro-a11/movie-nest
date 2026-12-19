@@ -90,7 +90,7 @@ const without = (payload: Row, fields: string[]): Row =>
 const only = (payload: Row, fields: string[]): Row =>
   Object.fromEntries(fields.map((field) => [field, payload[field]]));
 // A payload as the browser receives it: dates as text.
-const asSent = (payload: Row): Row => JSON.parse(JSON.stringify(payload));
+const asSent = (payload: Row): Row => JSON.parse(JSON.stringify(payload)) as Row;
 
 // ── the deliberate differences between the mappers ──────────────────────────
 

@@ -6,21 +6,34 @@ import { Prisma } from "@prisma/client";
 // `scripts/verify-email-signin.ts`. These tests pin the logic around them:
 // which conditions the writes carry, and what each outcome is reported as.
 
+// What the tests read of a write to the pending row, and of a search for an account.
+type RowWrite = { where: { windowStartedAt?: { lt: Date }; expiresAt?: { gt: Date } }; data: { windowAttempts?: unknown } };
+type UserQuery = { where: { email?: { mode?: string } }; select?: object };
+
 const { db, tx } = vi.hoisted(() => ({
     db: {
         emailSignIn: {
-            findUnique: vi.fn(),
-            updateMany: vi.fn(),
+            findUnique: vi.fn<(args: Prisma.EmailSignInFindUniqueArgs) => Promise<unknown>>(),
+            updateMany: vi.fn<(args: RowWrite) => Promise<{ count: number }>>(),
             deleteMany: vi.fn(),
-            upsert:     vi.fn(),
+            upsert:     vi.fn<(args: Prisma.EmailSignInUpsertArgs) => Promise<unknown>>(),
         },
-        user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
+        user: {
+            findUnique: vi.fn<(query: UserQuery) => Promise<unknown>>(),
+            findFirst:  vi.fn(),
+            findMany:   vi.fn<(query: UserQuery) => Promise<unknown>>(),
+        },
         $transaction: vi.fn(),
     },
     // The client a transaction hands to its body.
     tx: {
-        emailSignIn: { deleteMany: vi.fn() },
-        user:        { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+        emailSignIn: { deleteMany: vi.fn<(args: Prisma.EmailSignInDeleteManyArgs) => Promise<{ count: number }>>() },
+        user:        {
+            findUnique: vi.fn(),
+            findFirst:  vi.fn(),
+            create:     vi.fn<(args: Prisma.UserCreateArgs) => Promise<unknown>>(),
+            update:     vi.fn<(args: Prisma.UserUpdateArgs) => Promise<unknown>>(),
+        },
     },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
@@ -171,7 +184,7 @@ describe("issueEmailSignIn", () => {
         // The reset that precedes the check: rows whose window began more
         // than ATTEMPT_WINDOW_MS ago start a new one.
         const reset = db.emailSignIn.updateMany.mock.calls[0][0];
-        const edge  = reset.where.windowStartedAt.lt.getTime();
+        const edge  = reset.where.windowStartedAt?.lt.getTime();
         expect(edge).toBeGreaterThanOrEqual(before - ATTEMPT_WINDOW_MS);
         expect(edge).toBeLessThanOrEqual(Date.now() - ATTEMPT_WINDOW_MS);
         expect(reset.data.windowAttempts).toBe(0);
@@ -218,7 +231,7 @@ describe("redeemEmailSignInByCode", () => {
             attempts:       { lt: MAX_ATTEMPTS_PER_CODE },
             windowAttempts: { lt: MAX_ATTEMPTS_PER_WINDOW },
         });
-        expect(reserve.where.expiresAt.gt).toBeInstanceOf(Date);
+        expect(reserve.where.expiresAt?.gt).toBeInstanceOf(Date);
         expect(reserve.data).toEqual({ attempts: { increment: 1 }, windowAttempts: { increment: 1 } });
     });
 
@@ -583,7 +596,7 @@ describe("issueEmailSignIn - the same work for an address with an account and on
     /** What the database was asked, in order, without the values that differ by design. */
     const asked = () => ({
         byNormalized: db.user.findUnique.mock.calls.map(([query]) => Object.keys(query.where)),
-        byAddress:    db.user.findMany.mock.calls.map(([query]) => ({ where: Object.keys(query.where), mode: query.where.email.mode, limited: "take" in query })),
+        byAddress:    db.user.findMany.mock.calls.map(([query]) => ({ where: Object.keys(query.where), mode: query.where.email?.mode, limited: "take" in query })),
         firstMatch:   db.user.findFirst.mock.calls.length,
     });
 
