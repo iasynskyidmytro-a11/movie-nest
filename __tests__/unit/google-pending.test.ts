@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({
-    prisma: { account: { findUnique: vi.fn(), create: vi.fn() } },
+const { db } = vi.hoisted(() => ({
+    db: { account: { findUnique: vi.fn(), create: vi.fn() } },
 }));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 import {
     buildGooglePendingToken,
@@ -11,9 +12,6 @@ import {
     GOOGLE_PENDING_TTL_MS,
 } from "@/lib/auth/google-pending";
 import { buildDeleteToken } from "@/lib/auth/delete-token";
-import { prisma } from "@/lib/prisma";
-
-const db = prisma as any;
 
 const SUB   = "108123456789012345678";
 const EMAIL = "me@company.example";

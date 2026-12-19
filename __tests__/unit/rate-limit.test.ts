@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { memoryCounters } from "../helpers/rate-limit-memory";
 import { createHmac } from "crypto";
 
 // The limiter itself: what it counts, when it opens again, how long it says
@@ -152,7 +153,7 @@ describe("rate limit - memory store", () => {
 
         expect(res?.status).toBe(503);
         expect(await res?.json()).toEqual({ error: "Temporarily unavailable. Please try again later." });
-        expect(((globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>).size).toBe(0);
+        expect(memoryCounters().size).toBe(0);
     });
 
     it("limitRefusal does not swallow a programming error in the key", async () => {
@@ -185,17 +186,15 @@ describe("rate limit - memory store", () => {
     });
 
     it("cleanup removes the counters whose window has ended and leaves the others", async () => {
-        const stored = () => (globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>;
-
         await limiter.consume(k("short"), 1, MIN);
         await limiter.consume(k("long"), 1, HOUR);
-        expect(stored().size).toBe(2);
+        expect(memoryCounters().size).toBe(2);
 
         at(MIN - 1);
         expect(await limiter.runRateLimitCleanup()).toEqual({ removed: 0, more: false });
         at(MIN);
         expect(await limiter.runRateLimitCleanup()).toEqual({ removed: 1, more: false });
-        expect(stored().size).toBe(1);
+        expect(memoryCounters().size).toBe(1);
         // The one that is left still counts.
         expect((await limiter.consume(k("long"), 1, HOUR)).allowed).toBe(false);
         expect((await limiter.consume(k("short"), 1, MIN)).allowed).toBe(true);
@@ -251,7 +250,7 @@ describe("rate limit - what is stored instead of a key", () => {
         await limiter.consume(k("203.0.113.7", "email-signin:request:ip"), 5, HOUR);
         await limiter.consume(k("person@example.com", "email-signin:request:email"), 5, HOUR);
 
-        const keys = [...((globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>).keys()];
+        const keys = [...memoryCounters().keys()];
         expect(keys).toHaveLength(2);
         for (const key of keys) expect(key).toMatch(/^[0-9a-f]{64}$/);
         expect(keys.join(" ")).not.toContain("203.0.113.7");
@@ -317,7 +316,7 @@ describe("rate limit - when the store cannot be asked", () => {
         await expect(limiter.allow(k("k"), 3, HOUR)).rejects.toBeInstanceOf(limiter.RateLimitUnavailableError);
         expect(calls.n).toBe(3);
         // No quiet switch to the memory store.
-        expect(((globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>).size).toBe(0);
+        expect(memoryCounters().size).toBe(0);
     });
 
     it("limitRefusal answers 503 with the neutral sentence - not 429, and not a pass", async () => {
@@ -527,9 +526,9 @@ describe("rate limit - the periodic cleanup", () => {
         const realSetTimeout = globalThis.setTimeout;
         vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
             const timer = realSetTimeout(fn, ms);
-            (timer as any).unref = unref;
+            timer.unref = unref;
             return timer;
-        }) as any);
+        }) as typeof setTimeout);
 
         limiter.startRateLimitCleanup();
         expect(unref).toHaveBeenCalledTimes(1);

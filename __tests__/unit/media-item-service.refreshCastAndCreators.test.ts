@@ -1,16 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mocks must precede SUT import so vi can hoist them.
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+const { db } = vi.hoisted(() => ({
+  db: {
     mediaItem:    { update: vi.fn() },
     person:       { upsert: vi.fn() },
     personCredit: { upsert: vi.fn() },
   },
 }));
+vi.mock('@/lib/prisma', () => ({ prisma: db }));
 
+import type { MediaItem } from '@prisma/client';
 import { refreshCastAndCreators } from '@/lib/media-item-service';
-import { prisma } from '@/lib/prisma';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -98,7 +99,9 @@ function tvDetailsWithMultipleCreators() {
   };
 }
 
-function makeExistingMovieRow(overrides: Record<string, unknown> = {}) {
+// The two rows hold what the function reads of a MediaItem, not every column:
+// hence the casts.
+function makeExistingMovieRow(overrides: Partial<MediaItem> = {}) {
   return {
     id:               'mi_movie',
     tmdbId:           999,
@@ -114,10 +117,10 @@ function makeExistingMovieRow(overrides: Record<string, unknown> = {}) {
     // pre-cap-raise state: top-5 only
     actors:           TOP_5_CAST,
     ...overrides,
-  };
+  } as MediaItem;
 }
 
-function makeExistingTvRow(overrides: Record<string, unknown> = {}) {
+function makeExistingTvRow(overrides: Partial<MediaItem> = {}) {
   return {
     id:               'mi_tv',
     tmdbId:           555,
@@ -134,10 +137,8 @@ function makeExistingTvRow(overrides: Record<string, unknown> = {}) {
     // pre-cap-raise state: top-5 only
     actors:           TOP_5_CAST,
     ...overrides,
-  };
+  } as MediaItem;
 }
-
-const db = prisma as any;
 
 /** What was written to the MediaItem row: `where` and `data` of the one update. */
 const written = () => db.mediaItem.update.mock.calls[0][0];
@@ -146,7 +147,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // syncPeopleCreditsForMediaItem upsert paths return non-throwing values.
   db.person.upsert.mockImplementation(
-    async ({ where }: any) => ({ id: `p_${where.tmdbPersonId}`, ...where }),
+    async ({ where }: { where: { tmdbPersonId: number } }) => ({ id: `p_${where.tmdbPersonId}`, ...where }),
   );
   db.personCredit.upsert.mockResolvedValue({});
   db.mediaItem.update.mockResolvedValue({});
@@ -158,10 +159,10 @@ describe('refreshCastAndCreators — movies', () => {
   it('applies new top-10 cast string when prior had top-5', async () => {
     const row = makeExistingMovieRow();
 
-    const result = await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    const result = await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     expect(result).toBe('updated');
-    expect(prisma.mediaItem.update).toHaveBeenCalledTimes(1);
+    expect(db.mediaItem.update).toHaveBeenCalledTimes(1);
     expect(written().where).toEqual({ id: 'mi_movie' });
     // New string should now contain Actor Six..Ten (not yet Eleven/Twelve — cap=10).
     expect(written().data.actors).toContain('Actor Six');
@@ -173,7 +174,7 @@ describe('refreshCastAndCreators — movies', () => {
   it('does NOT include director in the patch (movies director unchanged)', async () => {
     const row = makeExistingMovieRow();
 
-    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     expect(written().data.director).toBeUndefined();
   });
@@ -181,7 +182,7 @@ describe('refreshCastAndCreators — movies', () => {
   it('regression: only actors is patched — no genre / runtime / posterPath / overview', async () => {
     const row = makeExistingMovieRow();
 
-    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     expect(Object.keys(written().data).sort()).toEqual(['actors']);
   });
@@ -191,10 +192,10 @@ describe('refreshCastAndCreators — movies', () => {
       actors: TOP_10_CAST,
     });
 
-    const result = await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    const result = await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     expect(result).toBe('unchanged');
-    expect(prisma.mediaItem.update).not.toHaveBeenCalled();
+    expect(db.mediaItem.update).not.toHaveBeenCalled();
   });
 });
 
@@ -202,7 +203,7 @@ describe('refreshCastAndCreators — TV', () => {
   it('expands director from first creator to joined creators', async () => {
     const row = makeExistingTvRow();   // director: 'Creator A'
 
-    const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+    const result = await refreshCastAndCreators(row, tvDetailsWithMultipleCreators());
 
     expect(result).toBe('updated');
     expect(written().data.director).toBe('Creator A * Creator B');
@@ -211,7 +212,7 @@ describe('refreshCastAndCreators — TV', () => {
   it('also widens the cast in the same call', async () => {
     const row = makeExistingTvRow();
 
-    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+    await refreshCastAndCreators(row, tvDetailsWithMultipleCreators());
 
     expect(written().data.actors).toContain('Actor Ten');
     expect(written().data.actors).not.toContain('Actor 11');
@@ -220,7 +221,7 @@ describe('refreshCastAndCreators — TV', () => {
   it('regression: only actors and director are patched, nothing else', async () => {
     const row = makeExistingTvRow();
 
-    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+    await refreshCastAndCreators(row, tvDetailsWithMultipleCreators());
 
     expect(Object.keys(written().data).sort()).toEqual(['actors', 'director']);
   });
@@ -231,10 +232,10 @@ describe('refreshCastAndCreators — TV', () => {
       actors:   TOP_10_CAST,
     });
 
-    const result = await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+    const result = await refreshCastAndCreators(row, tvDetailsWithMultipleCreators());
 
     expect(result).toBe('unchanged');
-    expect(prisma.mediaItem.update).not.toHaveBeenCalled();
+    expect(db.mediaItem.update).not.toHaveBeenCalled();
   });
 
   it('director-only change (cast already correct): patches director, NOT actors', async () => {
@@ -243,7 +244,7 @@ describe('refreshCastAndCreators — TV', () => {
       actors:   TOP_10_CAST,
     });
 
-    await refreshCastAndCreators(row as any, tvDetailsWithMultipleCreators());
+    await refreshCastAndCreators(row, tvDetailsWithMultipleCreators());
 
     expect(written().data.director).toBe('Creator A * Creator B');
     expect(written().data.actors).toBeUndefined();
@@ -254,7 +255,7 @@ describe('refreshCastAndCreators — PersonCredit sync side-effect', () => {
   it('always runs syncPeopleCreditsForMediaItem (additive PersonCredit upserts)', async () => {
     const row = makeExistingMovieRow();
 
-    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     // Top-10 cast + 1 director ⇒ at least 11 person upserts.
     expect(db.person.upsert.mock.calls.length).toBeGreaterThanOrEqual(11);
@@ -265,7 +266,7 @@ describe('refreshCastAndCreators — PersonCredit sync side-effect', () => {
   it('PersonCredit upserts use update: {} (idempotent — no overwrite)', async () => {
     const row = makeExistingMovieRow();
 
-    await refreshCastAndCreators(row as any, movieDetailsWithFullCast());
+    await refreshCastAndCreators(row, movieDetailsWithFullCast());
 
     expect(db.personCredit.upsert.mock.calls[0][0].update).toEqual({});
   });

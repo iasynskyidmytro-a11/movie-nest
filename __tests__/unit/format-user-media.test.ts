@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { formatUserMedia, formatUserMediaSlim } from '@/lib/format-user-media';
+import { formatUserMedia, formatUserMediaSlim, type UserMediaWithMediaItem } from '@/lib/format-user-media';
 
 // A library row with its title. The mappers read only the fields they
 // project, and these tests are about the two dates of the row, so the title
-// is its identity and nothing else.
+// is its identity and nothing else - hence the cast.
 function buildRow(dates: { createdAt?: Date; bucketEnteredAt?: Date | null } = {}) {
   return {
     inWatchList:     true,
@@ -12,7 +12,7 @@ function buildRow(dates: { createdAt?: Date; bucketEnteredAt?: Date | null } = {
     bucketEnteredAt: null,
     ...dates,
     mediaItem: { tmdbId: 603, mediaType: 'movie', title: 'The Matrix' },
-  } as any;
+  } as UserMediaWithMediaItem;
 }
 
 describe('formatUserMediaSlim — bucketEnteredAt', () => {

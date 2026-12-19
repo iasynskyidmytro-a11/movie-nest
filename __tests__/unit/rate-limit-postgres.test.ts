@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import type { PrismaClient } from "@prisma/client";
 
 // The PostgreSQL store of the request limiter with a pretend database: what
 // it makes of each answer the one statement can give, how often it asks
@@ -33,6 +34,12 @@ const kindOf = (strings: TemplateStringsArray): "consume" | "peek" | "cleanup" |
     return "peek";
 };
 
+/**
+ * What the store needs of the database client. A stand-in answers with plain
+ * promises and not with Prisma's own kind: hence the casts to this type.
+ */
+type Database = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
+
 type Answers = Partial<Record<"consume" | "peek" | "cleanup" | "size" | "giveBack", Array<unknown | (() => unknown)>>>;
 
 /** A database that answers each kind of statement from a list, in order, and remembers what it was asked. */
@@ -49,7 +56,7 @@ function database(answers: Answers) {
         $queryRaw:   (strings: TemplateStringsArray) => next(kindOf(strings)),
         $executeRaw: (strings: TemplateStringsArray) => next(kindOf(strings)),
     };
-    return { store: new PostgresStore(db as any), asked };
+    return { store: new PostgresStore(db as Database), asked };
 }
 
 const COUNTED = [{ outcome: "counted", remaining_ms: null }];
@@ -293,7 +300,7 @@ describe("PostgreSQL store - giving a counted request back", () => {
         const store = new PostgresStore({
             $queryRaw:   async () => [],
             $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => { seen.push({ sql: strings.join("?").replace(/\s+/g, " ").trim(), values }); return 1; },
-        } as any);
+        } as Database);
 
         await store.giveBack(KEY, END);
 

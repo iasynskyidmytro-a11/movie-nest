@@ -22,11 +22,12 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
   buildPosterUrl:      vi.fn(),
 }));
 
+import type { MediaItem } from '@prisma/client';
 import { getPostersForMediaItem, getWatchProvidersForMediaItem } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { fetchMediaImages, fetchWatchProviders, TmdbHttpError } from '@/lib/tmdb';
 
-const findUnique = vi.mocked(prisma.mediaItem.findUnique);
+const findUnique = vi.mocked(prisma.mediaItem.findUnique, { partial: true });
 const update     = vi.mocked(prisma.mediaItem.update);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -110,9 +111,13 @@ describe.each(LOADERS)('$name', ({
   load, askTmdb, jsonColumn, syncedAtColumn, ttlDays, freshDays, staleDays,
   cached, tmdbAnswer, expectTmdbAnswer, nothing,
 }) => {
-  /** The MediaItem row as the loader reads it: the stored value and when it was stored. */
+  /**
+   * The MediaItem row as the loader reads it: the stored value and when it
+   * was stored. The two columns differ by loader, so the compiler does not
+   * know their names: hence the cast.
+   */
   const rowWith = (value: unknown, syncedAt: Date | null) =>
-    ({ [jsonColumn]: value, [syncedAtColumn]: syncedAt }) as any;
+    ({ [jsonColumn]: value, [syncedAtColumn]: syncedAt }) as Partial<MediaItem>;
   /** What the loader wrote to the row. */
   const written = () => update.mock.calls[0][0] as { where: unknown; data: Record<string, unknown> };
 
@@ -244,7 +249,7 @@ describe.each(LOADERS)('$name', ({
 
 describe('getPostersForMediaItem - posters only', () => {
   it('returns empty list when TMDb returns empty posters', async () => {
-    findUnique.mockResolvedValue({ postersJson: null, postersSyncedAt: null } as any);
+    findUnique.mockResolvedValue({ postersJson: null, postersSyncedAt: null });
     vi.mocked(fetchMediaImages).mockResolvedValue({ posters: [] });
 
     const out = await getPostersForMediaItem(550, 'movie');
@@ -263,7 +268,7 @@ describe('getPostersForMediaItem - posters only', () => {
     findUnique.mockResolvedValue({
       postersJson:     [{ filePath: '/cached.jpg', iso639_1: 'en', width: 800, height: 1200, voteAverage: 8.0, voteCount: 999 }],
       postersSyncedAt: syncedAt,
-    } as any);
+    });
     vi.mocked(fetchMediaImages).mockResolvedValue(TMDB_IMAGES);
 
     await getPostersForMediaItem(550, 'movie');

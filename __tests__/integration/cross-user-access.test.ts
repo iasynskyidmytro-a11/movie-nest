@@ -62,12 +62,15 @@ import { DELETE as sessionDelete } from "@/app/api/account/sessions/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
+/** What the mocked database reads of a query to decide whose rows it is about. */
+type OwnerQuery = { where: { userId?: string; id?: string; mediaItem?: { tmdbId?: number } } };
+
 beforeEach(() => {
     vi.clearAllMocks();
     // The database: a library row is found only through its real owner.
-    db.userMedia.findFirst.mockImplementation(async ({ where }: any) =>
+    db.userMedia.findFirst.mockImplementation(async ({ where }: OwnerQuery) =>
         where?.userId === ALICE && where?.mediaItem?.tmdbId === 603 ? ALICE_ROW : null);
-    db.userMedia.findMany.mockImplementation(async ({ where }: any) =>
+    db.userMedia.findMany.mockImplementation(async ({ where }: OwnerQuery) =>
         where?.userId === ALICE ? [{ id: ALICE_ROW.id, mediaItem: { tmdbId: 603, mediaType: "movie" } }] : []);
     db.userMedia.update.mockResolvedValue(ALICE_ROW);
     db.userMedia.updateMany.mockResolvedValue({ count: 0 });
@@ -273,8 +276,8 @@ describe("another user's sessions (/api/account/sessions)", () => {
         rows = SESSIONS.map((row) => ({ ...row }));
         // The mocked database answers the way the real one would: a row is
         // found or removed only when the owner in the filter is its owner.
-        db.userSession.findMany.mockImplementation(async ({ where }: any) => rows.filter((r) => r.userId === where.userId));
-        db.userSession.deleteMany.mockImplementation(async ({ where }: any) => {
+        db.userSession.findMany.mockImplementation(async ({ where }: OwnerQuery) => rows.filter((r) => r.userId === where.userId));
+        db.userSession.deleteMany.mockImplementation(async ({ where }: OwnerQuery) => {
             const before = rows.length;
             rows = rows.filter((r) => !(r.userId === where.userId && (where.id === undefined || r.id === where.id)));
             return { count: before - rows.length };

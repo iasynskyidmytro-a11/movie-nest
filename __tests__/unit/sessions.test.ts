@@ -6,19 +6,18 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 // (concurrent requests, a blocked statement arriving late, the cascade) is in
 // `__tests__/postgres/user-sessions-postgres.test.ts`.
 
-vi.mock("@/lib/prisma", () => ({
-    prisma: {
-        userSession: {
-            create:     vi.fn(),
-            findUnique: vi.fn(),
-            updateMany: vi.fn(),
-            upsert:     vi.fn(),
-            deleteMany: vi.fn(),
-            findMany:   vi.fn(),
-            count:      vi.fn(),
-        },
+const { db } = vi.hoisted(() => ({
+    db: {
+        create:     vi.fn(),
+        findUnique: vi.fn(),
+        updateMany: vi.fn(),
+        upsert:     vi.fn(),
+        deleteMany: vi.fn(),
+        findMany:   vi.fn(),
+        count:      vi.fn(),
     },
 }));
+vi.mock("@/lib/prisma", () => ({ prisma: { userSession: db } }));
 
 import {
     createSession,
@@ -38,9 +37,6 @@ import {
     CLEANUP_INTERVAL_MS,
     CLEANUP_RETRY_MS,
 } from "@/lib/auth/sessions";
-import { prisma } from "@/lib/prisma";
-
-const db = (prisma as any).userSession;
 
 const DAY = 24 * 60 * 60 * 1000;
 const MIN = 60 * 1000;
@@ -276,7 +272,7 @@ describe("checkSession - recording activity", () => {
         await checkSession("s1", "user_1", NOW);
 
         expect(db.create).not.toHaveBeenCalled();
-        expect((prisma as any).userSession.upsert).not.toHaveBeenCalled();
+        expect(db.upsert).not.toHaveBeenCalled();
     });
 
     it("another request already recorded the activity (0 rows changed): still valid", async () => {

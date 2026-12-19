@@ -12,6 +12,7 @@ vi.mock('@/lib/tmdb', () => ({
   getMovieVideos:  vi.fn(),
 }));
 
+import type { MediaItem } from '@prisma/client';
 import { enrichExistingMediaItem } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { getMovieDetails, getMovieVideos } from '@/lib/tmdb';
@@ -27,7 +28,7 @@ const TMDB_DETAILS = {
   vote_count:   1234,
 };
 
-function makeExisting(overrides: Record<string, unknown> = {}) {
+function makeExisting(overrides: Partial<MediaItem> = {}): Partial<MediaItem> {
   // A MediaItem row with all whitelisted fields NULL by default — Case 1's
   // baseline. Trailer is pre-populated so the videos branch stays inert
   // unless a test explicitly opts in.
@@ -55,7 +56,7 @@ function makeExisting(overrides: Record<string, unknown> = {}) {
     trailerKey:       'preexisting-key', // suppress videos fetch
     trailerSite:      'YouTube',
     ...overrides,
-  } as any;
+  };
 }
 
 beforeEach(() => {
@@ -66,7 +67,7 @@ beforeEach(() => {
 
 describe('enrichExistingMediaItem', () => {
   it('Case 1: existing item without revenue → enrichment adds revenue (and other null fields)', async () => {
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(makeExisting());
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting());
 
     const result = await enrichExistingMediaItem(100, 'movie');
 
@@ -86,7 +87,7 @@ describe('enrichExistingMediaItem', () => {
   });
 
   it('Case 2: existing item already has every whitelisted field → returns skipped, no DB write', async () => {
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(
       makeExisting({
         revenue:       BigInt(2_000_000),
         budget:        BigInt(500_000),
@@ -103,7 +104,7 @@ describe('enrichExistingMediaItem', () => {
   });
 
   it('Case 3: existing item with custom title → title and other user-visible fields are NOT in the patch', async () => {
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(makeExisting({ title: 'My Custom Renamed Title' }));
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting({ title: 'My Custom Renamed Title' }));
 
     const result = await enrichExistingMediaItem(100, 'movie');
     expect(result).toBe('updated');
@@ -120,7 +121,7 @@ describe('enrichExistingMediaItem', () => {
   });
 
   it('Case 4: missing MediaItem → returns not_found, no TMDb fetch, no DB write', async () => {
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(null);
 
     const result = await enrichExistingMediaItem(999, 'movie');
 

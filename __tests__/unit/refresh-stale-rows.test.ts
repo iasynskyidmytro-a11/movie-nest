@@ -118,13 +118,13 @@ describe('selectStaleRows', () => {
 
     await selectStaleRows({ olderThan: 90, dryRun: false, verbose: false });
 
-    const where = query().where as any;
+    const where = query().where!;
     expect(where.tmdbDeletedAt).toBeNull();
     expect(where.OR).toHaveLength(2);
-    expect(where.OR[0]).toEqual({ tmdbSyncedAt: null });
-    expect(where.OR[1].tmdbSyncedAt.lt).toBeInstanceOf(Date);
+    expect(where.OR![0]).toEqual({ tmdbSyncedAt: null });
+    expect(where.OR![1]).toEqual({ tmdbSyncedAt: { lt: expect.any(Date) } });
     // Cutoff should be ~90 days before now (within ±1 second of test execution)
-    const cutoff = (where.OR[1].tmdbSyncedAt.lt as Date).getTime();
+    const cutoff = (where.OR![1].tmdbSyncedAt as { lt: Date }).lt.getTime();
     const expected = t0 - 90 * 86_400_000;
     expect(Math.abs(cutoff - expected)).toBeLessThan(1000);
   });
@@ -155,7 +155,7 @@ describe('selectStaleRows', () => {
       tmdbDeletedAt: null,
       mediaType:     'tv',
     });
-    expect((query().where as any).OR).toBeDefined();
+    expect(query().where?.OR).toBeDefined();
     expect(query().take).toBe(100);
   });
 });

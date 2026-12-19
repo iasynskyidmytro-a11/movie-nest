@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, t
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
-vi.mock("@/lib/prisma", () => ({
-    prisma: {
+const { db } = vi.hoisted(() => ({
+    db: {
         user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
         account: { findUnique: vi.fn(), create: vi.fn() },
         $transaction: vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
 }));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@next-auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => ({})) }));
 // The limiter's answer is the test's to give; the caller's network address
 // is worked out by the real `lib/client-ip.ts` (nothing stands in front of
@@ -43,8 +44,9 @@ vi.mock("@/lib/auth/sessions", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: vi.fn(), cookies: vi.fn() }));
 
+import type { Session } from "next-auth";
+import type { JWT } from "next-auth/jwt";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { allow } from "@/lib/rate-limit";
 import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
 import { linkPendingGoogleAccount, verifyGooglePendingToken } from "@/lib/auth/google-pending";
@@ -53,24 +55,27 @@ import { checkSession, cleanupExpiredSessionsIfDue, createSession, revokeSession
 import { cookies, headers } from "next/headers";
 import { SESSION_EXPIRED_PATH } from "@/lib/auth/require-user";
 
-const db = prisma as any;
-
 // CredentialsProvider keeps what it was given under `.options`.
-const emailCode = (authOptions.providers as any[]).find(p => p.options?.id === "email-code");
+const emailCode = authOptions.providers.find(p => p.options?.id === "email-code")!;
 // The request as NextAuth hands it to `authorize`: its headers as a plain
 // object. The address of the connection is on it the way `server.js` writes it.
 const authorize = (credentials: Record<string, string>, headers: Record<string, string> = { "x-movienest-peer-address": "203.0.113.7" }) =>
     emailCode.options.authorize(credentials, { headers });
 
-const signInCallback = authOptions.callbacks!.signIn! as (args: any) => Promise<boolean | string>;
-const jwtCallback    = authOptions.callbacks!.jwt! as (args: any) => Promise<any>;
-const sessionCallback = authOptions.callbacks!.session! as (args: any) => Promise<any>;
-const signOutEvent    = authOptions.events!.signOut! as (args: any) => Promise<void>;
+// A test hands a callback only the arguments it reads: they are typed by what
+// the tests pass, not by everything NextAuth would.
+type SignInArgs  = { user: { id: string; email?: string }; account: object; profile?: object; credentials?: object };
+type JwtArgs     = { token: Partial<JWT>; user?: { id: string }; account?: object; trigger?: string; isNewUser?: boolean; session?: object };
+type SessionArgs = { session: object; token: Partial<JWT> };
+const signInCallback  = authOptions.callbacks!.signIn! as (args: SignInArgs) => Promise<boolean | string>;
+const jwtCallback     = authOptions.callbacks!.jwt! as (args: JwtArgs) => Promise<JWT>;
+const sessionCallback = authOptions.callbacks!.session! as (args: SessionArgs) => Promise<Session>;
+const signOutEvent    = authOptions.events!.signOut! as (args: { token: Partial<JWT> | null }) => Promise<void>;
 
-const GOOGLE_ACCOUNT = { provider: "google", providerAccountId: "google-sub-123", type: "oauth" };
+const GOOGLE_ACCOUNT = { provider: "google", providerAccountId: "google-sub-123", type: "oauth" as const };
 // The cookies the browser sent with the request the callback runs in.
 const browserSends = (...names: string[]) =>
-    vi.mocked(cookies).mockResolvedValue({ getAll: () => names.map((name) => ({ name, value: "some-token-value" })) } as any);
+    vi.mocked(cookies, { partial: true }).mockResolvedValue({ getAll: () => names.map((name) => ({ name, value: "some-token-value" })) });
 const EMAIL_ACCOUNT  = { provider: "email-code", providerAccountId: "u1", type: "credentials" };
 const CHROME_ON_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -99,7 +104,7 @@ beforeEach(() => {
     vi.mocked(checkSession).mockResolvedValue({ status: "valid" });
     vi.mocked(revokeSession).mockResolvedValue(true);
     vi.mocked(cleanupExpiredSessionsIfDue).mockResolvedValue(undefined);
-    vi.mocked(headers).mockResolvedValue(new Headers({ "user-agent": CHROME_ON_WINDOWS }) as any);
+    vi.mocked(headers, { partial: true }).mockResolvedValue(new Headers({ "user-agent": CHROME_ON_WINDOWS }));
     // A browser that is not signed in: only what a Google round trip leaves.
     browserSends("next-auth.csrf-token", "next-auth.callback-url", "next-auth.state", "next-auth.pkce.code_verifier");
 });
@@ -108,7 +113,7 @@ beforeEach(() => {
 
 describe("sign-in providers", () => {
     it("are exactly the emailed code and Google - there is no password provider", () => {
-        const ids = (authOptions.providers as any[]).map(p => p.options?.id ?? p.id).sort();
+        const ids = authOptions.providers.map(p => p.options?.id ?? p.id).sort();
 
         expect(ids).toEqual(["email-code", "google"]);
     });
@@ -586,7 +591,7 @@ describe("Google signIn callback - the browser still carries a session cookie", 
 
 describe("Google signIn callback - no session cookie in the browser", () => {
     it("a session cookie with an empty value is no cookie: Google sign-in goes ahead", async () => {
-        vi.mocked(cookies).mockResolvedValue({ getAll: () => [{ name: "next-auth.session-token", value: "" }] } as any);
+        vi.mocked(cookies, { partial: true }).mockResolvedValue({ getAll: () => [{ name: "next-auth.session-token", value: "" }] });
 
         expect(await google({ email: "new@gmail.com", email_verified: true })).toBe(true);
     });
@@ -617,17 +622,17 @@ describe("signIn callback - the emailed code and link are not affected", () => {
 });
 
 describe("adapter", () => {
-    const adapter = authOptions.adapter as any;
+    const adapter = authOptions.adapter!;
 
     it("linkAccount stores the link only - Google's tokens are not kept", async () => {
-        await adapter.linkAccount({ userId: "user_new", ...GOOGLE_ACCOUNT, ...GOOGLE_TOKENS });
+        await adapter.linkAccount!({ userId: "user_new", ...GOOGLE_ACCOUNT, ...GOOGLE_TOKENS });
 
         expect(db.account.create).toHaveBeenCalledTimes(1);
         expect(db.account.create.mock.calls[0][0]).toEqual({ data: { userId: "user_new", ...LINK_ONLY } });
     });
 
     it("linkAccount keeps the Google account id (sub) exactly as given", async () => {
-        await adapter.linkAccount({ userId: "user_new", ...GOOGLE_ACCOUNT, providerAccountId: "108123456789012345678", ...GOOGLE_TOKENS });
+        await adapter.linkAccount!({ userId: "user_new", ...GOOGLE_ACCOUNT, providerAccountId: "108123456789012345678", ...GOOGLE_TOKENS });
 
         expect(db.account.create.mock.calls[0][0].data.providerAccountId).toBe("108123456789012345678");
     });
@@ -635,7 +640,7 @@ describe("adapter", () => {
     it("createUser fills in the canonical address and marks the email proven", async () => {
         db.user.create.mockResolvedValue({ id: "user_new" });
 
-        await adapter.createUser({ email: "J.Doe+films@gmail.com", name: "J", image: null, emailVerified: null });
+        await adapter.createUser!({ email: "J.Doe+films@gmail.com", name: "J", image: null, emailVerified: null });
 
         const data = db.user.create.mock.calls[0][0].data;
         expect(data.email).toBe("J.Doe+films@gmail.com");
@@ -696,7 +701,7 @@ describe("jwt callback - sign-in", () => {
     });
 
     it.each([
-        ["the request has no User-Agent", () => vi.mocked(headers).mockResolvedValue(new Headers() as any)],
+        ["the request has no User-Agent", () => vi.mocked(headers).mockResolvedValue(new Headers())],
         ["the request headers cannot be read", () => vi.mocked(headers).mockRejectedValue(new Error("outside a request"))],
     ])("%s: the sign-in still works, the device is simply unknown", async (_name, arrange) => {
         arrange();
@@ -739,7 +744,7 @@ describe("jwt callback - refreshing the token", () => {
     });
 
     it("twenty refreshes in a row: still one session, the same id", async () => {
-        let token: any = { id: "u1", sid: "sess_1", nickname: "nick" };
+        let token: JWT = { id: "u1", sid: "sess_1", nickname: "nick" };
 
         for (let i = 0; i < 20; i++) token = await jwtCallback({ token });
 

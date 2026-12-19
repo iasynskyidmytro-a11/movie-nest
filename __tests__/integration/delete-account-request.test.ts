@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+import { NextResponse } from "next/server";
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
@@ -55,12 +56,12 @@ const makeRequest = () => jsonRequest("POST", "/api/account/delete/request");
 
 /** What the database has for the signed-in user's account: its address, or no row. */
 function setUser(user: { email: string } | null) {
-    vi.mocked(prisma.user.findUnique).mockResolvedValue(user as any);
+    vi.mocked(prisma.user.findUnique, { partial: true }).mockResolvedValue(user);
 }
 
 /** A refusal of the limiter, as the route hands it on. */
 const refusal = (status: number, error: string) =>
-    new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } }) as any;
+    new NextResponse(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 
 function sentMail() {
     return vi.mocked(sendEmail).mock.calls[0][0];
@@ -102,7 +103,7 @@ beforeEach(() => {
         const refusal = await limitRefusal(key, limit, windowMs);
         return { refusal, giveBack: refusal ? null : giveBack };
     });
-    vi.mocked(sendEmail).mockResolvedValue(undefined as any);
+    vi.mocked(sendEmail).mockResolvedValue(undefined);
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

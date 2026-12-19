@@ -39,12 +39,13 @@ let nextHeadersBefore: NodeJS.Module | undefined;
 
 // ── What is underneath ───────────────────────────────────────────────────────
 
-vi.mock("@/lib/prisma", () => ({
-    prisma: {
+const { db } = vi.hoisted(() => ({
+    db: {
         user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
         account: { findUnique: vi.fn(), create: vi.fn() },
     },
 }));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@next-auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => ({})) }));
 // The limiter's answer is the test's to give; the caller's network address
 // is worked out by the real `lib/client-ip.ts` (nothing stands in front of
@@ -74,12 +75,9 @@ vi.mock("@/lib/auth/sessions", () => ({
 // The sign-out gate of the route is not what is tested here.
 vi.mock("@/lib/auth/sign-out-gate", () => ({ gateSignOut: vi.fn(async () => null) }));
 
-import { prisma } from "@/lib/prisma";
 import { allow } from "@/lib/rate-limit";
 import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
 import { createSession } from "@/lib/auth/sessions";
-
-const db = prisma as any;
 
 const ORIGIN = "http://localhost:3000";
 const CLIENT_IP = "203.0.113.7";

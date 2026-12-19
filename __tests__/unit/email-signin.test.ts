@@ -6,25 +6,24 @@ import { Prisma } from "@prisma/client";
 // `scripts/verify-email-signin.ts`. These tests pin the logic around them:
 // which conditions the writes carry, and what each outcome is reported as.
 
-vi.mock("@/lib/prisma", () => {
-    const tx = {
+const { db, tx } = vi.hoisted(() => ({
+    db: {
+        emailSignIn: {
+            findUnique: vi.fn(),
+            updateMany: vi.fn(),
+            deleteMany: vi.fn(),
+            upsert:     vi.fn(),
+        },
+        user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
+        $transaction: vi.fn(),
+    },
+    // The client a transaction hands to its body.
+    tx: {
         emailSignIn: { deleteMany: vi.fn() },
         user:        { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-    };
-    return {
-        prisma: {
-            emailSignIn: {
-                findUnique: vi.fn(),
-                updateMany: vi.fn(),
-                deleteMany: vi.fn(),
-                upsert:     vi.fn(),
-            },
-            user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
-            $transaction: vi.fn(async (fn: any) => fn(tx)),
-            __tx: tx,
-        },
-    };
-});
+    },
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 // Only the sending is replaced: what a failure is called, and what may be
 // said about it in a log, is the real code of lib/mailer.ts.
 vi.mock("@/lib/mailer", async (importOriginal) => ({
@@ -48,11 +47,7 @@ import {
     MAX_ATTEMPTS_PER_WINDOW,
     ATTEMPT_WINDOW_MS,
 } from "@/lib/auth/email-signin";
-import { prisma } from "@/lib/prisma";
 import { sendEmail, MailSendError } from "@/lib/mailer";
-
-const db = prisma as any;
-const tx = db.__tx;
 
 const EMAIL = "user@example.com";
 
@@ -65,7 +60,7 @@ afterAll(() => {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    db.$transaction.mockImplementation(async (fn: any) => fn(tx));
+    db.$transaction.mockImplementation(async (body: (client: typeof tx) => Promise<unknown>) => body(tx));
     db.user.findUnique.mockResolvedValue(null);
     db.user.findFirst.mockResolvedValue(null);
     db.user.findMany.mockResolvedValue([]);
@@ -85,7 +80,7 @@ beforeEach(() => {
 async function issueAndCapture(email = EMAIL) {
     const issued = await issueEmailSignIn(email);
     if (!issued.ok) throw new Error("issue refused");
-    const args = db.emailSignIn.upsert.mock.calls.at(-1)[0];
+    const args = db.emailSignIn.upsert.mock.calls.at(-1)![0];
     const row = {
         id: "row_1",
         windowAttempts: 0,
@@ -216,7 +211,7 @@ describe("redeemEmailSignInByCode", () => {
 
         await redeemEmailSignInByCode(EMAIL, issued.code);
 
-        const reserve = db.emailSignIn.updateMany.mock.calls.at(-1)[0];
+        const reserve = db.emailSignIn.updateMany.mock.calls.at(-1)![0];
         expect(reserve.where).toMatchObject({
             id:             row.id,
             codeHash:       row.codeHash,
@@ -263,7 +258,7 @@ describe("redeemEmailSignInByCode", () => {
 
         expect(result).toEqual({ ok: false, reason: "invalid" });
         // Charged although the code is wrong: the try is taken before the code is compared.
-        expect(db.emailSignIn.updateMany.mock.calls.at(-1)[0].data).toEqual({ attempts: { increment: 1 }, windowAttempts: { increment: 1 } });
+        expect(db.emailSignIn.updateMany.mock.calls.at(-1)![0].data).toEqual({ attempts: { increment: 1 }, windowAttempts: { increment: 1 } });
         expect(db.$transaction).not.toHaveBeenCalled();
     });
 
@@ -453,7 +448,7 @@ describe("account resolution on sign-in", () => {
 
 describe("sign-in email", () => {
     it("carries the code and a /login/link URL with the token, in html and text", async () => {
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
+        vi.mocked(sendEmail).mockResolvedValue(undefined);
 
         await sendSignInEmail({ email: EMAIL, code: "424242", token: "tok_en-1" }, "https://nest.example", null);
 
@@ -468,7 +463,7 @@ describe("sign-in email", () => {
     });
 
     it("carries the return address in the link when one was given", async () => {
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
+        vi.mocked(sendEmail).mockResolvedValue(undefined);
 
         await sendSignInEmail({ email: EMAIL, code: "424242", token: "tok" }, "https://nest.example", "/settings?x=1");
 
@@ -566,7 +561,7 @@ describe("sign-in email", () => {
     });
 
     it("requestEmailSignIn: never prints the code outside development", async () => {
-        vi.mocked(sendEmail).mockResolvedValue(undefined as any);
+        vi.mocked(sendEmail).mockResolvedValue(undefined);
         const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
         await requestEmailSignIn(EMAIL, "https://nest.example", null);
@@ -587,8 +582,8 @@ describe("sign-in email", () => {
 describe("issueEmailSignIn - the same work for an address with an account and one without", () => {
     /** What the database was asked, in order, without the values that differ by design. */
     const asked = () => ({
-        byNormalized: db.user.findUnique.mock.calls.map((call: any[]) => Object.keys(call[0].where)),
-        byAddress:    db.user.findMany.mock.calls.map((call: any[]) => ({ where: Object.keys(call[0].where), mode: call[0].where.email.mode, limited: "take" in call[0] })),
+        byNormalized: db.user.findUnique.mock.calls.map(([query]) => Object.keys(query.where)),
+        byAddress:    db.user.findMany.mock.calls.map(([query]) => ({ where: Object.keys(query.where), mode: query.where.email.mode, limited: "take" in query })),
         firstMatch:   db.user.findFirst.mock.calls.length,
     });
 

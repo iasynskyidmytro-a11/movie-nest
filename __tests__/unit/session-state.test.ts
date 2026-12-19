@@ -104,7 +104,7 @@ describe("readSessionState - what the registry says", () => {
 describe("readSessionState - where the cookie comes from", () => {
     it("without a request (a server component) it reads Next's cookie store", async () => {
         const token = await tokenFor({ id: "u1", sid: "sess_1" });
-        vi.mocked(cookies).mockResolvedValue({ getAll: () => [{ name: COOKIE, value: token }] } as any);
+        vi.mocked(cookies, { partial: true }).mockResolvedValue({ getAll: () => [{ name: COOKIE, value: token }] });
 
         expect(await readSessionState()).toEqual({ status: "valid", userId: "u1", sessionId: "sess_1" });
     });

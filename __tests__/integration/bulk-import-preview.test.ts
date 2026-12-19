@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextResponse } from 'next/server';
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from '../helpers/route-call';
 import { drainSse, tmdbSearchResult } from '../helpers/bulk-import-stream';
 
@@ -73,8 +74,8 @@ beforeEach(() => {
   // file). `delete` needs a default Promise return so the helper's
   // fire-and-forget `.catch()` doesn't blow up on an unset mock.
   vi.mocked(prisma.tmdbSearchCache.findUnique).mockResolvedValue(null);
-  vi.mocked(prisma.tmdbSearchCache.upsert).mockResolvedValue({} as any);
-  vi.mocked(prisma.tmdbSearchCache.delete).mockResolvedValue({} as any);
+  vi.mocked(prisma.tmdbSearchCache.upsert, { partial: true }).mockResolvedValue({});
+  vi.mocked(prisma.tmdbSearchCache.delete, { partial: true }).mockResolvedValue({});
 });
 
 // ── Gating ───────────────────────────────────────────────────────────────────
@@ -95,7 +96,7 @@ describe('POST /api/movies/bulk-import/preview — gating', () => {
 
   it('returns 429 when rate-limited (separate key from real bulk-import)', async () => {
     vi.mocked(limitRefusal).mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429 }) as any,
+      new NextResponse(JSON.stringify({ error: 'Too many requests' }), { status: 429 }),
     );
     const res = await POST(makeRequest({ items: [] }));
     expect(res.status).toBe(429);
@@ -103,7 +104,7 @@ describe('POST /api/movies/bulk-import/preview — gating', () => {
 
   it('returns 503 when the limit could not be checked', async () => {
     vi.mocked(limitRefusal).mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: 'Temporarily unavailable. Please try again later.' }), { status: 503 }) as any,
+      new NextResponse(JSON.stringify({ error: 'Temporarily unavailable. Please try again later.' }), { status: 503 }),
     );
     const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020 }] }));
     expect(res.status).toBe(503);
@@ -205,7 +206,7 @@ describe('POST /api/movies/bulk-import/preview — DB-first match', () => {
 
   it('cache hit + UserMedia in nest reports alreadyIn=nest', async () => {
     vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(CACHED_MOVIE);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ inWishList: false } as any);
+    vi.mocked(prisma.userMedia.findUnique, { partial: true }).mockResolvedValueOnce({ inWishList: false });
 
     const res = await POST(makeRequest({ items: [{ title: 'Cached Movie', year: 2020 }] }));
     const events = await drainSse(res);
@@ -220,7 +221,7 @@ describe('POST /api/movies/bulk-import/preview — DB-first match', () => {
 
   it('cache hit + UserMedia in wishlist reports alreadyIn=wishlist', async () => {
     vi.mocked(findMovieByTitleYear).mockResolvedValueOnce(CACHED_MOVIE);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ inWishList: true } as any);
+    vi.mocked(prisma.userMedia.findUnique, { partial: true }).mockResolvedValueOnce({ inWishList: true });
 
     const res = await POST(makeRequest({ items: [{ title: 'Cached Movie', year: 2020 }] }));
     const events = await drainSse(res);
@@ -271,8 +272,8 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
 
   it('returns alreadyIn=nest when UserMedia.inWishList=false', async () => {
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValueOnce({ id: 'mi_1001' } as any);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ inWishList: false } as any);
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValueOnce({ id: 'mi_1001' });
+    vi.mocked(prisma.userMedia.findUnique, { partial: true }).mockResolvedValueOnce({ inWishList: false });
 
     const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010 }] }));
     const events = await drainSse(res);
@@ -287,8 +288,8 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
 
   it('returns alreadyIn=wishlist when UserMedia.inWishList=true', async () => {
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValueOnce({ id: 'mi_1001' } as any);
-    vi.mocked(prisma.userMedia.findUnique).mockResolvedValueOnce({ inWishList: true } as any);
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValueOnce({ id: 'mi_1001' });
+    vi.mocked(prisma.userMedia.findUnique, { partial: true }).mockResolvedValueOnce({ inWishList: true });
 
     const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010 }] }));
     const events = await drainSse(res);
@@ -330,7 +331,7 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
 
   it('preview never writes to MediaItem or UserMedia', async () => {
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
-    vi.mocked(prisma.mediaItem.findUnique).mockResolvedValueOnce({ id: 'mi_1001' } as any);
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValueOnce({ id: 'mi_1001' });
 
     const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010 }] }));
     await drainSse(res);
@@ -347,11 +348,11 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
       .mockResolvedValueOnce(tmdbSearchResult([{ id: 1, title: 'A' }]))
       .mockResolvedValueOnce(tmdbSearchResult([{ id: 2, title: 'B' }]))
       .mockResolvedValueOnce(tmdbSearchResult([])); // no-match
-    vi.mocked(prisma.mediaItem.findUnique)
-      .mockResolvedValueOnce({ id: 'mi_1' } as any)
-      .mockResolvedValueOnce({ id: 'mi_2' } as any);
-    vi.mocked(prisma.userMedia.findUnique)
-      .mockResolvedValueOnce({ inWishList: false } as any) // alreadyIn=nest
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true })
+      .mockResolvedValueOnce({ id: 'mi_1' })
+      .mockResolvedValueOnce({ id: 'mi_2' });
+    vi.mocked(prisma.userMedia.findUnique, { partial: true })
+      .mockResolvedValueOnce({ inWishList: false }) // alreadyIn=nest
       .mockResolvedValueOnce(null); // not in library
 
     const res = await POST(

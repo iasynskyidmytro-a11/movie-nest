@@ -112,7 +112,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
 
     // What the pages send.
     const add      = (who: Person, id: string, more: object = {}) => answer(send("POST", "/api/movies", who.cookie, addToLibrary, { id, ...more }));
-    const list     = (who: Person, query = "") => answer(send("GET", `/api/movies${query}`, who.cookie, readLibrary));
+    const list     = (who: Person, query = "") => answer<Array<{ id: string }>>(send("GET", `/api/movies${query}`, who.cookie, readLibrary));
     const read     = (who: Person, id: string) => answer(send("GET", `/api/movies/${id}`, who.cookie, (request) => readTitle(request, at(id))));
     const change   = (who: Person, id: string, body: object) => answer(send("PATCH", `/api/movies/${id}`, who.cookie, (request) => changeTitle(request, at(id)), body));
     const remove   = (who: Person, id: string) => answer(send("DELETE", `/api/movies/${id}`, who.cookie, (request) => removeTitle(request, at(id))));

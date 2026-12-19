@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { openTestDatabase, appDatabase, prismaCli, eventually, sleep, withStoppedDatabase, type TestDatabase } from "../helpers/test-database";
 import { startBrowserRequests, sessionCookie, signIn, answer, ORIGIN } from "../helpers/signed-in-request";
@@ -63,7 +63,7 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
      * writes. Statements sent meanwhile wait, and are carried out when the
      * lock goes - exactly what a frozen database does when it thaws.
      */
-    function whileLocked<T>(mode: "ACCESS EXCLUSIVE" | "EXCLUSIVE", body: (holderOfLock: any) => Promise<T>): Promise<T> {
+    function whileLocked<T>(mode: "ACCESS EXCLUSIVE" | "EXCLUSIVE", body: (holderOfLock: Prisma.TransactionClient) => Promise<T>): Promise<T> {
         return db.inTransaction(async (tx) => {
             await tx.$executeRawUnsafe(`LOCK TABLE "UserSession" IN ${mode} MODE`);
             return body(tx);
@@ -114,7 +114,7 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
 
     describe("the test database", () => {
         it("is the one the connection string names, and the registry module talks to it", async () => {
-            const [row] = await appDatabase.client.$queryRawUnsafe(`SELECT current_database()::text AS name`);
+            const [row] = await (appDatabase.client as PrismaClient).$queryRawUnsafe<Array<{ name: string }>>(`SELECT current_database()::text AS name`);
 
             expect(row.name).toBe(db.name);
         });
@@ -623,7 +623,8 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
 
         const call = (method: string, path: string, cookie: string, origin: string | null = ORIGIN) =>
             new NextRequest(`${ORIGIN}${path}`, { method, headers: { cookie, ...(origin ? { origin } : {}) } });
-        const list = (cookie: string) => answer(sessionsRoute.GET(call("GET", "/api/account/sessions", cookie, null)));
+        type SessionList = { count: number; sessions: Array<{ id: string; os: string; browser: string; isCurrent: boolean; createdAt: string; lastActiveAt: string }> };
+        const list = (cookie: string) => answer<SessionList>(sessionsRoute.GET(call("GET", "/api/account/sessions", cookie, null)));
         const endOne = (cookie: string, id: string, origin?: string) =>
             sessionDelete(call("DELETE", `/api/account/sessions/${id}`, cookie, origin), { params: Promise.resolve({ id }) });
         const endAll = (cookie: string, origin?: string) => sessionsRoute.DELETE(call("DELETE", "/api/account/sessions", cookie, origin));

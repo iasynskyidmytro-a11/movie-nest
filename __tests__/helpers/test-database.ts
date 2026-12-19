@@ -37,11 +37,11 @@ import {
 const TEST_URL = (process.env.TEST_DATABASE_URL ?? "").trim();
 
 /** The client the app's code gets in place of its own. Set by `openTestDatabase`; a test may point it elsewhere. */
-export const appDatabase = { client: null as any };
+export const appDatabase: { client: object | null } = { client: null };
 
 /** What `@/lib/prisma` is replaced with (see above). */
 export const prismaModule = {
-    prisma: new Proxy({}, { get: (_target, property) => appDatabase.client[property] }),
+    prisma: new Proxy({}, { get: (_target, property) => (appDatabase.client as Record<PropertyKey, unknown>)[property] }),
 };
 
 /** The app's own connection strings, from wherever they are kept - only to make sure this is NOT one of them. */

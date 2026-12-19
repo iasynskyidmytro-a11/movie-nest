@@ -61,14 +61,15 @@ const getPerson = (id: string) =>
 describe('GET /api/people/[id] — soft-deleted person', () => {
 
     it('returns 404 for a soft-deleted Person and triggers a background refresh', async () => {
-        vi.mocked(prisma.person.findUnique).mockResolvedValue({
+        const ghost = {
             id:              'cuid-x',
             tmdbPersonId:    42,
             name:            'Ghost Person',
             detailsSyncedAt: new Date('2026-04-01'),
             tmdbDeletedAt:   new Date('2026-05-01'),
             personCredits:   [],
-        } as any);
+        };
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue(ghost);
 
         const res = await getPerson('42');
 
@@ -160,7 +161,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
             name:         'Alive Person',
             tmdbDeletedAt: null,
         };
-        vi.mocked(prisma.person.findUnique).mockResolvedValue(livePerson as any);
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue(livePerson);
 
         const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));
 
@@ -171,25 +172,25 @@ describe('POST /api/people/import — symmetric undelete', () => {
     });
 
     it('falls through to TMDb fetch + upsert when row is soft-deleted', async () => {
-        vi.mocked(prisma.person.findUnique).mockResolvedValue({
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue({
             id:           'cuid-1',
             tmdbPersonId: 42,
             name:         'Stale Deleted',
             tmdbDeletedAt: new Date('2026-05-01'),
-        } as any);
-        vi.mocked(getPersonDetails).mockResolvedValue({
+        });
+        vi.mocked(getPersonDetails, { partial: true }).mockResolvedValue({
             id:             42,
             name:           'Restored',
             external_ids:   {},
             also_known_as:  [],
-        } as any);
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue({ cast: [], crew: [] } as any);
-        vi.mocked(prisma.person.upsert).mockResolvedValue({
+        });
+        vi.mocked(getPersonCombinedCredits, { partial: true }).mockResolvedValue({ cast: [], crew: [] });
+        vi.mocked(prisma.person.upsert, { partial: true }).mockResolvedValue({
             id:            'cuid-1',
             tmdbPersonId:  42,
             name:          'Restored',
             tmdbDeletedAt: null,
-        } as any);
+        });
 
         const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));
 

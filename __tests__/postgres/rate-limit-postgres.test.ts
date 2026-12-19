@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { TEST_USER_EMAIL_DOMAIN } from "@/lib/test-database-guard";
 import { openTestDatabase, appDatabase, sleep, withStoppedDatabase, type TestDatabase } from "../helpers/test-database";
 
@@ -113,14 +113,15 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
     function counting(real: PrismaClient) {
         const sent = { queries: 0, executes: 0 };
         const client = {
-            $queryRaw:   (strings: TemplateStringsArray, ...values: unknown[]) => { sent.queries++;  return (real.$queryRaw as any)(strings, ...values); },
-            $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => { sent.executes++; return (real.$executeRaw as any)(strings, ...values); },
+            $queryRaw:   (strings: TemplateStringsArray, ...values: unknown[]) => { sent.queries++;  return real.$queryRaw(strings, ...values); },
+            $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => { sent.executes++; return real.$executeRaw(strings, ...values); },
         };
-        return { client: client as any, sent };
+        // The two statements the store sends, not a whole client: hence the cast.
+        return { client: client as Pick<PrismaClient, "$queryRaw" | "$executeRaw">, sent };
     }
 
     /** Runs `body` while another connection holds a transaction open in which `hold` was carried out. */
-    function whileHeld<T>(hold: (tx: any) => Promise<unknown>, body: () => Promise<T>): Promise<T> {
+    function whileHeld<T>(hold: (tx: Prisma.TransactionClient) => Promise<unknown>, body: () => Promise<T>): Promise<T> {
         return db.inTransaction(async (tx) => {
             await hold(tx);
             return body();
@@ -1054,7 +1055,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
 
                 await expect(consume({ scope: "test-through-limiter", id: "k" }, 3, HOUR))
                     .rejects.toBeInstanceOf(RateLimitUnavailableError);
-                expect(((globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>).size).toBe(0);
+                expect((globalThis as unknown as Record<symbol, Map<string, unknown>>)[Symbol.for("movienest.rateLimit.memory")].size).toBe(0);
                 expect(await runRateLimitCleanup()).toEqual({ removed: 0, more: false });     // reported, not thrown
             });
         });
@@ -1178,9 +1179,9 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
                 // The first statement (the per-IP limit) goes through, the second fails.
                 $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
                     ++statements === 1
-                        ? (raw.$queryRaw as any)(strings, ...values)
+                        ? raw.$queryRaw(strings, ...values)
                         : Promise.reject(Object.assign(new Error("Can't reach database server at `127.0.0.1:55439`"), { name: "PrismaClientInitializationError", code: "P1001" })),
-                $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => (raw.$executeRaw as any)(strings, ...values),
+                $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => raw.$executeRaw(strings, ...values),
             };
             resetRateLimitForTests();
 
@@ -1654,12 +1655,12 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
                 get(target, property) {
                     if (property === "$executeRaw") {
                         return (strings: TemplateStringsArray, ...values: unknown[]) => {
-                            if (!strings.join("?").includes('"count" - 1')) return (target.$executeRaw as any)(strings, ...values);
+                            if (!strings.join("?").includes('"count" - 1')) return target.$executeRaw(strings, ...values);
                             refused++;
                             return down();
                         };
                     }
-                    const value = (target as any)[property];
+                    const value: unknown = target[property as keyof typeof target];
                     return typeof value === "function" ? value.bind(target) : value;
                 },
             });
@@ -1720,11 +1721,11 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
 
             /** A signed-in account whose row is not in the database: the route is handed it by a stand-in. */
             function signedIn(id: string, email: string) {
-                vi.mocked(getServerSession).mockResolvedValue({ user: { id, email } } as any);
+                vi.mocked(getServerSession, { partial: true }).mockResolvedValue({ user: { id, email } });
                 appDatabase.client = new Proxy(raw, {
                     get(target, property) {
                         if (property === "user") return { findUnique: async () => ({ email }) };
-                        const value = (target as any)[property];
+                        const value: unknown = target[property as keyof typeof target];
                         return typeof value === "function" ? value.bind(target) : value;
                     },
                 });

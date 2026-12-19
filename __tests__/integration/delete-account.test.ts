@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+import type { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
@@ -52,18 +53,23 @@ const makeRequest = (body: object, cookie?: string) =>
 // The route reads only the account's email: what the database has for it,
 // or no row when the account is gone.
 function setUser(email: string | null) {
-    vi.mocked(prisma.user.findUnique).mockResolvedValue((email === null ? null : { email }) as any);
+    vi.mocked(prisma.user.findUnique, { partial: true }).mockResolvedValue(email === null ? null : { email });
 }
 
 function validToken() {
     return buildDeleteToken(USER_ID, USER_EMAIL);
 }
 
+/** A transaction whose client can delete a user and nothing else: hence the cast. */
+function transactionDeletes(deleteUser: () => Promise<unknown>) {
+    vi.mocked(prisma.$transaction).mockImplementation(async (body) =>
+        body({ user: { delete: deleteUser } } as unknown as Prisma.TransactionClient)
+    );
+}
+
 function setTxSuccess() {
     const txUserDelete = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(prisma.$transaction).mockImplementation(async (fn: any) =>
-        fn({ user: { delete: txUserDelete } })
-    );
+    transactionDeletes(txUserDelete);
     return txUserDelete;
 }
 
@@ -93,7 +99,7 @@ beforeEach(() => {
     setUser(USER_EMAIL);
     vi.mocked(isSameOrigin).mockReturnValue(true);
     vi.mocked(readSessionState).mockResolvedValue({ status: "none" });
-    vi.mocked(sendEmail).mockResolvedValue(undefined as any);
+    vi.mocked(sendEmail).mockResolvedValue(undefined);
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -389,9 +395,7 @@ describe("POST /api/account/delete - the session cookie", () => {
     // (a deletion that fails leaves the cookie); here: a deletion that succeeds removes it.
     it("a deletion that succeeds: the row is deleted, and the answer removes the cookie", async () => {
         const order: string[] = [];
-        vi.mocked(prisma.$transaction).mockImplementation(async (fn: any) => {
-            await fn({ user: { delete: async () => { order.push("deleted"); } } });
-        });
+        transactionDeletes(async () => { order.push("deleted"); });
 
         const res = await POST(makeRequest({ token: validToken() }, PLAIN));
         order.push(res.headers.getSetCookie().length > 0 ? "cookie removed" : "cookie kept");

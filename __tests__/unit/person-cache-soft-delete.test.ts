@@ -94,7 +94,7 @@ describe('refreshPersonCache — TMDb 404 → soft-delete', () => {
 describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () => {
 
     it('symmetric undelete: 200 path includes tmdbDeletedAt: null in the update payload', async () => {
-        vi.mocked(prisma.person.findUnique).mockResolvedValue({ id: 'cuid-42' } as any);
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue({ id: 'cuid-42' });
 
         await refreshPersonCache(42);
 

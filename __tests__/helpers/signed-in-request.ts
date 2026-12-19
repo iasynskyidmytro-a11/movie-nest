@@ -99,8 +99,8 @@ export function send(
 /** What a route handler takes as its second argument when its address ends in an `[id]`. */
 export const at = (id: string) => ({ params: Promise.resolve({ id }) });
 
-/** The status and the JSON body of what was answered. */
-export async function answer(sent: Promise<Response>): Promise<{ status: number; body: any }> {
+/** The status and the JSON body of what was answered. `Body` is what the test expects to read there. */
+export async function answer<Body = Record<string, unknown>>(sent: Promise<Response>): Promise<{ status: number; body: Body }> {
     const res = await sent;
     return { status: res.status, body: await res.json() };
 }

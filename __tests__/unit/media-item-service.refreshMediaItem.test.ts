@@ -19,6 +19,7 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
   pickBestTrailer:  vi.fn().mockReturnValue(null),
 }));
 
+import type { MediaItem } from '@prisma/client';
 import { refreshMediaItem } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import {
@@ -58,8 +59,8 @@ const VALID_VIDEOS = { results: [] };
 const VALID_IMAGES = { posters: [] };
 
 /** The stored row of the film as `refreshMediaItem` finds it. */
-const movieRow = (over: Record<string, unknown> = {}) =>
-  ({ id: 'cuid-1', tmdbId: 550, mediaType: 'movie', tmdbDeletedAt: null, ...over }) as any;
+const movieRow = (over: Partial<MediaItem> = {}): Partial<MediaItem> =>
+  ({ id: 'cuid-1', tmdbId: 550, mediaType: 'movie', tmdbDeletedAt: null, ...over });
 
 /** What the refresh wrote to the row. */
 const writtenData = () => vi.mocked(prisma.mediaItem.update).mock.calls[0][0].data as Record<string, unknown>;
@@ -68,7 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Unless a test says otherwise: the film's row is there and not marked as
   // deleted, and TMDb answers all three calls.
-  vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(movieRow());
+  vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(movieRow());
   vi.mocked(getMovieDetails).mockResolvedValue(VALID_MOVIE_DETAILS);
   vi.mocked(getMovieVideos).mockResolvedValue(VALID_VIDEOS);
   vi.mocked(fetchMediaImages).mockResolvedValue(VALID_IMAGES);
@@ -102,7 +103,7 @@ describe('refreshMediaItem', () => {
 
     it("clears tmdbDeletedAt back to null when a previously soft-deleted row is now reachable", async () => {
       // Row was soft-deleted earlier, TMDb has since restored it.
-      vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue(movieRow({ tmdbDeletedAt: new Date('2026-05-01') }));
+      vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(movieRow({ tmdbDeletedAt: new Date('2026-05-01') }));
 
       const result = await refreshMediaItem(550, 'movie');
 
@@ -112,9 +113,9 @@ describe('refreshMediaItem', () => {
     });
 
     it('uses TV-specific endpoints when mediaType is tv', async () => {
-      vi.mocked(prisma.mediaItem.findUnique).mockResolvedValue({
+      vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue({
         id: 'cuid-3', tmdbId: 1399, mediaType: 'tv', tmdbDeletedAt: null,
-      } as any);
+      });
       vi.mocked(getTVDetails).mockResolvedValue(VALID_TV_DETAILS);
       vi.mocked(getTVVideos).mockResolvedValue(VALID_VIDEOS);
 

@@ -217,10 +217,10 @@ describe('fetchAllChangedIds', () => {
 
 describe('findExistingByTmdbIds', () => {
   it('returns matched rows from a single batch when ids fit', async () => {
-    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([
       { tmdbId: 1, mediaType: 'movie', title: 'A' },
       { tmdbId: 2, mediaType: 'movie', title: 'B' },
-    ] as any);
+    ]);
 
     const matches = await findExistingByTmdbIds('movie', [1, 2, 3, 4, 5]);
 
@@ -239,7 +239,7 @@ describe('findExistingByTmdbIds', () => {
   it('chunks IN-list into multiple queries when ids exceed SQL_IN_CHUNK_SIZE (5000)', async () => {
     // Build 12_000 ids — should trigger 3 chunks (5000 + 5000 + 2000).
     const ids = Array.from({ length: 12_000 }, (_, i) => i + 1);
-    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([]);
 
     await findExistingByTmdbIds('movie', ids);
 
@@ -251,7 +251,7 @@ describe('findExistingByTmdbIds', () => {
   });
 
   it('skips already-deleted rows via WHERE tmdbDeletedAt: null', async () => {
-    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([]);
     await findExistingByTmdbIds('movie', [1]);
     const whereArg = vi.mocked(prisma.mediaItem.findMany).mock.calls[0][0]!.where;
     expect(whereArg!.tmdbDeletedAt).toBeNull();
@@ -260,9 +260,9 @@ describe('findExistingByTmdbIds', () => {
 
 describe('intersectWithCatalog', () => {
   it('queries movie and tv separately (tuple-safe — no Cartesian mismatch)', async () => {
-    vi.mocked(prisma.mediaItem.findMany)
-      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'movie', title: 'Fight Club' }] as any)
-      .mockResolvedValueOnce([{ tmdbId: 1399, mediaType: 'tv', title: 'GoT'        }] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true })
+      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'movie', title: 'Fight Club' }])
+      .mockResolvedValueOnce([{ tmdbId: 1399, mediaType: 'tv', title: 'GoT'        }]);
 
     const matches = await intersectWithCatalog(
       new Set([550]),
@@ -283,7 +283,7 @@ describe('intersectWithCatalog', () => {
   });
 
   it('respects --type=movie filter (skips tv query)', async () => {
-    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([]);
 
     await intersectWithCatalog(new Set([1]), new Set([2]), 'movie');
 
@@ -294,7 +294,7 @@ describe('intersectWithCatalog', () => {
   });
 
   it('respects --type=tv filter (skips movie query)', async () => {
-    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([]);
 
     await intersectWithCatalog(new Set([1]), new Set([2]), 'tv');
 
@@ -312,9 +312,9 @@ describe('intersectWithCatalog', () => {
 
   it('demonstrates tuple safety: movie 550 and tv 550 are matched independently', async () => {
     // Same numeric ID exists in both namespaces — should NOT cross-contaminate.
-    vi.mocked(prisma.mediaItem.findMany)
-      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'movie', title: 'Movie550' }] as any)
-      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'tv',    title: 'TV550'    }] as any);
+    vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true })
+      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'movie', title: 'Movie550' }])
+      .mockResolvedValueOnce([{ tmdbId: 550, mediaType: 'tv',    title: 'TV550'    }]);
 
     const matches = await intersectWithCatalog(
       new Set([550]),

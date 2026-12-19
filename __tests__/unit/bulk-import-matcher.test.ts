@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Prisma } from '@prisma/client';
 
 // Direct tests of the two matchers behind the folder import:
 //   findTmdbMovieMatch   - asks TMDb: the search with the year (Pass 1), the
@@ -84,10 +85,10 @@ function tmdbFinds(found: {
 /** Puts one row into the search cache, whatever the key asked for. */
 function cacheHolds(row: {
   status: string;
-  resultJson: unknown;
+  resultJson: Prisma.JsonValue;
   expiresAt: Date;
 }): void {
-  vi.mocked(prisma.tmdbSearchCache.findUnique).mockResolvedValue(row as any);
+  vi.mocked(prisma.tmdbSearchCache.findUnique, { partial: true }).mockResolvedValue(row);
 }
 
 /**
@@ -104,13 +105,13 @@ function catalogHas(
     releaseDate?: string;
   }>
 ): void {
-  vi.mocked(prisma.mediaItem.findMany).mockResolvedValue(
+  vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue(
     rows.map((row) => ({
       originalTitle: null,
       year: null,
       releaseDate: null,
       ...row,
-    })) as any,
+    })),
   );
 }
 
@@ -121,8 +122,8 @@ beforeEach(() => {
   // Unless a test says otherwise: nothing is cached, TMDb finds nothing and
   // the catalog has no film of those years.
   vi.mocked(prisma.tmdbSearchCache.findUnique).mockResolvedValue(null);
-  vi.mocked(prisma.tmdbSearchCache.upsert).mockResolvedValue({} as any);
-  vi.mocked(prisma.tmdbSearchCache.delete).mockResolvedValue({} as any);
+  vi.mocked(prisma.tmdbSearchCache.upsert, { partial: true }).mockResolvedValue({});
+  vi.mocked(prisma.tmdbSearchCache.delete, { partial: true }).mockResolvedValue({});
   vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([]);
   tmdbFinds({});
 });

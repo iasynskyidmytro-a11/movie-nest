@@ -137,7 +137,7 @@ describe('/api/trending GET', () => {
   });
 
   it('dedupes concurrent cache misses into one TMDB call', async () => {
-    let resolveTmdb: (v: any) => void = () => {};
+    let resolveTmdb: (answer: ReturnType<typeof tmdbPayload>) => void = () => {};
     vi.mocked(fetchTrendingWeek).mockImplementationOnce(
       () => new Promise((resolve) => { resolveTmdb = resolve; }),
     );

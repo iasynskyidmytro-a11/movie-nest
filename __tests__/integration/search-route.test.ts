@@ -41,7 +41,7 @@ describe('/api/search GET', () => {
   });
 
   it('401 when the session carries no user id (revoked or malformed)', async () => {
-    vi.mocked(getServerSession).mockResolvedValue({ user: {} } as any);
+    vi.mocked(getServerSession, { partial: true }).mockResolvedValue({ user: {} });
 
     const res = await GET(makeRequest('query=matrix'));
 

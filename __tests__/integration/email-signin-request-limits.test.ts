@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import { memoryCounters } from "../helpers/rate-limit-memory";
 
 // The route for a sign-in email together with the REAL in-memory limiter,
 // under a clock the test moves. What is checked here is time: how long a
@@ -453,7 +454,7 @@ describe("sign-in email: no trustworthy network address", () => {
     it("no counter is made for such a request: a hundred of them leave every limit untouched", async () => {
         for (let i = 0; i < 100; i++) await ask("user@example.com", `junk-${i}`, { "x-forwarded-for": HOME });
 
-        const counters = (globalThis as any)[Symbol.for("movienest.rateLimit.memory")] as Map<string, unknown>;
+        const counters = memoryCounters();
         expect(counters.size).toBe(0);
         // The address named in the forged header, and the email address, have all of theirs.
         expect(await askForDifferentAddresses(10, HOME, "after-junk")).toEqual(Array(10).fill(200));

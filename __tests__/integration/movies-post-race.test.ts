@@ -55,6 +55,8 @@ const FAKE_MEDIA_ITEM = {
     tmdbId:    550,
     mediaType: 'movie',
 };
+// The library row with its title, as the route asks for it.
+const LIBRARY_ROW = { id: 'um_cuid', userId: USER_ID, mediaItemId: 'media_cuid_1', mediaItem: FAKE_MEDIA_ITEM };
 
 // F3 — race recovery on POST /api/movies when concurrent insert wins.
 // What the route does AFTER the database has refused an insert as a duplicate. The
@@ -63,19 +65,18 @@ const FAKE_MEDIA_ITEM = {
 describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
 
     it('answers 200 with the row that is there, as after a concurrent insert', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         // First findUnique (line ~108): no existing row → proceeds to create.
         // Second findUnique (in catch P2002 branch): the concurrent insert
         // has now committed, so we DO find a row this time.
-        const RACE_WINNER_ROW = { id: 'um_cuid', userId: USER_ID, mediaItemId: 'media_cuid_1', mediaItem: FAKE_MEDIA_ITEM };
-        vi.mocked(prisma.userMedia.findUnique)
+        vi.mocked(prisma.userMedia.findUnique, { partial: true })
             .mockResolvedValueOnce(null)                    // pre-create lookup
-            .mockResolvedValueOnce(RACE_WINNER_ROW as any); // catch-branch lookup
+            .mockResolvedValueOnce(LIBRARY_ROW);            // catch-branch lookup
 
         // create rejects with the canonical P2002 unique-constraint error.
         const p2002 = new Prisma.PrismaClientKnownRequestError(
             'Unique constraint failed on the fields: (`userId`,`mediaItemId`)',
-            { code: 'P2002', clientVersion: 'test' } as any,
+            { code: 'P2002', clientVersion: 'test' },
         );
         vi.mocked(prisma.userMedia.create).mockRejectedValue(p2002);
 
@@ -85,19 +86,19 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
         const body = await res.json();
         // formatUserMedia mock echoes back the row it received — verify the
         // race-winner row is what's returned (not a "failed" payload).
-        expect(body).toMatchObject({ id: 'formatted', um: RACE_WINNER_ROW });
+        expect(body).toMatchObject({ id: 'formatted', um: LIBRARY_ROW });
         // Defensive: we did exactly two findUnique calls (pre-create + post-P2002).
         expect(prisma.userMedia.findUnique).toHaveBeenCalledTimes(2);
     });
 
     it('still returns 500 on non-P2002 errors (DB outage, etc.)', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
         // A different Prisma error code (e.g., connection failure) must
         // NOT be reinterpreted as success.
         const otherPrismaErr = new Prisma.PrismaClientKnownRequestError(
             'Connection lost',
-            { code: 'P1001', clientVersion: 'test' } as any,
+            { code: 'P1001', clientVersion: 'test' },
         );
         vi.mocked(prisma.userMedia.create).mockRejectedValue(otherPrismaErr);
 
@@ -109,12 +110,12 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
     });
 
     it('falls through to 500 if P2002 fires but no row is findable (defensive)', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         // Both lookups return null — the "shouldn't happen" branch.
         vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
         const p2002 = new Prisma.PrismaClientKnownRequestError(
             'Unique constraint failed',
-            { code: 'P2002', clientVersion: 'test' } as any,
+            { code: 'P2002', clientVersion: 'test' },
         );
         vi.mocked(prisma.userMedia.create).mockRejectedValue(p2002);
 
@@ -132,7 +133,7 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
 describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
 
     it('returns 403 when Origin header is a foreign origin', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
 
         const res = await moviesPostRoute(
             makeRequest({ id: 'tmdb-movie-550' }, 'https://evil.example.com'),
@@ -145,11 +146,9 @@ describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
     });
 
     it('proceeds normally when Origin matches NEXT_PUBLIC_APP_URL', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-        vi.mocked(prisma.userMedia.create).mockResolvedValue({
-            id: 'um_cuid', userId: USER_ID, mediaItemId: 'media_cuid_1', mediaItem: FAKE_MEDIA_ITEM,
-        } as any);
+        vi.mocked(prisma.userMedia.create, { partial: true }).mockResolvedValue(LIBRARY_ROW);
 
         const res = await moviesPostRoute(
             makeRequest({ id: 'tmdb-movie-550' }, ORIGIN),
@@ -163,11 +162,9 @@ describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
     });
 
     it('proceeds normally when Origin header is absent (server-to-server / non-browser)', async () => {
-        vi.mocked(getOrCreateMediaItem).mockResolvedValue(FAKE_MEDIA_ITEM as any);
+        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-        vi.mocked(prisma.userMedia.create).mockResolvedValue({
-            id: 'um_cuid', userId: USER_ID, mediaItemId: 'media_cuid_1', mediaItem: FAKE_MEDIA_ITEM,
-        } as any);
+        vi.mocked(prisma.userMedia.create, { partial: true }).mockResolvedValue(LIBRARY_ROW);
 
         // No Origin header → isSameOrigin returns true (documented behavior
         // for non-browser callers per lib/request-security.ts:10).
