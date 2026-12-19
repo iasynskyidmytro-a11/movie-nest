@@ -20,19 +20,14 @@ const fetchTimeline: { t: number; type: 'start' | 'end' }[] = [];
 const startTime = Date.now();
 
 global.fetch = ((...args: Parameters<typeof realFetch>) => {
-  const url = String(args[0]);
-  if (url.includes('themoviedb.org')) {
-    fetchTotalCalls++;
-    fetchInFlight++;
-    fetchMaxInFlight = Math.max(fetchMaxInFlight, fetchInFlight);
-    fetchTimeline.push({ t: Date.now() - startTime, type: 'start' });
-    return realFetch(...args).then((res) => {
-      fetchInFlight--;
-      fetchTimeline.push({ t: Date.now() - startTime, type: 'end' });
-      return res;
-    });
-  }
-  return realFetch(...args);
+  fetchTotalCalls++;
+  fetchInFlight++;
+  fetchMaxInFlight = Math.max(fetchMaxInFlight, fetchInFlight);
+  fetchTimeline.push({ t: Date.now() - startTime, type: 'start' });
+  return realFetch(...args).finally(() => {
+    fetchInFlight--;
+    fetchTimeline.push({ t: Date.now() - startTime, type: 'end' });
+  });
 }) as typeof realFetch;
 
 import { getMovieDetails, TMDB_MAX_CONCURRENCY } from '@/lib/tmdb';
@@ -121,10 +116,19 @@ async function main() {
     });
 
   console.log('─'.repeat(60));
-  if (fetchMaxInFlight <= TMDB_MAX_CONCURRENCY) {
+  if (fetchTotalCalls === 0) {
+    console.log('❌ Nothing measured: no request went through the patched fetch.');
+    process.exitCode = 1;
+  } else if (fetchMaxInFlight <= TMDB_MAX_CONCURRENCY) {
     console.log(`✅ Cap held: real concurrent fetch never exceeded ${TMDB_MAX_CONCURRENCY}.`);
   } else {
     console.log(`❌ Cap broken: real concurrent fetch peaked at ${fetchMaxInFlight} > ${TMDB_MAX_CONCURRENCY}.`);
+    process.exitCode = 1;
+  }
+
+  if (ok === 0) {
+    console.log(`❌ All ${TMDB_IDS.length} TMDB calls failed, see the reasons below.`);
+    process.exitCode = 1;
   }
 
   if (fail > 0) {
