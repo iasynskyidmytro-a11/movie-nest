@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { toast } from "@/hooks/use-toast";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 
@@ -14,13 +15,23 @@ export function GoogleAuthButton({ className = '' }: GoogleAuthButtonProps) {
     const handleGoogleAuth = async () => {
         const rawCallback = searchParams.get("callbackUrl");
         const callbackUrl = rawCallback && rawCallback.startsWith("/") && !rawCallback.startsWith("//") ? rawCallback : "/auth/redirect";
-        await signIn("google", { callbackUrl });
+        try {
+            await signIn("google", { callbackUrl });
+        } catch (err) {
+            // No answer, or not a usable one: the browser stays on this page.
+            console.error("Google sign-in could not start:", err);
+            toast({
+                variant:     "destructive",
+                title:       "Sign-in failed",
+                description: "Google sign-in could not start. Please try again.",
+            });
+        }
     };
 
     return (
         <Button
             type="button"
-            onClick={handleGoogleAuth}
+            onClick={() => void handleGoogleAuth()}
             className={`w-full relative flex items-center justify-center bg-white hover:bg-gray-50 text-black border border-zinc-300 transition-all duration-300 ${className}`}
         >
             <div className="flex items-center">
