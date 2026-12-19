@@ -1,17 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { MediaItem, Prisma } from '@prisma/client';
+import type { TmdbMovieDetails } from '@/types/tmdb';
 
 // Mocks must precede SUT import so vi can hoist them.
 const { db } = vi.hoisted(() => ({
   db: {
-    mediaItem:    { update: vi.fn() },
+    mediaItem:    { update: vi.fn<(args: Prisma.MediaItemUpdateArgs) => Promise<unknown>>() },
     person:       { upsert: vi.fn() },
-    personCredit: { upsert: vi.fn() },
+    personCredit: { upsert: vi.fn<(args: Prisma.PersonCreditUpsertArgs) => Promise<unknown>>() },
   },
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: db }));
 
-import type { MediaItem } from '@prisma/client';
-import { refreshCastAndCreators } from '@/lib/media-item-service';
+import { refreshCastAndCreators, syncPeopleCreditsForMediaItem } from '@/lib/media-item-service';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -248,6 +249,25 @@ describe('refreshCastAndCreators — TV', () => {
 
     expect(written().data.director).toBe('Creator A * Creator B');
     expect(written().data.actors).toBeUndefined();
+  });
+});
+
+describe('details that are not those of the title', () => {
+  it.each([
+    ['a series\' details for a film', makeExistingMovieRow, tvDetailsWithMultipleCreators],
+    ['a film\'s details for a series', makeExistingTvRow, movieDetailsWithFullCast],
+    ['an answer that is null', makeExistingMovieRow, () => null as unknown as TmdbMovieDetails],
+  ])('%s: refused by the refresh, skipped by the people sync - nothing is written', async (_name, row, details) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(refreshCastAndCreators(row(), details())).rejects.toThrow(/given for a title of type/);
+    await expect(syncPeopleCreditsForMediaItem(row(), details())).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(db.mediaItem.update).not.toHaveBeenCalled();
+    expect(db.person.upsert).not.toHaveBeenCalled();
+    expect(db.personCredit.upsert).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 });
 

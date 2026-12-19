@@ -113,13 +113,23 @@ function pickCollection(
 // ─── MediaItem field mappers from TMDb detail responses ───────────────────────
 // TMDb → MediaItem normalization for the add-to-library and preview flows.
 
-// Neither answer names its media type, so the type the title was asked for
-// says which of the two it is.
+// Neither answer names its media type, but a film's has a `title` and a
+// series' a `name`, never both. Throws for an answer that is neither of the two
+// and for one of the other media type: a title's row must not be filled from it.
 export function isTVDetails(
   details: TmdbMovieDetails | TmdbTVDetails,
   mediaType: string,
 ): details is TmdbTVDetails {
-  return mediaType === 'tv';
+  const answer: { title?: unknown; name?: unknown } | null = details;
+  const isFilm   = typeof answer?.title === 'string' && answer.name === undefined;
+  const isSeries = typeof answer?.name === 'string' && answer.title === undefined;
+  if (!isFilm && !isSeries) {
+    throw new Error(`TMDb details of neither a film nor a series given for a title of type "${mediaType}"`);
+  }
+  if (mediaType !== (isSeries ? 'tv' : 'movie')) {
+    throw new Error(`TMDb details of ${isSeries ? 'a series' : 'a film'} given for a title of type "${mediaType}" (TMDb id ${details.id})`);
+  }
+  return isSeries;
 }
 
 function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
@@ -879,9 +889,15 @@ export async function syncPeopleCreditsForMediaItem(
   mediaItem: MediaItem,
   tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<void> {
-  const entries = isTVDetails(tmdbDetails, mediaItem.mediaType)
-    ? pickPeopleFromTV(tmdbDetails)
-    : pickPeopleFromMovie(tmdbDetails);
+  let entries: PersonCreditEntry[];
+  try {
+    entries = isTVDetails(tmdbDetails, mediaItem.mediaType)
+      ? pickPeopleFromTV(tmdbDetails)
+      : pickPeopleFromMovie(tmdbDetails);
+  } catch (err) {
+    console.error(`[syncPeople] credits not read (mediaItem=${mediaItem.id}):`, err);
+    return;
+  }
 
   if (entries.length === 0) return;
 

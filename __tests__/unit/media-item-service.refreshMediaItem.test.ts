@@ -229,5 +229,12 @@ describe('refreshMediaItem', () => {
       await expect(refreshMediaItem(550, 'movie')).rejects.toThrow('fetch failed');
       expect(prisma.mediaItem.update).not.toHaveBeenCalled();
     });
+
+    it('throws and writes nothing when the answer is not the details of a film', async () => {
+      vi.mocked(getMovieDetails, { partial: true }).mockResolvedValue({ id: 550 });
+
+      await expect(refreshMediaItem(550, 'movie')).rejects.toThrow(/neither a film nor a series/);
+      expect(prisma.mediaItem.update).not.toHaveBeenCalled();
+    });
   });
 });
