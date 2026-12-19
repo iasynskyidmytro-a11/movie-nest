@@ -89,7 +89,7 @@ export function EmailLinkSignIn() {
             ) : (
                 <Button
                     type="button"
-                    onClick={finish}
+                    onClick={() => void finish()}
                     disabled={busy}
                     className="w-full bg-amber-400 text-black hover:bg-amber-500 transition-all duration-300"
                 >

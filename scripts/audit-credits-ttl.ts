@@ -15,7 +15,7 @@ const POPULARITY_THRESHOLD = 5;
 const NOW = Date.now();
 const day = (n: number) => new Date(NOW - n * 86_400_000);
 
-(async () => {
+async function main() {
   const total = await prisma.person.count();
   const noSyncedAt = await prisma.person.count({
     where: { creditsSyncedAt: null },
@@ -95,6 +95,11 @@ const day = (n: number) => new Date(NOW - n * 86_400_000);
   console.log(`Currently synced ≤30d, cold tier:  ${fmt(fresh30Cold).padStart(7)}  → would refresh at 31d under OLD rule, waits to 91d under NEW`);
   console.log(`Future savings when these age:     ${fmt(fresh30Cold)} skipped refreshes (= ${fmt(fresh30Cold * 2)} TMDb calls)`);
   console.log('═══════════════════════════════════════════════════════════');
+}
 
-  await prisma.$disconnect();
-})();
+main()
+  .catch((err: unknown) => {
+    console.error('FATAL', err);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

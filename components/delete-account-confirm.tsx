@@ -109,7 +109,7 @@ export function DeleteAccountConfirm({ token, email }: { token: string; email: s
             <div className="flex gap-2">
                 <Button
                     type="button"
-                    onClick={handleDelete}
+                    onClick={() => void handleDelete()}
                     disabled={loading}
                     size="sm"
                     className="bg-red-600 hover:bg-red-700 text-white"

@@ -249,7 +249,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error('[backfill-cast-and-creators] fatal:', err);
     process.exit(1);
   })

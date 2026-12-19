@@ -179,7 +179,7 @@ function describeMismatch(a: string, b: string): string {
 }
 
 main()
-  .catch((e) => {
+  .catch((e: unknown) => {
     console.error('FAIL', e);
     process.exit(1);
   })

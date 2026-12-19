@@ -185,7 +185,7 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
+  .catch((e: unknown) => {
     console.error('FATAL', e);
     process.exit(1);
   })

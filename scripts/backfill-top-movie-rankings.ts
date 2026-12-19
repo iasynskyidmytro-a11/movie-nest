@@ -220,7 +220,7 @@ async function main() {
   process.exit(stats.failed > 0 ? 1 : 0);
 }
 
-main().catch(async (e) => {
+main().catch(async (e: unknown) => {
   console.error('Fatal:', e instanceof Error ? e.message : e);
   await prisma.$disconnect();
   process.exit(2);

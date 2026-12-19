@@ -238,7 +238,7 @@ export function EmailCodeSignIn() {
     }
 
     return (
-        <form onSubmit={submitCode} className="space-y-3" noValidate>
+        <form onSubmit={(e) => void submitCode(e)} className="space-y-3" noValidate>
             <p className="text-sm text-zinc-300">
                 We sent a 6-digit code to <span className="text-amber-400 break-all">{email}</span>. It works
                 for 10 minutes.

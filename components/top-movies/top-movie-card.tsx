@@ -197,7 +197,7 @@ export function TopMovieCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                addToLibrary(false);
+                void addToLibrary(false);
               }}
               disabled={busy != null}
               title={showBadgeWishlist ? 'Move to Nest' : 'Add to Nest'}
@@ -223,7 +223,7 @@ export function TopMovieCard({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  addToLibrary(true);
+                  void addToLibrary(true);
                 }}
                 disabled={busy != null}
                 title="Add to Planned"

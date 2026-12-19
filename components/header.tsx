@@ -152,7 +152,7 @@ export function Header() {
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={handleLogout}
+                    onClick={() => void handleLogout()}
                     disabled={isLoggingOut}
                     className="text-zinc-600 dark:text-zinc-400 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:text-amber-400 dark:hover:bg-zinc-800 cursor-pointer"
                   >
@@ -221,7 +221,7 @@ export function Header() {
                       Settings
                     </Link>
                     <button
-                      onClick={handleLogout}
+                      onClick={() => void handleLogout()}
                       disabled={isLoggingOut}
                       className="flex items-center text-gray-800 dark:text-white text-lg py-2 hover:text-indigo-700 dark:hover:text-yellow-300 transition-colors disabled:opacity-60"
                     >

@@ -220,7 +220,7 @@ describe("email-code provider - when the sign-in cannot be checked", () => {
     afterEach(() => { logged.mockRestore(); });
 
     async function refusal(run: Promise<unknown>): Promise<Error> {
-        const error = await run.then(() => null, (e) => e);
+        const error = await run.then(() => null, (e: unknown) => e);
         expect(error).toBeInstanceOf(Error);
         return error as Error;
     }

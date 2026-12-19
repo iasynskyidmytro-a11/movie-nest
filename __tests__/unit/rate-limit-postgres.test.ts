@@ -135,19 +135,18 @@ describe("PostgreSQL store - the database fails or stays silent", () => {
     it("an error of the database: RateLimitUnavailableError - no verdict, no fallback", async () => {
         const { store } = database({ consume: [() => Promise.reject(down())], peek: [() => Promise.reject(down())] });
 
-        const error = await store.consume(KEY, 3, HOUR).catch((e) => e);
+        const error = await store.consume(KEY, 3, HOUR).catch((e: unknown) => e);
         expect(error).toBeInstanceOf(RateLimitUnavailableError);
-        expect(error.message).toBe("Rate limit store unavailable: consume");
-        expect(error.cause).toBeInstanceOf(Error);
+        expect(error).toMatchObject({ message: "Rate limit store unavailable: consume", cause: expect.any(Error) });
         await expect(store.peek(KEY, 3)).rejects.toBeInstanceOf(RateLimitUnavailableError);
     });
 
-    it("no answer: given up after the time limit - and a statement that answers late is not an unhandled error", async () => {
+    it("no answer: given up after the time limit - and a statement that fails late is not an unhandled error", async () => {
         vi.useFakeTimers();
-        let answerLate!: (rows: unknown) => void;
-        const { store } = database({ consume: [() => new Promise((resolve) => { answerLate = resolve; })] });
+        let failLate!: (error: Error) => void;
+        const { store } = database({ consume: [() => new Promise((_resolve, reject) => { failLate = reject; })] });
 
-        const pending = store.consume(KEY, 3, HOUR).catch((e) => e);
+        const pending = store.consume(KEY, 3, HOUR).catch((e: unknown) => e);
         await vi.advanceTimersByTimeAsync(RATE_LIMIT_STORE_TIMEOUT_MS - 1);
         expect(errors).not.toHaveBeenCalled();                 // still waiting
         await vi.advanceTimersByTimeAsync(1);
@@ -157,7 +156,8 @@ describe("PostgreSQL store - the database fails or stays silent", () => {
         expect(RATE_LIMIT_STORE_TIMEOUT_MS).toBe(2000);
         expect(errors.mock.calls[0].join(" ")).toContain("RateLimitStoreTimeout");
 
-        answerLate(COUNTED);                                   // the database thaws afterwards
+        // Vitest fails the run on an unhandled rejection.
+        failLate(down());
         await vi.advanceTimersByTimeAsync(10);
     });
 
@@ -308,10 +308,10 @@ describe("PostgreSQL store - giving a counted request back", () => {
     it("the database fails: RateLimitUnavailableError - and the store does not ask again by itself", async () => {
         const { store, asked } = database({ giveBack: [() => Promise.reject(down())] });
 
-        const error = await store.giveBack(KEY, END).catch((e) => e);
+        const error = await store.giveBack(KEY, END).catch((e: unknown) => e);
 
         expect(error).toBeInstanceOf(RateLimitUnavailableError);
-        expect(error.message).toBe("Rate limit store unavailable: giveBack");
+        expect(error).toMatchObject({ message: "Rate limit store unavailable: giveBack" });
         expect(asked).toEqual(["giveBack"]);
         expect(errors.mock.calls[0].join(" ")).not.toContain("db.internal.example");
     });
@@ -321,7 +321,7 @@ describe("PostgreSQL store - giving a counted request back", () => {
         let answerLate!: (rows: unknown) => void;
         const { store, asked } = database({ giveBack: [() => new Promise((resolve) => { answerLate = resolve; })] });
 
-        const pending = store.giveBack(KEY, END).catch((e) => e);
+        const pending = store.giveBack(KEY, END).catch((e: unknown) => e);
         await vi.advanceTimersByTimeAsync(RATE_LIMIT_STORE_TIMEOUT_MS);
 
         expect(await pending).toBeInstanceOf(RateLimitUnavailableError);

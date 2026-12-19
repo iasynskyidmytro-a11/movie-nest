@@ -67,7 +67,7 @@ async function main() {
   process.exit(fail === 0 ? 0 : 1);
 }
 
-main().catch(async (e) => {
+main().catch(async (e: unknown) => {
   console.error('Fatal:', e);
   await prisma.$disconnect();
   process.exit(2);

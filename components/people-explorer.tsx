@@ -237,7 +237,7 @@ export function PeopleExplorer() {
     setTopPeopleLoading(true);
     setTopPeopleError(null);
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(
           `/api/people/top?role=${leaderboardRole}&limit=${TOP_PEOPLE_LIMIT}`,
@@ -324,7 +324,7 @@ export function PeopleExplorer() {
     // `details` is kept while the new person loads (stale-while-revalidate),
     // so there is no spinner flash; the spinner shows only on first load.
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/people/${selectedId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -497,7 +497,7 @@ export function PeopleExplorer() {
                     <li key={p.tmdbPersonId}>
                       <button
                         type="button"
-                        onClick={() => handleSelect(p)}
+                        onClick={() => void handleSelect(p)}
                         disabled={isImporting}
                         aria-busy={isImporting}
                         className={`w-full text-left flex items-center gap-3 p-2 rounded-lg transition-colors disabled:cursor-wait ${

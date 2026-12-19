@@ -558,7 +558,7 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
             const user = await newUser("frozen");
             const { id } = await createSession(user.id, UA, NOW);
 
-            const error = await whileLocked("ACCESS EXCLUSIVE", () => revokeSession(user.id, id).catch((e) => e));
+            const error = await whileLocked("ACCESS EXCLUSIVE", () => revokeSession(user.id, id).catch((e: unknown) => e));
 
             expect(error).toBeInstanceOf(SessionStoreUnavailableError);
             // Not reported as done - yet it arrives late. A caller must never
@@ -603,7 +603,7 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
         it("KNOWN LIMIT: a sign-in that fails at the time limit may still leave a row - unused, listed, and removable", SLOW, async () => {
             const user = await newUser("frozen");
 
-            const error = await whileLocked("ACCESS EXCLUSIVE", () => createSession(user.id, UA, NOW).catch((e) => e));
+            const error = await whileLocked("ACCESS EXCLUSIVE", () => createSession(user.id, UA, NOW).catch((e: unknown) => e));
 
             expect(error).toBeInstanceOf(SessionStoreUnavailableError);
             expect(await eventually(async () => (await raw.userSession.count({ where: { userId: user.id } })) === 1)).toBe(true);

@@ -72,9 +72,15 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/ban-ts-comment": "error",
+      // `void` is accepted as the mark of a promise nobody waits for. It
+      // handles nothing: it says that the operation deals with its own failure.
+      "@typescript-eslint/no-floating-promises": "error",
+      // JSX attributes included: React drops the promise of an event handler.
+      "@typescript-eslint/no-misused-promises": "error",
       "@typescript-eslint/only-throw-error": "error",
       "@typescript-eslint/prefer-promise-reject-errors": "error",
       "@typescript-eslint/switch-exhaustiveness-check": "error",
+      "@typescript-eslint/use-unknown-in-catch-callback-variable": "error",
     },
   },
   {

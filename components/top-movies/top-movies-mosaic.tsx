@@ -302,7 +302,7 @@ function MosaicTile({
             {!inNest && !planned && (
               <button
                 type="button"
-                onClick={() => addToLibrary(true)}
+                onClick={() => void addToLibrary(true)}
                 disabled={busy != null}
                 aria-label={`Add ${item.title} to Planned`}
                 className={`${btn} bg-sky-500/25 ring-sky-300/70 hover:bg-sky-500/40`}
@@ -314,7 +314,7 @@ function MosaicTile({
             {!inNest && (
               <button
                 type="button"
-                onClick={() => addToLibrary(false)}
+                onClick={() => void addToLibrary(false)}
                 disabled={busy != null}
                 aria-label={`${planned ? 'Move' : 'Add'} ${item.title} to Nest`}
                 className={`${btn} bg-emerald-500/25 ring-emerald-300/70 hover:bg-emerald-500/40`}

@@ -258,7 +258,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error('[backfill-collection] fatal:', err);
     process.exitCode = 1;
   })

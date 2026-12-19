@@ -278,7 +278,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
 
         inFlightHydrationsRef.current.add(libraryId);
 
-        (async () => {
+        void (async () => {
             try {
                 const res = await fetch(`/api/media/${event.mediaType}/${event.tmdbId}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -450,7 +450,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
         if (!hasHydrated || selectedId === null || !isOpenTitleHere) return;
         if (detailsCache.has(selectedId)) return;
         let cancelled = false;
-        (async () => {
+        void (async () => {
             try {
                 const res = await fetch(`/api/movies/${selectedId}`);
                 if (!res.ok) return;
@@ -1369,7 +1369,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                         removeCount={editDiff.toRemove.length}
                         moveCount={selectedIds.size}
                         onEditModeChange={setEditMode}
-                        onSave={handleSaveWatchlistDraft}
+                        onSave={() => void handleSaveWatchlistDraft()}
                         onBulkMove={handleBulkMove}
                     />
                 </div>
@@ -1377,7 +1377,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     the effect of a Random Pick over it. */}
                 <div className="relative rounded-2xl">
                     {hasHydrated && !isOpenTitleAwaited ? (
-                        <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={handleDelete} onUpdate={handleUpdate} onMove={handleMove} editMode={editMode !== null || pendingBulkOps > 0} />
+                        <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={(id) => void handleDelete(id)} onUpdate={handleUpdate} onMove={(id, toWishlist) => void handleMove(id, toWishlist)} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
                         <div className="h-full bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
                     )}

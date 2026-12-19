@@ -179,7 +179,7 @@ describe("nobody knows whether the mail server took the message", () => {
         configureMailerForTests({ connection: 5000, greeting: 5000, socket: 5000, dns: 5000, deadline: 500 });
 
         const t0 = Date.now();
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
         const ms = Date.now() - t0;
 
         expect(err).toMatchObject({ outcome: "uncertain", kind: "DEADLINE", recipientNeverSent: false });
@@ -199,7 +199,7 @@ describe("the whole send has a limit of its own", () => {
         process.on("unhandledRejection", unhandled);
 
         const t0 = Date.now();
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
         const ms = Date.now() - t0;
         const closed = await closedWithin(stub);
         const heard = stub.commands.length;
@@ -223,7 +223,7 @@ describe("the whole send has a limit of its own", () => {
         process.env.SMTP_PORT = String(stub.port);
         configureMailerForTests({ connection: 5000, greeting: 5000, socket: 5000, dns: 5000, deadline: 0 });
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
         await new Promise((resolve) => setTimeout(resolve, 200));
 
         expect(err).toMatchObject({ kind: "DEADLINE", recipientNeverSent: false });
@@ -310,7 +310,7 @@ describe("recipientNeverSent - the mail server was certainly never told the reci
         process.env.SMTP_PORT = String(stub.port);
         configureMailerForTests({ connection: 2000, greeting: 2000, socket: 2000, dns: 2000, deadline: 300 });
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
 
         expect(err).toMatchObject({ outcome: "not_accepted", kind: "DEADLINE", recipientNeverSent: false });
         expect(sawEnvelope(stub)).toBe(false);
@@ -419,7 +419,7 @@ describe("one connection for one message - none is used a second time", () => {
         const send = (port: number) => {
             // The settings are read when the send starts.
             process.env.SMTP_PORT = String(port);
-            return sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+            return sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
         };
 
         const [a, b, c] = await Promise.all([send(early.port), send(late.port), send(early.port)]);

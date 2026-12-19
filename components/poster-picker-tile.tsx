@@ -18,8 +18,9 @@ export type PosterPickerTileProps = {
   isCurrent: boolean;
   isSaving:  boolean;
   // Must be stable (see above). The parent's handler may also take `null`
-  // (Reset); the tile always passes a string.
-  onSelect:  (filePath: string) => void;
+  // (Reset); the tile always passes a string. It saves the choice and deals
+  // with a failed save itself.
+  onSelect:  (filePath: string) => Promise<void>;
 };
 
 function PosterPickerTileImpl({
@@ -33,7 +34,7 @@ function PosterPickerTileImpl({
     <li>
       <button
         type="button"
-        onClick={() => onSelect(filePath)}
+        onClick={() => void onSelect(filePath)}
         disabled={isSaving || isCurrent}
         className={`relative w-full aspect-[2/3] rounded-lg overflow-hidden bg-gray-100 dark:bg-zinc-950 ring-2 transition-all
           ${isCurrent

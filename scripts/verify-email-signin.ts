@@ -234,9 +234,9 @@ async function cleanup() {
 }
 
 main()
-    .catch((err) => { console.error("ERROR", err); failures++; })
+    .catch((err: unknown) => { console.error("ERROR", err); failures++; })
     .then(cleanup)
-    .catch((err) => { console.error("CLEANUP ERROR", err); failures++; })
+    .catch((err: unknown) => { console.error("CLEANUP ERROR", err); failures++; })
     .finally(async () => {
         await prisma.$disconnect();
         console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);

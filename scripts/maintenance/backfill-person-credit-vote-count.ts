@@ -145,7 +145,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     // Global failure only (e.g. the initial query threw). Per-person
     // failures are handled inside the loop and do not reach here.
     console.error('[backfill-voteCount] fatal:', err);

@@ -129,7 +129,7 @@ export function DiscoverTrending({
       setFetchedAt(cached.fetchedAt);
     } else {
       // First-ever visit (no cache) — auto-seed once so the panel isn't blank.
-      refresh();
+      void refresh();
     }
   }, [refresh]);
 
@@ -165,7 +165,7 @@ export function DiscoverTrending({
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
-              onClick={refresh}
+              onClick={() => void refresh()}
               disabled={!canUpdate}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border border-indigo-300 dark:border-amber-400/50 text-indigo-700 dark:text-amber-400 hover:bg-indigo-50 dark:hover:bg-amber-400/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >

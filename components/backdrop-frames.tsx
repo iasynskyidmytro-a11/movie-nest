@@ -144,7 +144,7 @@ export function useBackdropFrames(
     }
   }, [key, mediaType, tmdbId, ownBackdrop, savedBackdrop]);
 
-  const step = useCallback(async (delta: 1 | -1) => {
+  const leaf = useCallback(async (delta: 1 | -1) => {
     const list = await ensureLoaded();
     if (!list) return;
     const n = list.length;
@@ -155,6 +155,8 @@ export function useBackdropFrames(
       return { ...base, index: ((base.index ?? from) + delta + n) % n };
     });
   }, [key, ensureLoaded, saved]);
+
+  const step = useCallback((delta: 1 | -1) => { void leaf(delta); }, [leaf]);
 
   const load = useCallback(() => { void ensureLoaded(); }, [ensureLoaded]);
 

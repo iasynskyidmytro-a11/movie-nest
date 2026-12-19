@@ -1002,7 +1002,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
                 (tx) => tx.$executeRawUnsafe(`LOCK TABLE "RateLimitCounter" IN ACCESS EXCLUSIVE MODE`),
                 async () => {
                     const started = Date.now();
-                    failure = await store.consume(key, 3, HOUR).catch((e) => e);
+                    failure = await store.consume(key, 3, HOUR).catch((e: unknown) => e);
                     took = Date.now() - started;
                 },
             );

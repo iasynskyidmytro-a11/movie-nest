@@ -471,7 +471,7 @@ export function BulkImportFlow({ onExit }: { onExit?: () => void }) {
           previewByRowId={previewByRowId}
           previewLoading={previewLoading}
           onCancel={handleExit}
-          onImport={handleImport}
+          onImport={() => void handleImport()}
           onBack={() => setStep('pick')}
         />
       )}

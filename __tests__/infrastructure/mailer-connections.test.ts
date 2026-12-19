@@ -91,7 +91,7 @@ describe("TLS is required - and the exception for a test's own mail server is na
         process.env.SMTP_PORT = String(stub.port);
         configureMailerForTests({ connection: 400, greeting: 400, socket: 500, dns: 400, deadline: 2500 });
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
 
         expect(err).toMatchObject({ outcome: "not_accepted", kind: "ETLS 454 at STARTTLS" });
         expect(stub.commands).toEqual(["EHLO", "STAR"]);            // no AUTH: the password was never sent
@@ -105,7 +105,7 @@ describe("TLS is required - and the exception for a test's own mail server is na
         process.env.SMTP_PORT = String(stub.port);
         configureMailerForTests({ connection: 400, greeting: 400, socket: 500, dns: 400, deadline: 2500 });
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
 
         expect(err).toMatchObject({ outcome: "not_accepted" });
         expect(err!.kind).toMatch(/^(ETLS 454 at STARTTLS|ESOCKET ECONNREFUSED at CONN)$/);    // refused for TLS - or not even reached over IPv6
@@ -119,7 +119,7 @@ describe("TLS is required - and the exception for a test's own mail server is na
         configureMailerForTests({ connection: 400, greeting: 400, socket: 500, dns: 400, deadline: 2500 });
         vi.stubEnv("NODE_ENV", "production");
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
         vi.unstubAllEnvs();
 
         expect(err).toMatchObject({ outcome: "not_accepted", kind: "ETLS 454 at STARTTLS" });
@@ -133,7 +133,7 @@ describe("TLS is required - and the exception for a test's own mail server is na
         process.env.SMTP_PORT = String(stub.port);
         configureMailerForTests({ connection: 400, greeting: 400, socket: 500, dns: 400, deadline: 2500 });
 
-        const err = await sendEmail(MESSAGE).then(() => null, (e) => e as MailSendError);
+        const err = await sendEmail(MESSAGE).then(() => null, (e: unknown) => e as MailSendError);
 
         expect(err!.recipientNeverSent).toBe(true);
         expect(sawEnvelope(stub)).toBe(false);

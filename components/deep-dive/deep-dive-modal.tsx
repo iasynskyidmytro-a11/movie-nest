@@ -78,7 +78,7 @@ export function DeepDiveModal() {
     const fetchKind = currentKind;
     const fetchId   = collectionId;
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/collections/${fetchId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -122,7 +122,7 @@ export function DeepDiveModal() {
     const fetchId        = movieId;
     const fetchMediaType = movieMediaType;
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -181,7 +181,7 @@ export function DeepDiveModal() {
       ? `/api/movies/top-by-year?year=${encodeURIComponent(fetchYear!)}&sort=${fetchSort!}`
       : `/api/series/top-by-decade?decade=${encodeURIComponent(fetchDecade!)}`;
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(url);
         if (!res.ok) {
@@ -237,7 +237,7 @@ export function DeepDiveModal() {
     const fetchId        = recommendationsId;
     const fetchMediaType = recommendationsMediaType;
 
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}/recommendations`);
         if (!res.ok) {

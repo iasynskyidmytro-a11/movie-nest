@@ -163,7 +163,7 @@ async function main() {
 // import `assertSafeDatabaseUrl` without triggering main()).
 if (!process.env.VITEST) {
   main()
-    .catch((err) => {
+    .catch((err: unknown) => {
       console.error('[seed-test-account] FATAL:', err instanceof Error ? err.message : err);
       process.exit(1);
     })

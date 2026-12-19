@@ -89,7 +89,7 @@ async function main() {
   process.exit(0);
 }
 
-main().catch(async (e) => {
+main().catch(async (e: unknown) => {
   console.error('Ranking refresh failed:', e instanceof Error ? e.message : e);
   await prisma.$disconnect();
   process.exit(1);

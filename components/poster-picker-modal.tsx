@@ -95,7 +95,7 @@ export function PosterPickerModal({
         if (cancelled) return;
         setRawPosters(data.posters ?? []);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
       })

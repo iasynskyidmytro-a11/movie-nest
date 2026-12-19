@@ -246,7 +246,7 @@ export function MediaDetails({
       return;
     }
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/collections/${collectionId}`);
         if (cancelled) return;
@@ -321,7 +321,7 @@ export function MediaDetails({
 
     let cancelled = false;
     setWatchProviders(null);
-    (async () => {
+    void (async () => {
       try {
         // Region auto-detect, once per browser session. Awaited so the fetch
         // below sees the new region. The flag is set only after a successful
@@ -852,7 +852,7 @@ export function MediaDetails({
                     variant="outline"
                     disabled={editMode}
                     className={`${ACTION_ROW_HALF} ${ACTION_ROW_LEAD} ${isInWatchlist ? 'bg-indigo-700 text-white hover:bg-indigo-800 hover:text-white dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 dark:hover:text-black' : 'text-indigo-700 border-indigo-300 hover:bg-indigo-50 hover:border-indigo-400 dark:text-amber-400 dark:border-amber-500/50 dark:hover:bg-amber-400/10 dark:hover:border-amber-400'}`}
-                    onClick={toggleWatchlist}
+                    onClick={() => void toggleWatchlist()}
                 >
                   {isInWatchlist ? (
                       <BookmarkCheck className={ACTION_ICON} />

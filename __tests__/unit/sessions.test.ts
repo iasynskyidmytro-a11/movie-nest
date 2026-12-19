@@ -139,12 +139,12 @@ describe("createSession", () => {
         const cause = new Error("Can't reach database server at `127.0.0.1:5432`");
         db.create.mockRejectedValue(cause);
 
-        const error = await createSession("user_1", CHROME_WINDOWS, NOW).catch((e) => e);
+        const error = await createSession("user_1", CHROME_WINDOWS, NOW).catch((e: unknown) => e);
 
         expect(error).toBeInstanceOf(SessionStoreUnavailableError);
-        expect(error.cause).toBe(cause);
+        expect((error as Error).cause).toBe(cause);
         // The address in the database's own message is not repeated.
-        expect(error.message).not.toContain("127.0.0.1");
+        expect((error as Error).message).not.toContain("127.0.0.1");
     });
 });
 
@@ -423,7 +423,7 @@ describe("revokeSession", () => {
         vi.useFakeTimers();
         db.deleteMany.mockReturnValue(never());
 
-        const outcome = revokeSession("user_1", "s1").catch((e) => e);
+        const outcome = revokeSession("user_1", "s1").catch((e: unknown) => e);
         await vi.advanceTimersByTimeAsync(SESSION_STORE_TIMEOUT_MS);
 
         expect(await outcome).toBeInstanceOf(SessionStoreUnavailableError);

@@ -135,7 +135,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error('ERROR:', err instanceof Error ? err.message : err);
     process.exit(1);
   })

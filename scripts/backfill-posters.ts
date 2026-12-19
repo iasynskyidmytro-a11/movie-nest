@@ -160,7 +160,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error('FATAL:', err instanceof Error ? err.message : err);
     process.exit(1);
   })

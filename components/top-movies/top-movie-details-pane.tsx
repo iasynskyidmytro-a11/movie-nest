@@ -46,7 +46,7 @@ export function TopMovieDetailsPane({ item }: { item: TopMovieItem }) {
   useEffect(() => {
     if (details.has(libraryId)) return;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const res = await fetch(`/api/media/${item.mediaType}/${item.tmdbId}`);
         if (!res.ok) return; // the slim entry stays; the next open retries

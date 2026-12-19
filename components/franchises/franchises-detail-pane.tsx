@@ -178,7 +178,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
         if (cancelled || payload === null) return;
         setData(payload);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
         setData(null);

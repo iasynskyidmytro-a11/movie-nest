@@ -97,7 +97,7 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
         cacheRef.current.set(cacheKey, data);
         setItems(data.items ?? []);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
         setItems([]);

@@ -172,6 +172,18 @@ export function MediaList({
     const [moveDialogOpen, setMoveDialogOpen] = useState(false);
     const [moving, setMoving] = useState(false);
 
+    async function moveSelected() {
+        if (moving) return; // duplicate-submit guard
+        setMoving(true);
+        // Let the "Moving N items…" state paint BEFORE onBulkMove's heavy
+        // synchronous work, or the spinner appears only after the freeze.
+        await waitForNextPaint();
+        // On success the parent ends the edit mode, and the dialog goes with
+        // it. On failure it stays for a retry.
+        await onBulkMove();
+        setMoving(false);
+    }
+
     const startIndex = (page - 1) * pageSize;
     const paginatedMedia = media.slice(startIndex, startIndex + pageSize);
 
@@ -504,20 +516,7 @@ export function MediaList({
                                     </Button>
                                     <Button
                                         disabled={moveCount === 0 || moving}
-                                        onClick={async () => {
-                                            if (moving) return; // duplicate-submit guard
-                                            setMoving(true);
-                                            // Let the "Moving N items…" state
-                                            // paint BEFORE onBulkMove's heavy
-                                            // synchronous work, or the spinner
-                                            // appears only after the freeze.
-                                            await waitForNextPaint();
-                                            // On success the parent ends the edit
-                                            // mode, and the dialog goes with it.
-                                            // On failure it stays for a retry.
-                                            await onBulkMove();
-                                            setMoving(false);
-                                        }}
+                                        onClick={() => void moveSelected()}
                                         className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 disabled:opacity-60 disabled:cursor-wait"
                                     >
                                         {moving ? (

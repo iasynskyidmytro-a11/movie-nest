@@ -199,7 +199,7 @@ export async function performLibraryAction(args: LibraryActionArgs): Promise<Lib
         ok:   true,
         undo: () => sendReversal(libraryId, reversal, args.toWishlist).then(
           () => true,
-          (err) => {
+          (err: unknown) => {
             console.error('[library-actions] undo failed:', err);
             return false;
           },

@@ -184,7 +184,7 @@ async function main() {
 // Vitest sets process.env.VITEST=true automatically.
 if (!process.env.VITEST) {
   main()
-    .catch((err) => {
+    .catch((err: unknown) => {
       console.error('[refresh-stale-rows] FATAL:', err instanceof Error ? err.message : err);
       process.exit(1);
     })

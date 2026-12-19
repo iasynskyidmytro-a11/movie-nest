@@ -210,7 +210,7 @@ export async function getOrCreateMediaItem(
       const collectionId = parsedCollection.id;
       // Default options: the TTL check spares a TMDb call when another caller
       // already cached the row. The result is not needed.
-      void getCollectionWithRefresh(collectionId).catch((err) => {
+      void getCollectionWithRefresh(collectionId).catch((err: unknown) => {
         console.error(
           `Background MovieCollection fetch failed for ${collectionId}:`,
           err,
@@ -1632,7 +1632,7 @@ export async function findTmdbMovieMatch(
 
   const result = await runTmdbMovieMatch(title, year);
   // Best-effort cache write: a failure is logged and never blocks the caller.
-  void setMovieSearchCache(title, year, result).catch((err) => {
+  void setMovieSearchCache(title, year, result).catch((err: unknown) => {
     console.warn('[bulk-import] failed to write tmdb search cache:', err);
   });
   return result;

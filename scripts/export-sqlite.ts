@@ -48,5 +48,5 @@ async function main() {
 }
 
 main()
-  .catch(err => { console.error(err); process.exit(1) })
+  .catch((err: unknown) => { console.error(err); process.exit(1) })
   .finally(() => prisma.$disconnect())

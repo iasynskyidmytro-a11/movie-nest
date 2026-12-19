@@ -83,7 +83,7 @@ export function DeleteAccountForm() {
             <div className="flex gap-2">
                 <Button
                     type="button"
-                    onClick={handleSendEmail}
+                    onClick={() => void handleSendEmail()}
                     disabled={loading}
                     size="sm"
                     className="bg-red-600 hover:bg-red-700 text-white"

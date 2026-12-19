@@ -70,20 +70,21 @@ export type ActiveSession = {
 
 // ── time limit ───────────────────────────────────────────────────────────────
 
-function withTimeout<T>(work: PromiseLike<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-        const timer = setTimeout(
+async function withTimeout<T>(work: PromiseLike<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeLimit = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
             () => reject(new Error(`no answer from the database in ${SESSION_STORE_TIMEOUT_MS} ms`)),
             SESSION_STORE_TIMEOUT_MS,
         );
-        // Both handlers stay attached after the timer has fired, so a
-        // statement that fails late is not an unhandled rejection.
-        work.then(
-            (value) => { clearTimeout(timer); resolve(value); },
-            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the rejection of the database call is passed on as it is
-            (error) => { clearTimeout(timer); reject(error); },
-        );
     });
+    try {
+        // `race` goes on listening to `work` after the time limit has won, so
+        // a statement that fails late is not an unhandled rejection.
+        return await Promise.race([work, timeLimit]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /** Runs one registry call; any failure becomes `SessionStoreUnavailableError`. */
@@ -297,7 +298,7 @@ export function cleanupExpiredSessionsIfDue(now: Date = new Date()): Promise<voi
         .then(() => {
             nextCleanupAt = now.getTime() + CLEANUP_INTERVAL_MS;
         })
-        .catch((err) => {
+        .catch((err: unknown) => {
             nextCleanupAt = now.getTime() + CLEANUP_RETRY_MS;
             console.error(`[sessions] cleanup of ended sessions failed (${errorKind(err)})`);
         })

@@ -12,7 +12,7 @@
 // computer.
 import { sendEmail, MailSendError, configureMailerForTests, allowPlaintextToLoopbackForTests } from "@/lib/mailer";
 
-(async () => {
+async function main() {
     if (process.env.MAIL_TEST_LIMITS) configureMailerForTests(JSON.parse(process.env.MAIL_TEST_LIMITS));
     if (process.env.MAIL_TEST_ASK_FOR_PLAINTEXT === "yes") allowPlaintextToLoopbackForTests();
 
@@ -39,4 +39,9 @@ import { sendEmail, MailSendError, configureMailerForTests, allowPlaintextToLoop
     // Asked to stay for a while: a connection that is closed while this
     // process still lives was closed by the mail code, not by the process ending.
     await new Promise((resolve) => setTimeout(resolve, Number(process.env.MAIL_TEST_STAY_MS ?? 0)));
-})();
+}
+
+main().catch((err: unknown) => {
+    console.error(err);
+    process.exit(1);
+});

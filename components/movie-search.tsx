@@ -75,7 +75,7 @@ export function MovieSearch() {
     // leave the id arrays wrong so owned titles look addable. On failure the
     // empty defaults stay and a destructive toast says the badges may be
     // wrong until a refresh / re-login.
-    (async () => {
+    void (async () => {
         try {
             const res = await fetch('/api/movies?summary=1');
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -180,7 +180,7 @@ export function MovieSearch() {
 
   const handleSearchClick = () => {
     if (isLoading || !query.trim()) return;
-    fetchMovies(query.trim(), year);
+    void fetchMovies(query.trim(), year);
   };
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') handleSearchClick();
@@ -237,14 +237,14 @@ export function MovieSearch() {
     return false;
   }
 
-  async function handleAddToWishlist(movie: MovieFromSearch) {
+  function handleAddToWishlist(movie: MovieFromSearch) {
     if (!guardLibraryStatusLoaded()) return;
-    return baseHandleAddToWishlist(movie);
+    void baseHandleAddToWishlist(movie);
   }
 
-  async function handleAddToNest(movie: MovieFromSearch) {
+  function handleAddToNest(movie: MovieFromSearch) {
     if (!guardLibraryStatusLoaded()) return;
-    return baseHandleAddToNest(movie);
+    void baseHandleAddToNest(movie);
   }
 
   const ViewToggle = () => (

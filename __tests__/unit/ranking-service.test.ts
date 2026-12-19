@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock as MockOf } from 'vitest';
 
 // Mocks must be declared before importing the SUT so vi can hoist them.
 vi.mock('@/lib/prisma', () => ({
@@ -39,17 +39,19 @@ import {
 } from '@/lib/media-item-service';
 
 type Mock = ReturnType<typeof vi.fn>;
+// The part of a catalogue query the tests read.
+type MediaQuery = { where: { tmdbId: { in: number[] }; mediaType: string }; orderBy?: unknown; take?: number };
 
 const mockedDiscover = discoverMoviesByYear as unknown as Mock;
 const mockedDiscoverTV = discoverTVByDecade as unknown as Mock;
 const mockedGetOrCreate = getOrCreateMediaItem as unknown as Mock;
 const mockedEnrich = enrichExistingMediaItem as unknown as Mock;
 const mockedFindUnique = prisma.mediaItem.findUnique as unknown as Mock;
-const mockedMediaFindMany = prisma.mediaItem.findMany as unknown as Mock;
+const mockedMediaFindMany = prisma.mediaItem.findMany as unknown as MockOf<(args: MediaQuery) => Promise<{ tmdbId: number }[]>>;
 const mockedRankingFindMany = prisma.topMovieRanking.findMany as unknown as Mock;
 const mockedDeleteMany = prisma.topMovieRanking.deleteMany as unknown as Mock;
 const mockedCreateMany = prisma.topMovieRanking.createMany as unknown as Mock;
-const mockedTransaction = prisma.$transaction as unknown as Mock;
+const mockedTransaction = prisma.$transaction as unknown as MockOf<(ops: Promise<unknown>[]) => Promise<unknown[]>>;
 
 // Helper: build a TMDB discover page with N synthetic results.
 // Each result has a unique numeric id so by default no deduplication kicks in.

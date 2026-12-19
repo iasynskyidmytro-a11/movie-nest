@@ -336,7 +336,7 @@ describe("after the code was accepted: the session cannot be stored", () => {
             cause: databaseDown(),
         }));
 
-        const thrown = await attempt({ email: EMAIL, code: CODE }).then(() => null, (error) => error);
+        const thrown = await attempt({ email: EMAIL, code: CODE }).then(() => null, (error: unknown) => error);
 
         expect(thrown).toBeInstanceOf(Error);
         // The registry's own error names the operation and nothing else.

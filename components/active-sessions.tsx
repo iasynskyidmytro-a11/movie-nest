@@ -310,7 +310,7 @@ export function ActiveSessions() {
                     <p className="text-xs text-zinc-500 dark:text-zinc-400" role="alert">
                         We couldn&apos;t load your sessions right now.
                     </p>
-                    <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={checkAgain} disabled={busy}>
+                    <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={() => void checkAgain()} disabled={busy}>
                         Check again
                     </Button>
                 </div>
@@ -319,7 +319,7 @@ export function ActiveSessions() {
             {view.status === "ready" && view.sessions.length === 0 && (
                 <div className="px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">No active sessions to show.</p>
-                    <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={checkAgain} disabled={busy}>
+                    <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={() => void checkAgain()} disabled={busy}>
                         Check again
                     </Button>
                 </div>

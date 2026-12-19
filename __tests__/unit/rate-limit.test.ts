@@ -336,9 +336,8 @@ describe("rate limit - when the store cannot be asked", () => {
         failingStore({ n: 0 });
         vi.spyOn(console, "error").mockImplementation(() => {});
 
-        const error = await limiter.consume(k("k"), 3, HOUR).catch((e) => e);
-        expect(error.message).toBe("Rate limit store unavailable: consume");
-        expect(error.message).not.toContain("5432");
+        const error = await limiter.consume(k("k"), 3, HOUR).catch((e: unknown) => e);
+        expect((error as Error).message).toBe("Rate limit store unavailable: consume");
     });
 
     it("one line when it stops answering, one when it answers again - with class and code only", async () => {

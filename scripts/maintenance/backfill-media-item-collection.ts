@@ -241,7 +241,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     // Global failure only (initial query throws). Per-movie failures are
     // handled inside the loop and do not reach here.
     console.error('[backfill-collection] fatal:', err);

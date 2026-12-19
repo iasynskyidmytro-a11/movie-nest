@@ -79,7 +79,7 @@ export function FranchisePosterPickerModal({
         if (cancelled) return;
         setPosters(data.posters ?? []);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
       })
