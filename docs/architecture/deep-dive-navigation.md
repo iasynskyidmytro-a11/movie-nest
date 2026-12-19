@@ -291,8 +291,8 @@ further. It pushes with `useDeepDive().push(...)`:
 
 **Utility dialogs** stay regular `Dialog`s: leaf surfaces with no
 navigation from inside them - a confirmation (`AlertDialog`), a picker
-(`PosterPickerModal`, `FranchisePosterPickerModal`), a wizard
-(`BulkImportDialog`), the trailer player, the filter popovers. A utility
+(`PosterPickerModal`, `FranchisePosterPickerModal`), the trailer player,
+the filter popovers. A utility
 dialog may sit on top of DeepDive: the trailer dialog of `MediaDetails`
 is rendered in `compact` mode too. The poster picker is gated by
 `!compact && showActions`, so it never mounts inside the window.

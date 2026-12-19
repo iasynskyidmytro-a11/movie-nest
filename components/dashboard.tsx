@@ -1120,7 +1120,7 @@ export function Dashboard({ media, mode }: DashboardProps) {
     // diacritics and case ("Leon" finds "Léon").
     //
     // TEMP: no debounce (checking whether the debounce itself caused input
-    // lag). Re-introduce useDebouncedValue if profiling shows matchesSearch
+    // lag). Debounce the term again if profiling shows matchesSearch
     // is the hot path on large libraries.
     const searchFilteredMedia = useMemo(() => {
         if (!searchTerm.trim()) return filteredMedia;

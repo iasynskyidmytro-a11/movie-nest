@@ -29,12 +29,6 @@ interface CacheEntry {
 const CACHE_TTL_MS = 60 * 60 * 1000;  // 1 hour
 const cache = new Map<string, CacheEntry>();
 
-// Test-only: lets unit tests reset cache between cases. Not exported as a
-// stable API — module-level `cache` is an implementation detail.
-export function _resetLeaderboardCacheForTests(): void {
-  cache.clear();
-}
-
 /**
  * Top N people for a role, ordered by accumulated TopMovieRanking score.
  * Cached per `${role}-${limit}` in process memory, so the JOIN runs at most

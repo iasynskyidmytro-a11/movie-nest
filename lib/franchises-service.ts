@@ -27,22 +27,6 @@ export function stripCollectionSuffix(name: string): string {
   return cleaned.length > 0 ? cleaned : name;
 }
 
-// The user's franchise poster overrides, keyed by collectionId, for an O(1)
-// overlay per row without a join (e.g. GET /api/collections/[id]; the
-// sidebar query overlays them inline). An empty map, not null, when the user
-// has none.
-export async function getFranchisePosterOverridesForUser(
-  userId: string,
-): Promise<Map<number, string>> {
-  const rows = await prisma.userMovieCollection.findMany({
-    where:  { userId },
-    select: { collectionId: true, posterPathOverride: true },
-  });
-  const map = new Map<number, string>();
-  for (const r of rows) map.set(r.collectionId, r.posterPathOverride);
-  return map;
-}
-
 export type FranchiseSortKey =
   | 'weightedRating'
   | 'releaseDate'

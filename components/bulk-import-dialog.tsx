@@ -2,13 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FolderUp, X, Check } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { X, Check } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { readApiError } from '@/lib/api-error';
 import { analyzeDirectory, type SkippedFile } from '@/lib/bulk-import-parser';
@@ -24,7 +18,7 @@ import { Step1Pick } from '@/components/bulk-import/step1-pick';
 import { Step2Review } from '@/components/bulk-import/step2-review';
 import { Step3Progress } from '@/components/bulk-import/step3-progress';
 
-// ── Bulk-import dialog (3-step modal) ────────────────────────────────────────
+// ── Bulk-import flow (3 steps) ───────────────────────────────────────────────
 //   1. Pick   - folder picker (<input type="file" webkitdirectory>), parsed
 //               on-device.
 //   2. Review - editable preview of parsed items + collapsed "skipped" report.
@@ -36,40 +30,11 @@ import { Step3Progress } from '@/components/bulk-import/step3-progress';
 // re-run is safe.
 
 /**
- * Dialog wrapper around BulkImportFlow (the /discover quick action). The
- * flow mounts only while `open`; closing unmounts it, which discards its
- * state and aborts any in-flight import. Pages (e.g. /transfer) render
- * BulkImportFlow inline instead.
+ * Three-step folder import (pick → review → progress + summary), inline on
+ * /transfer. It resets to 'pick' on finish and on cancel, so the next import
+ * starts fresh.
  */
-export function BulkImportDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl [@media(max-height:1080px)]:max-w-[790px] [@media(min-width:1780px)_and_(min-height:1530px)]:max-w-[1126px] h-[85vh] [@media(min-width:1780px)_and_(min-height:1530px)]:h-[74.2vh] p-0 overflow-hidden bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-700 flex flex-col">
-        <DialogHeader className="shrink-0 px-6 pt-6 pb-3 border-b border-gray-200 dark:border-zinc-800">
-          <DialogTitle className="flex items-center gap-2 text-indigo-700 dark:text-amber-400">
-            <FolderUp className="w-5 h-5" />
-            Import from folder
-          </DialogTitle>
-        </DialogHeader>
-        {open && <BulkImportFlow onExit={() => onOpenChange(false)} />}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Three-step folder import (pick → review → progress + summary), inside a
- * Dialog or inline on a page. It resets to 'pick' on exit, so the next use
- * starts fresh whether the host keeps it mounted or not; `onExit` lets the
- * host react to finish or cancel.
- */
-export function BulkImportFlow({ onExit }: { onExit?: () => void }) {
+export function BulkImportFlow() {
   const router = useRouter();
   const [step, setStep] = useState<Step>('pick');
   const [items, setItems] = useState<EditableItem[]>([]);
@@ -90,8 +55,7 @@ export function BulkImportFlow({ onExit }: { onExit?: () => void }) {
   const previewAbortRef = useRef<AbortController | null>(null);
 
   // Cleanup on unmount: abort both the import and any in-flight preview.
-  // Covers Dialog close (the wrapper unmounts the flow via `{open && ...}`)
-  // and navigation away from a page hosting the flow inline.
+  // Covers navigation away from the page and a switch to another of its tabs.
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -455,7 +419,6 @@ export function BulkImportFlow({ onExit }: { onExit?: () => void }) {
       router.refresh();
     }
     resetFlow();
-    onExit?.();
   }
 
   return (
