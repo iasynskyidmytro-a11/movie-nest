@@ -106,9 +106,12 @@ already in the library:
 
 ## Getting started
 
-You need Node.js 20.19 or newer, Docker (for the local PostgreSQL) and a
-TMDB v4 read access token. `.nvmrc` holds the version the project is
-developed on.
+You need Node.js 20.19 or newer, npm 11.21.3 (the version the project is
+checked with), Docker (for the local PostgreSQL) and a TMDB v4 read access
+token. `.nvmrc` holds the Node.js version the project is developed on; it
+comes with that npm. npm 10 is not supported: it ignores the project's rule
+for install scripts. With another npm, run the install below as
+`npx -y npm@11.21.3 install`.
 
 1. Install the dependencies (this also generates the Prisma client):
 
