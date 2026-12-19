@@ -130,11 +130,13 @@ make a number better; no test is written for the number alone.
 request into it, and by hand. The reasons for single steps are in the file.
 What has to be known outside it:
 
-- **`ci-ok` is the result of a run.** It passes only when every check that
-  the event needs has passed. Two things may be skipped: the type checks,
-  lint, Knip, the tests and the build when only documentation has changed,
-  and the review of dependencies outside a pull request. A new job is added
-  to `ci-ok` as well, or nothing notices that it failed.
+- **`ci-ok` is the result of a run.** GitHub shows a job under its `name`,
+  this one as "CI Quality Gate"; the workflow and this document use the ids.
+  It passes only when every check that the event needs has passed. Two things
+  may be skipped: the type checks, lint, Knip, the tests and the build when
+  only documentation has changed, and the review of dependencies outside a
+  pull request. A new job is added to `ci-ok` as well, or nothing notices
+  that it failed.
 - **Documentation** is what the pattern in the job `changes` names: the
   Markdown files under `docs/`, `.claude/` and `.agents/`, and `README.md`,
   `AGENTS.md` and `CLAUDE.md`. Everything else counts as code. A file that

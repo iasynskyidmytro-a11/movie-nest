@@ -31,6 +31,7 @@ jobs:
   # name - is `code=true`. A `paths` filter of the workflow would leave a
   # required check waiting for ever.
   changes:
+    name: Detect Changed Files
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -74,6 +75,7 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   static:
+    name: Code Quality — TypeScript, ESLint & Knip
     needs: changes
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
@@ -107,6 +109,7 @@ jobs:
         run: npm run knip
 
   tests:
+    name: Automated Tests & Coverage
     needs: changes
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
@@ -201,6 +204,7 @@ jobs:
         run: echo "::warning::The coverage report was not uploaded. The result of the tests is not affected."
 
   build:
+    name: Production Build
     needs: changes
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
@@ -234,6 +238,7 @@ jobs:
         run: npm run build
 
   secrets:
+    name: Security — Secret Scanning
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -265,6 +270,7 @@ jobs:
           fi
 
   workflow-lint:
+    name: GitHub Actions Validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -288,6 +294,7 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
 
   dependency-review:
+    name: Security — Dependency Review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -302,6 +309,7 @@ jobs:
   # The one result that speaks for the whole run. `always()`, because GitHub
   # counts a skipped required check as a passed one.
   ci-ok:
+    name: CI Quality Gate
     needs: [changes, static, tests, build, secrets, workflow-lint, dependency-review]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
