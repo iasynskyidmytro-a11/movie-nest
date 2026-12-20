@@ -49,7 +49,13 @@ schema change.
 Created by raw SQL in migrations; a schema diff does not list them:
 
 - the extensions `pg_trgm` and `unaccent`, and the function
-  `immutable_unaccent()`;
+  `immutable_unaccent()`. **A function that an index expression uses names
+  the schema of everything it calls** (`public.unaccent`): PostgreSQL
+  evaluates the expression with an empty `search_path` in the automatic
+  ANALYZE and in `pg_restore`, and from version 17 on with a restricted one
+  in a manual ANALYZE, REINDEX and CREATE INDEX too. Without the schema the
+  table gets no statistics and a restore loses the index
+  (`__tests__/postgres/search-postgres.test.ts`);
 - `media_item_title_search_idx` - GIN trigram index over
   `lower(immutable_unaccent("title")) || ' ' ||
   lower(coalesce(immutable_unaccent("originalTitle"), ''))`, for the
@@ -450,7 +456,9 @@ the code are in `AI_DEVELOPMENT_GUIDELINES.md` § 7.
   and the copy is compared row by row before and after.
 - **Never `prisma migrate reset`.** `prisma migrate dev` may offer a
   reset when it sees drift - answer no.
-- A plain `pg_restore` loses the search index: `DEBUGGING_GUIDE.md`.
+- A plain `pg_restore` loses the search index of a dump older than the
+  migration `20261220120000_schema_qualify_immutable_unaccent`:
+  `DEBUGGING_GUIDE.md`.
 - A table that running code depends on is migrated BEFORE that code is
   deployed.
 
