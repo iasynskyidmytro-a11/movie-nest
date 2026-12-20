@@ -234,6 +234,10 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   `README.md` follows. After a lock-only change check that the disk
   followed. Never `--force`, never `--legacy-peer-deps`.
   → `README.md` ("Getting started"), `DEBUGGING_GUIDE.md`
+- **`.nvmrc`, `engines.node` and the major version of `@types/node` name one
+  line of Node.js and change together**, the `README.md` with them. The
+  types decide which functions of Node.js the type check lets through, and
+  a host may read `engines` before `.nvmrc`. → `package.json`
 - **A package that announces an install script needs a decision in
   `package.json`** (`allowScripts`, strict through `.npmrc`) - without
   one the install is refused. When `npm install <package>`, `npm update`
