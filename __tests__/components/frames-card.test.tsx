@@ -6,7 +6,7 @@ import { render } from '@testing-library/react';
 import { FramesCard, type BackdropFrames } from '@/components/backdrop-frames';
 
 // Which frames the card shows. Whether the second row is displayed is a media
-// query, which jsdom does not apply - that is checked in a browser.
+// query of the stylesheet, which no test loads - that is checked in a browser.
 
 // The title's own backdrop first, then `others` frames.
 const frames = (others: number | null) => ({

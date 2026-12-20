@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 import fs from "fs";
 import path from "path";
 
-const SERVER_FILE = path.resolve(__dirname, "server.js");
+const SERVER_FILE = path.resolve(import.meta.dirname, "server.js");
 
 // Three groups of tests, each a Vitest project. A test belongs to the group
 // of its folder:
@@ -17,12 +17,16 @@ const SERVER_FILE = path.resolve(__dirname, "server.js");
 // same and measures what they execute. A component test names its
 // environment itself (`@vitest-environment jsdom` in its first lines).
 //
+// `.mts`, because a `.ts` file of this package counts as CommonJS
+// (`package.json` has no `"type": "module"`) and Vite warns about `import` in
+// it at every start.
+//
 // No React plugin: Vite compiles TSX by itself, with the JSX runtime that
 // `tsconfig.json` names (`jsx: react-jsx`).
 export default defineConfig({
     resolve: {
         alias: {
-            "@": path.resolve(__dirname, "."),
+            "@": path.resolve(import.meta.dirname, "."),
         },
     },
     plugins: [
@@ -55,9 +59,6 @@ export default defineConfig({
                 "proxy.ts",
                 "server.js",
             ],
-            // Vitest looks for the patterns above anywhere in a path, so
-            // `components/**` also finds `__tests__/components/**`.
-            exclude:  ["__tests__/**"],
             reporter: ["text", "json-summary", "html"],
         },
         projects: [

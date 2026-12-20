@@ -1,4 +1,4 @@
-// Runs once before the PostgreSQL group (`vitest.config.ts`, project
+// Runs once before the PostgreSQL group (`vitest.config.mts`, project
 // "postgres"). Without a test database the group does not start: tests that
 // are skipped would look like tests that passed.
 //

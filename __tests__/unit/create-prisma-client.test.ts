@@ -102,7 +102,7 @@ describe("the client of the app (lib/prisma.ts)", () => {
 
 describe("who makes a client", () => {
     // The code of the running app: the folders and the files that
-    // `coverage.include` of vitest.config.ts lists.
+    // `coverage.include` of vitest.config.mts lists.
     const APP_FOLDERS = ["app", "components", "contexts", "hooks", "lib", "types"];
     const APP_FILES   = ["instrumentation.ts", "proxy.ts", "server.js"];
 
