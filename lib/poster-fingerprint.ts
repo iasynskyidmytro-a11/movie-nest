@@ -1,4 +1,4 @@
-import sharp, { type OutputInfo } from 'sharp';
+import sharp from 'sharp';
 import { buildPosterUrl, type PosterSize } from '@/lib/tmdb';
 
 // Fingerprints of TMDb posters, so the poster picker can hide the same
@@ -40,10 +40,7 @@ export async function fingerprintPoster(filePath: string, size: PosterSize = 'w9
     if (!res.ok) return null;
     const image = Buffer.from(await res.arrayBuffer());
 
-    // `sharp` names its result `Buffer<ArrayBuffer>`. The Node types for this
-    // TypeScript have no such generic, and without a type here the pixels
-    // would silently be `any`.
-    const pixels: { data: Uint8Array; info: OutputInfo } = await sharp(image)
+    const pixels = await sharp(image)
       .flatten({ background: '#000000' })
       .grayscale()
       .resize(9, 8, { fit: 'fill' })
