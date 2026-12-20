@@ -1,10 +1,11 @@
 'use client';
 
 // Last-resort error boundary: fires only when the root layout itself fails
-// to render. app/error.tsx renders inside the root layout, so it cannot help
-// then. Next.js requires this file to render its own <html>/<body>. Keep it
-// minimal: it must not depend on anything that might also be broken (no
-// providers, no Tailwind through the layout, no custom fonts).
+// to render. The error.tsx files of the route groups render inside it, so
+// they cannot help then. Next.js requires this file to render its own
+// <html>/<body>. Keep it minimal: it must not depend on anything that might
+// also be broken (no providers, no Tailwind through the layout, no custom
+// fonts).
 
 import { useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';

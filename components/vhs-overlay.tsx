@@ -51,7 +51,6 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained =
         onMidpoint?.();
       }
 
-      // Intensity: ramp up → peak → ramp down
       const intensity =
         progress < 0.2
           ? progress / 0.2

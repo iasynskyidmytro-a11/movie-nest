@@ -14,7 +14,6 @@ async function main() {
   console.log('Post-migration validation — MediaItem + UserMedia (read-only)');
   console.log('='.repeat(70));
 
-  // ── 1. TOTALS ──────────────────────────────────────────────────────────────
   const [totals] = await prisma.$queryRaw<Array<{ media_items: bigint; user_media: bigint; users: bigint }>>`
     SELECT
       (SELECT COUNT(*)::bigint FROM "MediaItem") AS media_items,
@@ -26,7 +25,6 @@ async function main() {
   console.log(`    MediaItem:  ${totals.media_items}`);
   console.log(`    UserMedia:  ${totals.user_media}`);
 
-  // ── 2. INDEX INVENTORY ─────────────────────────────────────────────────────
   const indexes = await prisma.$queryRaw<Array<{ indexname: string; indexdef: string }>>`
     SELECT indexname, indexdef
     FROM pg_indexes
@@ -43,7 +41,6 @@ async function main() {
   if (hasOldUnique) fail('index', 'legacy MediaItem_tmdbId_key still exists');
   if (!hasNewUnique) fail('index', 'composite MediaItem_tmdbId_mediaType_key missing or not UNIQUE');
 
-  // ── 3. DUPLICATE (tmdbId, mediaType) ───────────────────────────────────────
   const dupes = await prisma.$queryRaw<Array<{ tmdbId: number; mediaType: string; cnt: bigint }>>`
     SELECT "tmdbId", "mediaType", COUNT(*)::bigint AS cnt
     FROM "MediaItem"
@@ -58,7 +55,6 @@ async function main() {
     for (const d of dupes) console.log(`    tmdbId=${d.tmdbId} mediaType=${d.mediaType} count=${d.cnt}`);
   }
 
-  // ── 4. ORPHAN UserMedia ────────────────────────────────────────────────────
   const [orphan] = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
     SELECT COUNT(*)::bigint AS cnt
     FROM "UserMedia" um
@@ -72,7 +68,6 @@ async function main() {
     fail('orphans', `${orphan.cnt} UserMedia rows reference non-existent MediaItem`);
   }
 
-  // ── 5. MEDIA TYPE DISTRIBUTION ─────────────────────────────────────────────
   const types = await prisma.$queryRaw<Array<{ mediaType: string | null; cnt: bigint }>>`
     SELECT "mediaType", COUNT(*)::bigint AS cnt
     FROM "MediaItem"
@@ -92,7 +87,6 @@ async function main() {
     else if (!allowed.has(r.mediaType)) fail('mediaType', `${r.cnt} MediaItem row(s) have unexpected mediaType="${r.mediaType}"`);
   }
 
-  // ── 6. MISSING IMPORTANT FIELDS ────────────────────────────────────────────
   const [missing] = await prisma.$queryRaw<Array<{
     null_title: bigint; empty_title: bigint;
     null_tmdbid: bigint; null_mediatype: bigint; bad_tmdbid: bigint;
@@ -117,7 +111,6 @@ async function main() {
   if (missing.null_mediatype > 0n) fail('fields', `${missing.null_mediatype} MediaItem rows have NULL mediaType`);
   if (missing.bad_tmdbid > 0n) fail('fields', `${missing.bad_tmdbid} MediaItem rows have non-positive tmdbId`);
 
-  // ── 7. CROSS-TYPE TMDB IDS (movie+tv share id) ─────────────────────────────
   const crossings = await prisma.$queryRaw<Array<{ tmdbId: number; types: string[] }>>`
     SELECT "tmdbId", array_agg(DISTINCT "mediaType") AS types
     FROM "MediaItem"
@@ -134,7 +127,6 @@ async function main() {
     );
   }
 
-  // ── 8. UserMedia → MediaItem JOIN COMPATIBILITY ────────────────────────────
   const [join] = await prisma.$queryRaw<Array<{ um_total: bigint; joined_ok: bigint; distinct_users: bigint; distinct_items: bigint }>>`
     SELECT
       COUNT(*)::bigint                                       AS um_total,
@@ -153,7 +145,6 @@ async function main() {
     fail('join', `${join.um_total - join.joined_ok} UserMedia rows fail to join MediaItem`);
   }
 
-  // ── 9. UserMedia ROWS BY MEDIATYPE ─────────────────────────────────────────
   const umByType = await prisma.$queryRaw<Array<{ mediaType: string | null; cnt: bigint }>>`
     SELECT mi."mediaType", COUNT(*)::bigint AS cnt
     FROM "UserMedia" um
@@ -164,7 +155,6 @@ async function main() {
   console.log('\n[9] UserMedia BY mediaType');
   for (const r of umByType) console.log(`    ${r.mediaType ?? '<NULL>'}: ${r.cnt}`);
 
-  // ── 10. DUPLICATE (userId, mediaItemId) — must be 0 (already unique) ───────
   const umDupes = await prisma.$queryRaw<Array<{ userId: string; mediaItemId: string; cnt: bigint }>>`
     SELECT "userId", "mediaItemId", COUNT(*)::bigint AS cnt
     FROM "UserMedia"
@@ -178,7 +168,6 @@ async function main() {
     for (const d of umDupes) console.log(`    userId=${d.userId} mediaItemId=${d.mediaItemId} count=${d.cnt}`);
   }
 
-  // ── 11. SAMPLE LOOKUPS via composite key (read-only) ───────────────────────
   console.log('\n[11] SAMPLE COMPOSITE-KEY LOOKUPS');
   const sample = await prisma.mediaItem.findMany({
     take: 5,
@@ -195,7 +184,6 @@ async function main() {
     if (!ok) fail('composite-lookup', `findUnique(tmdbId_mediaType) did not return the seeded row for tmdbId=${s.tmdbId}`);
   }
 
-  // ── 12. SAMPLE UserMedia → MediaItem LOAD (replicates GET /api/movies) ─────
   console.log('\n[12] SAMPLE GET /api/movies-style JOIN (read-only)');
   const userIdRow = await prisma.userMedia.findFirst({ select: { userId: true } });
   if (userIdRow) {
@@ -219,7 +207,7 @@ async function main() {
     console.log('    (no UserMedia rows present — nothing to sample)');
   }
 
-  // ── 13. SAMPLE PREVIEW PATH (replicates GET /api/media/[mediaType]/[tmdbId]) ─
+  // Replicates GET /api/media/[mediaType]/[tmdbId]
   console.log('\n[13] SAMPLE PREVIEW PATH — composite findUnique → formatMediaItem');
   const previewSamples = await prisma.mediaItem.findMany({
     where:   { posterPath: { not: null } },
@@ -236,7 +224,6 @@ async function main() {
     if (!ok) fail('preview', `preview composite lookup failed for ${p.mediaType}/${p.tmdbId}`);
   }
 
-  // ── SUMMARY ────────────────────────────────────────────────────────────────
   console.log('\n' + '='.repeat(70));
   if (issues.length === 0) {
     console.log('RESULT: PASS — all consistency checks clean.');

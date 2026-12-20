@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { MediaItem, Prisma } from '@prisma/client';
 import type { TmdbMovieDetails } from '@/types/tmdb';
 
-// Mocks must precede SUT import so vi can hoist them.
 const { db } = vi.hoisted(() => ({
   db: {
     mediaItem:    { update: vi.fn<(args: Prisma.MediaItemUpdateArgs) => Promise<unknown>>() },
@@ -13,8 +12,6 @@ const { db } = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({ prisma: db }));
 
 import { refreshCastAndCreators, syncPeopleCreditsForMediaItem } from '@/lib/media-item-service';
-
-// ── Fixtures ─────────────────────────────────────────────────────────────────
 
 // 12 cast entries — exercises the cap. Names crafted so a top-5 vs top-10
 // slice produces visibly different join strings.
@@ -35,8 +32,8 @@ function makeCastBlock(): { id: number; name: string; credit_id: string; charact
   ];
 }
 
-// The stored cast before the cap was raised (the first five) and after it
-// (the first ten of makeCastBlock).
+// The stored cast of a row to widen (the first five of makeCastBlock) and of
+// one that is up to date (the first ten, the cap).
 const TOP_5_CAST  = 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five';
 const TOP_10_CAST = 'Actor One * Actor Two * Actor Three * Actor Four * Actor Five * Actor Six * Actor Seven * Actor Eight * Actor Nine * Actor Ten';
 
@@ -115,7 +112,6 @@ function makeExistingMovieRow(overrides: Partial<MediaItem> = {}) {
     genre:            'Drama',
     director:         'The Director',
     writer:           null,
-    // pre-cap-raise state: top-5 only
     actors:           TOP_5_CAST,
     ...overrides,
   } as MediaItem;
@@ -132,10 +128,9 @@ function makeExistingTvRow(overrides: Partial<MediaItem> = {}) {
     posterPath:       '/p.jpg',
     runtime:          '30 min',
     genre:            'Comedy',
-    // pre-fix state: ONLY first creator
+    // only the first creator
     director:         'Creator A',
     writer:           null,
-    // pre-cap-raise state: top-5 only
     actors:           TOP_5_CAST,
     ...overrides,
   } as MediaItem;
@@ -154,8 +149,6 @@ beforeEach(() => {
   db.mediaItem.update.mockResolvedValue({});
 });
 
-// ── Tests ────────────────────────────────────────────────────────────────────
-
 describe('refreshCastAndCreators — movies', () => {
   it('applies new top-10 cast string when prior had top-5', async () => {
     const row = makeExistingMovieRow();
@@ -165,7 +158,6 @@ describe('refreshCastAndCreators — movies', () => {
     expect(result).toBe('updated');
     expect(db.mediaItem.update).toHaveBeenCalledTimes(1);
     expect(written().where).toEqual({ id: 'mi_movie' });
-    // New string should now contain Actor Six..Ten (not yet Eleven/Twelve — cap=10).
     expect(written().data.actors).toContain('Actor Six');
     expect(written().data.actors).toContain('Actor Ten');
     expect(written().data.actors).not.toContain('Actor 11');

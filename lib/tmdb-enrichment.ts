@@ -6,8 +6,6 @@
 
 import type { TmdbMovieDetails, TmdbTVDetails } from '@/types/tmdb';
 
-// ─── TV year formatting ───────────────────────────────────────────────────────
-
 export function buildTVYear(d: TmdbTVDetails): string | null {
   const startYear = d.first_air_date ? d.first_air_date.substring(0, 4) : null;
   if (!startYear) return null;
@@ -20,8 +18,6 @@ export function buildTVYear(d: TmdbTVDetails): string | null {
 
   return startYear;
 }
-
-// ─── Enrichment field extractors ─────────────────────────────────────────────
 
 export function enrichmentFieldsForMovie(d: TmdbMovieDetails) {
   return {

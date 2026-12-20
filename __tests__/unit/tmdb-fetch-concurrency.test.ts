@@ -62,7 +62,6 @@ describe('tmdbFetch concurrency cap', () => {
       return d.promise;
     });
 
-    // Fire all calls without awaiting.
     const all = Array.from({ length: TOTAL }, (_, i) => getMovieDetails(i));
     // Let p-limit dispatch its initial batch.
     await flush();

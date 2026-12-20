@@ -57,7 +57,6 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
   const [manualPage, setManualPage] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  // Server already orders `rows` correctly — no client re-sort.
   const filteredRows = useMemo(() => {
     if (!searchTerm.trim()) return rows;
     return rows.filter((r) => matchesSearch(r.name, searchTerm));
@@ -93,8 +92,8 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
   // Auto-page to the selection when `selectedId` changes (parent, or an
   // arrow key crossing a page boundary).
   // The page and its size must NOT be dependencies: with them, Prev/Next (or
-  // a resize after it) re-ran the effect, found the selection on another page
-  // and jumped back, so the pagination buttons seemed to do nothing.
+  // a resize after it) re-runs the effect, which finds the selection on another
+  // page and jumps back, so the pagination buttons seem to do nothing.
   useEffect(() => {
     if (selectedId == null) return;
     const idx = filteredRows.findIndex((r) => r.collectionId === selectedId);
@@ -102,10 +101,8 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
     setRowIndex(idx);
   }, [selectedId, filteredRows]);
 
-  // Keyboard navigation
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      // Don't intercept arrows while the search input has focus.
       const target = e.target as HTMLElement | null;
       if (target && (
         target.tagName === 'INPUT' ||
@@ -151,9 +148,6 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
 
   return (
     <div className={LIST_PANE}>
-      {/* One header row, as on /nest and /wishlist (MediaList): the search
-          field carrying the count ("12 / 340 franchises" when the filter or
-          the search trims the list) and the ranking help beside it. */}
       <div className="flex items-center gap-2 mb-2">
         <div className={LIST_SEARCH_FIELD}>
           <Search className="w-4 h-4 shrink-0 text-gray-400 dark:text-zinc-500" aria-hidden />

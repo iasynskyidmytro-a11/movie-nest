@@ -30,9 +30,8 @@ import { Step3Progress } from '@/components/bulk-import/step3-progress';
 // re-run is safe.
 
 /**
- * Three-step folder import (pick → review → progress + summary), inline on
- * /transfer. It resets to 'pick' on finish and on cancel, so the next import
- * starts fresh.
+ * Inline on /transfer. It resets to 'pick' on finish and on cancel, so the
+ * next import starts fresh.
  */
 export function BulkImportFlow() {
   const router = useRouter();
@@ -54,8 +53,8 @@ export function BulkImportFlow() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewAbortRef = useRef<AbortController | null>(null);
 
-  // Cleanup on unmount: abort both the import and any in-flight preview.
-  // Covers navigation away from the page and a switch to another of its tabs.
+  // The unmount covers navigation away from the page and a switch to another
+  // of its tabs.
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -168,7 +167,7 @@ export function BulkImportFlow() {
         }),
       });
 
-      // Preview is best-effort and fails silently: the dialog works without
+      // Preview is best-effort and fails silently: the import works without
       // it, the user just doesn't see "already in" badges.
       if (!res.ok || !res.body) {
         setPreviewLoading(false);
@@ -368,7 +367,6 @@ export function BulkImportFlow() {
             setSummary(parsed.data as ImportSummary);
             continue;
           }
-          // Anonymous event = per-item result.
           const r = parsed.data as {
             index: number;
             status: ProgressEntry['status'];
@@ -406,7 +404,6 @@ export function BulkImportFlow() {
   }
 
   function handleExit() {
-    // Confirm if cancelling mid-import — about to abort live work.
     if (step === 'progress' && summary == null && !importError) {
       const ok = window.confirm(
         'Import is still running. Cancel? Already-imported items stay in your library.',
@@ -452,7 +449,6 @@ export function BulkImportFlow() {
   );
 }
 
-// ── SSE block parser ─────────────────────────────────────────────────────────
 // One block = lines split by `\n\n`. Within: optional `event: <name>`, then
 // `data: <json>`. We don't support multi-line `data:` because the server
 // emits one JSON per data line.
@@ -471,7 +467,6 @@ function parseSseBlock(block: string): { event: string | null; data: unknown } |
   }
 }
 
-// Suppress the unused-`Check` warning while keeping the import in case the
-// summary cell adopts a checkmark variant later.
+// Neither icon is used; `void` keeps lint from reporting the import.
 void Check;
 void X;

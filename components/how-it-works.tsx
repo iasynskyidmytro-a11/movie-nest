@@ -20,7 +20,6 @@ export interface PreviewMovie {
 const AUTO_DELAY = 4000;
 const STEP_COUNT = 3;
 
-/* ── Shared browser-frame shell ──────────────────────────────── */
 function BrowserFrame({
     url,
     activeNav,
@@ -32,7 +31,6 @@ function BrowserFrame({
 }) {
     return (
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-700 overflow-hidden shadow-lg h-full flex flex-col">
-            {/* Browser chrome */}
             <div className="bg-zinc-100 dark:bg-zinc-800 px-4 py-3 flex items-center gap-3 border-b border-zinc-200 dark:border-zinc-700">
                 <div className="flex gap-1.5 shrink-0">
                     <span className="w-3 h-3 rounded-full bg-red-400/80" />
@@ -43,7 +41,6 @@ function BrowserFrame({
                     {url}
                 </div>
             </div>
-            {/* Mini app header */}
             <div className="bg-indigo-300 dark:bg-zinc-950 border-b border-indigo-400 dark:border-white/20 px-4 py-2 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                     <Film aria-hidden="true" className="h-4 w-4 text-indigo-700 dark:text-amber-400 shrink-0" />
@@ -199,7 +196,6 @@ const NEST_DETAILS: NestDetail[] = [
     },
 ];
 
-/* ── Mini InfoRow — mirrors real InfoRow exactly, scaled down ── */
 function MiniInfoRow({
     icon: Icon, label, value, accent = false, multiline = false,
 }: {
@@ -219,7 +215,6 @@ function MiniInfoRow({
     );
 }
 
-/* ── Mini Button — mirrors real Button variant="outline" ── */
 function MiniBtn({
     icon: Icon, label, variant = "outline",
 }: {
@@ -261,10 +256,8 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
         <BrowserFrame url="homemovienest.app/nest" activeNav="Nest">
             <div className="flex-1 flex gap-3 p-3">
 
-                {/* ── Left: exact mini MediaList ── */}
                 <div className="w-[38%] shrink-0 flex flex-col bg-indigo-50/80 dark:bg-gray-800/80 backdrop-blur-sm p-2 rounded-lg border border-indigo-200 dark:border-transparent">
 
-                    {/* Search + Sort row */}
                     <div className="flex gap-1.5 mb-2">
                         <div className="flex-1 bg-gray-100 dark:bg-gray-900/90 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-[0.5625rem] text-gray-400 dark:text-white/30">
                             Search titles...
@@ -297,7 +290,6 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                         ))}
                     </ul>
 
-                    {/* Pagination */}
                     <div className="flex justify-center items-center gap-2 mt-2 pt-1.5 border-t border-gray-200 dark:border-gray-700/50">
                         <span className="text-[0.5625rem] text-gray-500 dark:text-gray-400">← Prev</span>
                         <span className="text-[0.5625rem] text-gray-600 dark:text-gray-300">1 / 4</span>
@@ -305,7 +297,6 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                     </div>
                 </div>
 
-                {/* ── Right: exact mini MediaDetails ── */}
                 <div className="flex-1 min-w-0 bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-3 rounded-2xl border border-gray-200 dark:border-zinc-800/50">
 
                     <h3 className="text-sm font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent leading-tight truncate mb-0.5">
@@ -315,10 +306,8 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                         &ldquo;{d.tagline}&rdquo;
                     </p>
 
-                    {/* Info rows + poster and buttons */}
                     <div className="flex gap-3">
 
-                        {/* Info rows */}
                         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                             <MiniInfoRow icon={Video}      label="Director"    value={d.director} />
                             <MiniInfoRow icon={Users}      label="Stars"       value={d.actors} />
@@ -351,7 +340,6 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                             <MiniInfoRow icon={FileText}   label="Description" value={d.overview} multiline />
                         </div>
 
-                        {/* Poster + buttons */}
                         <div className="shrink-0 flex flex-col gap-1.5 w-[12.5rem]">
                             <MiniBtn icon={Play}          label="Watch Trailer"    variant="orange" />
                             <div className="relative aspect-[2/3] rounded-2xl overflow-hidden bg-zinc-200 dark:bg-zinc-800">
@@ -394,8 +382,6 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
     return (
         <BrowserFrame url={url} activeNav="">
             <div className="flex-1 flex flex-col p-3 gap-2 min-h-0">
-                {/* Movies | Series toggle (interactive), styled as a
-                    segmented control so it reads as a toggle, not a label. */}
                 <div className="flex items-center justify-center shrink-0">
                     <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 shadow-sm">
                         <button
@@ -423,11 +409,9 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                     </div>
                 </div>
 
-                {/* Toolbar row — Mode | Year/Decade picker | Sort | Size */}
                 <div className="bg-white dark:bg-zinc-800/60 border border-indigo-200 dark:border-zinc-700 rounded-lg p-2.5 flex flex-wrap items-center gap-2 shrink-0">
                     <FilterChip icon={Trophy} label="All-Time" />
                     <FilterChip icon={Clock}  label={isTv ? 'Decade' : 'Year'} active />
-                    {/* Year/Decade navigator */}
                     <span className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-zinc-100 dark:bg-zinc-900/60 text-[0.6875rem] font-bold text-indigo-700 dark:text-amber-400">
                         <ChevronLeft className="w-3.5 h-3.5" />
                         {isTv ? '1990s' : '2010'}
@@ -438,12 +422,10 @@ function TopByEraPreview({ movies, series }: { movies: PreviewMovie[]; series: P
                     <FilterChip icon={Star} label="Top Rated" active />
                     {!isTv && <FilterChip icon={TrendingUp} label="Top Grossing" />}
                     <span className="mx-1 h-5 w-px bg-zinc-200 dark:bg-zinc-700" />
-                    {/* Size */}
                     <FilterChip icon={Layers} label="Top 10" active />
                     <FilterChip icon={ListVideo} label="Top 100" />
                 </div>
 
-                {/* Top 10 ranked grid — fills remaining space */}
                 <div className="flex-1 bg-indigo-50/80 dark:bg-zinc-800/60 rounded-lg p-2 min-h-0">
                     <div className="grid grid-cols-5 gap-2 h-full">
                         {grid.map((m, i) => (
@@ -498,8 +480,7 @@ function FilterChip({ icon: Icon, label, active }: { icon: typeof Film; label: s
 }
 
 /* ── Step 3: People preview — James Cameron with active Filmography tab ── */
-// Mocks the Filmography tab of /people/{id} with the real FilmoCard
-// layout (people-explorer.tsx), in a 3 × 4 grid that stays readable
+// Mocks the Filmography tab of /people, in a 3 × 4 grid that stays readable
 // inside the home page panel.
 type TalentFilm = { tmdbId: number; title: string; posterPath: string | null; tmdbRating: number | null; year: string | null };
 
@@ -525,13 +506,11 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
     return (
         <BrowserFrame url="homemovienest.app/people/james-cameron" activeNav="">
             <div className="flex-1 flex flex-col p-3 gap-2 min-h-0">
-                {/* Compact search bar — anchors the page to /people */}
                 <div className="flex items-center gap-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg px-2.5 py-1.5 shrink-0">
                     <UserIcon className="w-3 h-3 text-zinc-400 shrink-0" />
                     <span className="text-[0.5625rem] text-zinc-400 dark:text-zinc-500 flex-1 truncate">Search directors, actors, writers…</span>
                 </div>
 
-                {/* Person header */}
                 <div className="flex items-center gap-3 bg-indigo-50/80 dark:bg-zinc-800/60 rounded-lg p-2.5 shrink-0">
                     <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 via-purple-500 to-fuchsia-500 dark:from-amber-400 dark:via-orange-400 dark:to-rose-400 flex items-center justify-center text-sm font-bold text-white dark:text-black shrink-0 shadow-md">
                         JC
@@ -546,7 +525,6 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                     </div>
                 </div>
 
-                {/* Tabs row — Filmography active */}
                 <div className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-700 shrink-0">
                     <span className="px-3 py-1.5 text-[0.625rem] font-medium text-zinc-500 dark:text-zinc-400 border-b-2 border-transparent">
                         Info
@@ -572,8 +550,6 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                     </span>
                 </div>
 
-                {/* Filmography 3×4 grid of FilmoCard-like cards;
-                    `auto-rows-fr` stretches the rows to fill the block. */}
                 <div className="flex-1 bg-indigo-50/80 dark:bg-zinc-800/60 rounded-lg p-2 min-h-0">
                     <ul className="grid grid-cols-3 grid-rows-4 auto-rows-fr gap-2 h-full">
                         {grid.map((f, i) => (
@@ -608,7 +584,6 @@ function FilmoMiniCard({
 }) {
     return (
         <li className="relative flex overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700/60 bg-white dark:bg-zinc-900/60 shadow-sm">
-            {/* Poster — left column, fixed width */}
             <div className="relative w-14 shrink-0 bg-zinc-200 dark:bg-zinc-800">
                 {film.posterPath ? (
                     // Raw <img> mirrors the rest of the codebase (TMDB
@@ -629,9 +604,7 @@ function FilmoMiniCard({
                 )}
             </div>
 
-            {/* Info column */}
             <div className="flex-1 min-w-0 p-2 flex flex-col gap-1">
-                {/* Title + status badge */}
                 <div className="flex items-start gap-1.5">
                     <h5 className="text-[0.625rem] font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2 flex-1">
                         {film.title}
@@ -654,7 +627,6 @@ function FilmoMiniCard({
                     )}
                 </div>
 
-                {/* Year + rating */}
                 <div className="flex items-center gap-2 leading-none">
                     {film.year && (
                         <span className="text-[0.5rem] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -669,7 +641,6 @@ function FilmoMiniCard({
                     )}
                 </div>
 
-                {/* Action buttons — different for each state */}
                 <div className="flex items-center gap-1 mt-auto">
                     {status === 'wishlist' && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.5rem] font-semibold border border-emerald-500 dark:border-emerald-400/60 text-emerald-600 dark:text-emerald-400 bg-white dark:bg-transparent">
@@ -692,7 +663,6 @@ function FilmoMiniCard({
     );
 }
 
-/* ── Main component ──────────────────────────────────────────── */
 export function HowItWorks({
     searchPreview,
     nestPreview,
@@ -745,7 +715,6 @@ export function HowItWorks({
         },
     ];
 
-    // Auto-advance: fires after the remaining time for the current step
     useEffect(() => {
         if (isPaused) return;
         const remaining = Math.max(0, AUTO_DELAY - elapsedRef.current);
@@ -758,7 +727,6 @@ export function HowItWorks({
         return () => clearTimeout(id);
     }, [active, isPaused]);
 
-    // Cleanup on unmount
     useEffect(() => {
         return () => { if (hoverResumeRef.current) clearTimeout(hoverResumeRef.current); };
     }, []);
@@ -789,7 +757,6 @@ export function HowItWorks({
 
     return (
         <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
-            {/* Horizontal tabs */}
             <div className="grid grid-cols-3 gap-3 mb-2">
                 {steps.map(({ icon: Icon, step, title }, i) => (
                     <button
@@ -831,7 +798,6 @@ export function HowItWorks({
                 ))}
             </div>
 
-            {/* Description */}
             <p className="text-sm text-amber-700 dark:text-amber-400 font-medium mt-5 mb-6 text-center min-h-[1.25rem]">
                 {steps[active].description}
             </p>

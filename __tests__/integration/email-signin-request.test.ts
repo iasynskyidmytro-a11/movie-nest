@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock("@/lib/request-security", () => ({
     isSameOrigin:      vi.fn(),
     forbiddenResponse: vi.fn(() => new Response('{"error":"Forbidden"}', { status: 403 })),
@@ -371,8 +369,6 @@ describe("POST /api/email-signin/request - address locked after too many wrong c
     });
 });
 
-// ── The limits cannot be checked ──────────────────────────────────────────────
-//
 // The store of the limits did not answer (`RateLimitUnavailableError`). No
 // email may be sent without both limits having counted the request - and
 // the answer is 503, not 429: no limit was found exceeded.
@@ -466,8 +462,6 @@ describe("POST /api/email-signin/request - the limits cannot be checked", () => 
     });
 });
 
-// ── The caller's network address ─────────────────────────────
-
 describe("POST /api/email-signin/request - whose address the per-IP limit is asked about", () => {
     it("the address of the connection - whatever the request says about itself in its headers", async () => {
         await POST(makeRequest({ email: "user@example.com" }, { headers: {
@@ -497,8 +491,6 @@ describe("POST /api/email-signin/request - whose address the per-IP limit is ask
     });
 });
 
-// ── a send that failed, and the address's request ───────────
-//
 // The address gets its request back in exactly one case: the mail module
 // says it is CERTAIN that the mail server was never told the address. What
 // the limiter then does with the right: rate-limit.test.ts; the same on a

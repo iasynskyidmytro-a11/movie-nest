@@ -11,9 +11,6 @@ import { buildPosterUrl } from '@/lib/tmdb';
 // the bottom-right corner, a top-to-bottom fade, the frame. The corner layers
 // are sized in rem, so they cover the text and not a share of the pane.
 //
-// The classes live in lib/, which is in Tailwind's `content` globs
-// (tailwind.config.ts) - without that they would silently produce no CSS.
-//
 // Null for a title without a backdrop, and for one whose backdrop is not
 // known yet (list rows do not carry it; it arrives with the full details).
 const BACKDROP_CLASSES = [

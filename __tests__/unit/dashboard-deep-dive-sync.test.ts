@@ -7,15 +7,10 @@ import {
 import type { MovieFromSearch } from '@/types/movie';
 import { IN_NEST, IN_PLANNED, NOT_IN_LIBRARY } from '../helpers/media-fixtures';
 
-// Pure-function tests for the Dashboard DeepDive sync helpers
-// extracted from `components/dashboard.tsx`. The race-condition
-// orchestration around these helpers (in-flight de-dupe via
-// `inFlightHydrationsRef`, latest-status re-check via
-// `latestStatusRef`) deliberately stays in the component — it's
-// stateful by nature and would require a full Dashboard render
-// harness with mocked fetch + DeepDive provider to test
-// meaningfully. The helpers are the small, focused, deterministic
-// pieces.
+// The race handling around these helpers (in-flight de-dupe, re-checking the
+// latest status) stays in `components/dashboard.tsx` and is not covered here:
+// it is stateful and would need a full Dashboard render harness with mocked
+// fetch and DeepDive provider.
 
 describe('belongsToDashboardMode', () => {
   it('nest mode: inNest=true belongs', () => {
@@ -40,15 +35,10 @@ describe('belongsToDashboardMode', () => {
   });
 
   it('both true (malformed - the two never go together): counted on both pages', () => {
-    // Documents the precedence rule the helper enforces — caller
-    // should never pass both true (model is mutually exclusive), but
-    // when it does, wishlist wins (matches statusToDashboardWireFields).
     expect(belongsToDashboardMode({ inNest: true, inWishlist: true }, 'wishlist')).toBe(true);
     expect(belongsToDashboardMode({ inNest: true, inWishlist: true }, 'nest')).toBe(true);
-    // Note: nest is also true here because the early-return for both-
-    // false short-circuits; we then fall into the `mode === 'nest' ?
-    // status.inNest` branch where inNest is true. Acceptable — the
-    // caller has already pushed a contradictory state into the model.
+    // Acceptable: the caller has already pushed a contradictory state into the
+    // model.
   });
 });
 

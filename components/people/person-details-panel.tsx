@@ -33,7 +33,6 @@ export function PersonDetailsPanel({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Sticky header — name + tabs stay visible while tab content scrolls. */}
       <div className="shrink-0 px-6 pt-6">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
           {person.name}
@@ -54,7 +53,7 @@ export function PersonDetailsPanel({
       </div>
 
       {/* Each tab manages its own scroll. InformationTab scrolls its whole
-          body; FilmographyTab keeps the Movies/Series nav fixed and only
+          body; FilmographyTab keeps its filters and sort fixed and only
           scrolls the cards list. */}
       <div className="flex-1 min-h-0">
         {tab === 'info' ? (

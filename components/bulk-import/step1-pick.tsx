@@ -11,8 +11,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 
-// ── Step 1: Pick folder ──────────────────────────────────────────────────────
-
 export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   // True between the button click and `change` / `cancel`. A `cancel` while
@@ -31,7 +29,7 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
     el.setAttribute('directory', '');
 
     // Native `cancel` event on file inputs (Chrome 113+, Firefox 91+,
-    // Safari 16.4+). React 18 doesn't expose it as `onCancel` for inputs,
+    // Safari 16.4+). React doesn't expose it as `onCancel` for inputs,
     // so wire it imperatively. Guarded by `pickerPendingRef` so a stale
     // event from an unrelated source can't toast.
     const onCancel = () => {
@@ -49,8 +47,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
   }, []);
 
   return (
-    // The extra bottom padding (192px) shifts the centered block up, keeping
-    // the visual weight in the upper half of the dialog.
     <div className="flex-1 flex flex-col items-center justify-center [@media(max-height:1080px)]:justify-start px-8 pt-8 pb-[12rem] gap-12 text-center">
       {/* All three steps use the accent palette: they show the whole path
           ahead, not "current vs done". Arrows point down on narrow screens. */}
@@ -77,7 +73,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
         />
       </ol>
 
-      {/* Naming rules: typography only, no card chrome. */}
       <div className="w-fit max-w-full text-left">
         <p className="text-base font-bold uppercase tracking-wider text-gray-900 dark:text-white mb-5 text-center">
           File naming requirements
@@ -137,8 +132,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
           </div>
         </div>
 
-        {/* Folder import is movie-only: episode-like files (`S01E01.mkv`) are
-            skipped, so series go through Search. */}
         <p className="mt-6 text-base text-orange-600 dark:text-orange-400 leading-snug text-center">
           <span className="font-bold">TV series are not supported by folder import.</span>{' '}
           Add series manually through Search.
@@ -156,8 +149,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
       <Button
         size="lg"
         onClick={() => {
-          // Mark "picker pending" so a subsequent `cancel` (user dismissed
-          // OR browser silently dropped an empty-folder pick) can toast.
           pickerPendingRef.current = true;
           inputRef.current?.click();
         }}
@@ -172,9 +163,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
         multiple
         className="hidden"
         onChange={(e) => {
-          // change fired = picker resolved with a selection (even if
-          // FileList ends up empty in some browsers). Clear the pending
-          // flag so the cancel handler stays a no-op for this round.
           pickerPendingRef.current = false;
           if (e.target.files) {
             onPick(e.target.files);
@@ -186,8 +174,6 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
     </div>
   );
 }
-
-// ── Path-step visualization (used in Step 1 hero) ────────────────────────────
 
 function PathStep({
   number,
@@ -202,8 +188,6 @@ function PathStep({
 }) {
   return (
     <li className="flex-1 flex max-w-xs">
-      {/* Thin border only, matching the File naming block below. `flex-1` on
-          the parent + `w-full` here make all cards equal width. */}
       <div className="w-full flex flex-col items-center text-center p-5 rounded-xl border border-gray-200 dark:border-zinc-800">
         <div className="relative inline-flex items-center justify-center w-16 h-16 rounded-full mb-3 bg-indigo-700 text-white dark:bg-amber-400 dark:text-black shadow-md ring-4 ring-indigo-200 dark:ring-amber-400/30">
           {icon}
@@ -223,8 +207,6 @@ function PathStep({
 }
 
 function PathArrow() {
-  // Centered on the whole card, not on the icon: the card extends below the
-  // icon, so a top-pinned arrow would float above its center.
   return (
     <li
       aria-hidden

@@ -39,12 +39,10 @@ const MAX_LIST = 50;
 const MAX_EXAMPLES_PER_NAME = 3;
 
 async function main() {
-  // 1 — load MediaItem (with title for example tracking)
   const items = await prisma.mediaItem.findMany({
     select: { title: true, actors: true, director: true, writer: true },
   });
 
-  // 2 — extract unique names with their sources and example movie titles
   type Entry = {
     displayName: string;
     sources: Set<SourceKind>;
@@ -79,7 +77,6 @@ async function main() {
     for (const n of splitNames(it.writer)) record(n, 'writer', it.title);
   }
 
-  // 3 — load Person table; build two lookup maps
   const persons = await prisma.person.findMany({
     select: { id: true, tmdbPersonId: true, name: true, knownForDept: true },
   });
@@ -100,7 +97,6 @@ async function main() {
     if (lk && !personByLooseKey.has(lk)) personByLooseKey.set(lk, p);
   }
 
-  // 4 — classify each extracted name
   type ExactMatch = { entry: Entry; person: (typeof persons)[number] };
   type FormattingMismatch = {
     entry: Entry;
@@ -124,7 +120,6 @@ async function main() {
     }
   }
 
-  // 5 — report
   console.log('# People Coverage Validation\n');
   console.log(`MediaItem unique people:           ${extracted.size}`);
   console.log(`Person rows:                       ${persons.length}`);
@@ -159,7 +154,6 @@ async function main() {
     }
   }
 
-  // 7 — exit code
   if (missing.length > 0) {
     process.exitCode = 1;
   }

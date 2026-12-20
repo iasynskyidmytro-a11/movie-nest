@@ -45,10 +45,8 @@ export default async function HomePage() {
                 stays at the bottom instead of floating up under the last section. */}
             <div className="relative z-10 flex min-h-full flex-col">
 
-            {/* ── Public Nav ──────────────────────────────────────── */}
             <PublicNav />
 
-            {/* ── Hero ─────────────────────────────────────────────── */}
             <section className="relative flex flex-col items-center pt-24 pb-20">
                 <div id="hero-content" className="relative z-10 px-4 flex flex-col items-center text-center">
                     <p className="mb-3 text-xs font-semibold tracking-[0.2em] uppercase text-amber-400/80">
@@ -92,11 +90,9 @@ export default async function HomePage() {
 
             </section>
 
-            {/* ── Glass backdrop: How it works → Footer ───────────── */}
             <div className="px-4 pb-8">
             <div className="max-w-7xl mx-auto rounded-3xl bg-white/[0.02] backdrop-blur-sm border border-white/[0.06] overflow-hidden">
 
-            {/* ── How it works ─────────────────────────────────────── */}
             {preview && (
             <section className="py-6 px-4">
                 <Container>
@@ -116,7 +112,6 @@ export default async function HomePage() {
             </section>
             )}
 
-            {/* ── Bottom CTA ───────────────────────────────────────── */}
             <section className="py-12 px-4 text-center">
                 <h2 className="text-3xl font-bold text-white mb-8">
                     Ready to start your collection?
@@ -129,14 +124,14 @@ export default async function HomePage() {
                 </Link>
             </section>
 
-            </div>{/* end glass panel */}
-            </div>{/* end glass backdrop */}
+            </div>
+            </div>
 
             <div className="mt-auto">
                 <Footer />
             </div>
 
-            </div>{/* end content z-10 */}
+            </div>
         </div>
     );
 }

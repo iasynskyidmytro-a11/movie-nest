@@ -86,7 +86,6 @@ export function GuideContent() {
         <div className="flex flex-col h-full overflow-hidden">
             <Container className="px-4 sm:px-6 lg:px-8 pt-4 pb-10 flex flex-col flex-1 min-h-0">
 
-                {/* Header — no background, stays above scroll */}
                 <div className="flex flex-col items-center mb-8 shrink-0">
                     <div className="flex items-center gap-3 mb-2">
                         <BookOpen className="w-8 h-8 text-indigo-700 dark:text-amber-400" />
@@ -97,7 +96,6 @@ export function GuideContent() {
                     </p>
                 </div>
 
-                {/* Scrollable list — single column */}
                 <div className="flex-1 overflow-y-auto min-h-0 space-y-3 pr-3 scrollbar-gutter-stable">
 
                     <Section

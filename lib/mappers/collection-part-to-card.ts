@@ -1,7 +1,6 @@
-// A TMDb collection part → `TopMovieCard`'s `TopMovieItem`, shared by every
-// consumer of the collection parts list.
+// A TMDb collection part → `TopMovieCard`'s `TopMovieItem`.
 //
-// `mediaType: 'movie'` is hard-coded here and nowhere else: TMDb collections
+// `mediaType: 'movie'` is a constant here: TMDb collections
 // (`belongs_to_collection`) are movie-only, and that stays a data-layer fact;
 // downstream code reads `item.mediaType`.
 

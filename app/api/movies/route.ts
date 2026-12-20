@@ -73,8 +73,6 @@ export const GET = noStore(async function GET(request: Request) {
   }
 });
 
-// ─── POST /api/movies ─────────────────────────────────────────────────────────
-
 export const POST = noStore(async function POST(request: Request) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {

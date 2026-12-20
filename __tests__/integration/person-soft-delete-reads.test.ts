@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signedInAs, jsonRequest } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 
@@ -17,7 +15,7 @@ vi.mock('@/lib/prisma', () => ({
     },
 }));
 
-// importOriginal preserves the real `TmdbHttpError` class so the F2 test
+// importOriginal preserves the real `TmdbHttpError` class so a test
 // can throw `new TmdbHttpError(404, '/person/...')` and the route's
 // `instanceof TmdbHttpError` discriminator fires.
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
@@ -56,8 +54,6 @@ beforeEach(() => {
 const getPerson = (id: string) =>
     getPersonRoute(jsonRequest('GET', `/api/people/${id}`), { params: Promise.resolve({ id }) });
 
-// ── /people/[id] ────────────────────────────────────────────────────────────
-
 describe('GET /api/people/[id] — soft-deleted person', () => {
 
     it('returns 404 for a soft-deleted Person and triggers a background refresh', async () => {
@@ -83,7 +79,6 @@ describe('GET /api/people/[id] — soft-deleted person', () => {
     });
 });
 
-// F2 — Step 2 TMDb fallback: 404 from TMDb should map to 404, not 502.
 describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
 
     it('returns 404 (not 502) when person is missing from DB and TMDb returns 404', async () => {
@@ -134,8 +129,6 @@ describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
     });
 });
 
-// ── /people/search ──────────────────────────────────────────────────────────
-
 describe('POST /api/people/search — filters soft-deleted', () => {
 
     it('passes WHERE tmdbDeletedAt IS NULL to prisma.person.findMany', async () => {
@@ -149,8 +142,6 @@ describe('POST /api/people/search — filters soft-deleted', () => {
         expect(arg?.where).toEqual({ tmdbDeletedAt: null });
     });
 });
-
-// ── /people/import ──────────────────────────────────────────────────────────
 
 describe('POST /api/people/import — symmetric undelete', () => {
 
@@ -236,7 +227,6 @@ describe('fetchPeopleForMediaBatch — filters soft-deleted persons', () => {
 
         const arg = vi.mocked(prisma.personCredit.findMany).mock.calls[0][0];
         expect(arg?.where?.person).toEqual({ tmdbDeletedAt: null });
-        // Existing IN-clauses preserved alongside the new filter.
         expect(arg?.where?.mediaId).toEqual({ in: [550, 1399] });
         expect(arg?.where?.mediaType).toEqual({ in: ['movie', 'tv'] });
         expect(arg?.orderBy).toEqual({ createdAt: 'asc' });

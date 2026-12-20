@@ -28,8 +28,6 @@ import {
 import React, {useEffect, useRef, useState} from "react";
 import { Button } from "@/components/ui/button";
 import { LibraryBadge } from "@/components/ui/library-badge";
-// Types the franchise probe's answer below (it decides whether the Franchise
-// chip renders).
 import type { CollectionPayload } from "@/types/collection";
 import { useDeepDive } from "@/contexts/deep-dive-context";
 import { PosterPickerModal } from "@/components/poster-picker-modal";
@@ -78,8 +76,8 @@ type WatchProvidersResponse = {
 // Module-scoped cache so re-selecting the same row inside one session is
 // instant and doesn't refire the lazy fetch. Survives selection changes;
 // cleared on full page reload. Keyed by library id (`tmdb-{type}-{tmdbId}`).
-// Region changes in /account require a reload to invalidate — acceptable
-// for v1 because region rarely changes.
+// Not keyed by the region: a changed region shows only after a reload -
+// acceptable because the region rarely changes.
 const watchProvidersCache = new Map<string, WatchProvidersResponse>();
 
 // Module-scoped, like the cache above: TMDb collection id → whether its
@@ -133,9 +131,8 @@ interface MediaDetailsProps {
   onDelete?: (id: string) => void;
   onUpdate?: (id: string, changes: Partial<MovieFromSearch>) => void;
   onMove?: (id: string, toWishlist: boolean) => void;
-  // Hide collection-mutation buttons (Add to Watchlist, Move to Planned/Nest,
-  // Delete) for read-only previews. Defaults to true so existing Dashboard
-  // callers keep their full action set without changes.
+  // False hides the collection-mutation buttons (Add to Watchlist, Move to
+  // Planned/Nest, Delete) for read-only previews.
   showActions?: boolean;
   // Strip the outer wrapper chrome (bg/border/rounded/backdrop-blur and the
   // viewport-relative height + own scroll) so the component can be embedded
@@ -282,8 +279,8 @@ export function MediaDetails({
   // Decade lookup for the TV "Top 10 of {decade}s" affordance. Snaps the
   // first 4-digit year in displayYear (handles "2015", "2015 - 2020", and
   // "1990 - Ongoing" alike) down to the decade start, then guards against
-  // values outside the SUPPORTED_DECADES range (1950..2020) which the
-  // /api/series/top-by-decade endpoint would 404 on.
+  // values outside the SUPPORTED_DECADES range (1950..2020), which the
+  // /api/series/top-by-decade endpoint refuses with a 400.
   const tvDecade = (() => {
     if (displayType !== 'series' || !displayYear) return null;
     const m = displayYear.match(/(\d{4})/);
@@ -382,9 +379,8 @@ export function MediaDetails({
       // Refresh the route's App Router cache after a SUCCESSFUL persist. The
       // /nest and /wishlist RSC snapshots are not invalidated by a client
       // PATCH, so a later browser Back would restore a stale inWatchList and
-      // the Dashboard reseed would drop the row from the "Not In Watchlist"
-      // filter. Only for this marker toggle - bucket moves rely on
-      // optimistic state.
+      // the Dashboard reseed would drop the row from the "watched" filter
+      // (titles outside the Watchlist).
       router.refresh();
     } catch (error) {
       // Roll back and say so: without the toast the optimistic flip silently
@@ -548,7 +544,6 @@ export function MediaDetails({
   const hasImdbLink = typeof item.imdbId === 'string' && /^tt\d+$/.test(item.imdbId);
   const hasLinks = hasTrailer || hasImdbLink || showMovieTop || showTvTop || Boolean(franchiseName) || typeof recommendationsId === 'number';
 
-  // Overview card.
   const genres = isValid(item.genre)
     ? item.genre!.split(',').map((genre) => genre.trim()).filter(Boolean)
     : [];
@@ -593,7 +588,6 @@ export function MediaDetails({
     isValid(item.awards) ? { label: 'Awards', value: item.awards! } : null,
   ].filter((row): row is NonNullable<typeof row> => row !== null);
 
-  // The row of chips, shown under the header wherever the header is.
   const links = hasLinks ? (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {hasTrailer && (
@@ -722,7 +716,6 @@ export function MediaDetails({
               animate={{ opacity: 1, x: 0 }}
               className="flex-1 min-w-0 flex flex-col gap-4"
           >
-            {/* Full HD: the facts line and the chips open the left column. */}
             {(heroHasFacts || links) && (
               <div className="flex flex-col gap-2 [@media(min-height:1081px)]:hidden">
                 {heroHasFacts && <HeroFacts rating={heroRating} facts={heroFacts} />}
@@ -778,8 +771,6 @@ export function MediaDetails({
               </InfoCard>
             )}
 
-            {/* Some of the title's frames, on a large page in two rows; the
-                card opens the gallery (components/backdrop-frames.tsx). */}
             {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} twoRows={!compact} />}
           </motion.div>
 
@@ -883,7 +874,6 @@ export function MediaDetails({
                   </Button>
                 )}
 
-                {/* — Destructive — */}
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button variant="outline" disabled={editMode} aria-label="Delete" title="Delete" className={`${ACTION_ROW_ICON} text-red-500 border-red-300 hover:bg-red-50 hover:text-red-600 hover:border-red-400 dark:text-red-400 dark:border-red-400/50 dark:hover:bg-red-400/10 dark:hover:border-red-400`}>
@@ -926,17 +916,11 @@ export function MediaDetails({
               </div>
             )}
 
-            {/* — Modal-preview actions —
-                Only for a read-only surface (showActions false) that passes
-                previewActions; MovieCard's three states. One row of halves
-                like the collection actions: Planned left, Nest right (in the
-                markup too, so Tab goes the way the eye does). In state C the
-                "In Nest" label alone takes the whole row. */}
+            {/* Planned before Nest in the markup too, so Tab goes the way the eye
+                does. */}
             {!showActions && previewActions && (
               <div className="flex flex-row flex-wrap gap-2">
-                {/* Planned slot — "Planned" label (state B) OR
-                    "Add to Planned" button (state A). Hidden in state C
-                    because once in Nest, the Wishlist relation is dropped. */}
+                {/* Hidden once in Nest: the Wishlist relation is dropped then. */}
                 {!previewActions.isInNest && (
                   previewActions.isInWishlist ? (
                     <LibraryBadge state="in-wishlist" variant="modal" className={`flex-1 min-w-0 ${ACTION_ROW_LEAD}`} />
@@ -952,9 +936,6 @@ export function MediaDetails({
                   )
                 )}
 
-                {/* Nest slot — "In Nest" label (state C) OR
-                    "Move to Nest" button (state B) OR
-                    "Add to Nest" button (state A). */}
                 {previewActions.isInNest ? (
                   <LibraryBadge state="in-nest" variant="modal" className="flex-1 min-w-0" />
                 ) : (
@@ -1011,9 +992,6 @@ export function MediaDetails({
         </Dialog>
       )}
 
-      {/* Per-user poster picker (/nest and /wishlist), opened from the
-          poster. Saves UserMedia.posterPathOverride; on success the parent's
-          onUpdate replaces the row, so the poster swaps without a refetch. */}
       {!compact && showActions && item && typeof item.tmdbId === 'number'
         && (item.mediaType === 'movie' || item.mediaType === 'tv') && (
         <PosterPickerModal
@@ -1134,16 +1112,11 @@ function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
           &quot;{tagline}&quot;
         </p>
       )}
-      {/* The facts line stands apart from the tagline and close to the
-          chips under it; the header's total height is unchanged, so the
-          cards below keep their place. */}
       {showFacts && <HeroFacts rating={rating} facts={facts} className="mt-4" />}
     </div>
   );
 }
 
-// The line of facts under the title: the TMDB rating with a star, then the
-// rest separated by middle dots.
 function HeroFacts({ rating, facts, className }: {
   rating: string | null;
   facts: string[];
@@ -1259,7 +1232,6 @@ function WatchProvidersBlock({ data }: {
   );
 }
 
-// ── Empty-library state ──────────────────────────────────────────────────────
 // Shown when the user's Nest or Wishlist has zero items: instead of "Select a
 // movie or series from the list" (nothing to select), entry points to the
 // ways of filling the library.

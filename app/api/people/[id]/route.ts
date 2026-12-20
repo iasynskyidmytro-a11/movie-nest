@@ -298,7 +298,6 @@ async function attachLibraryStatus(
     };
   };
 
-  // Drop credits whose MediaItem is soft-deleted.
   const isDeleted = (item: { tmdbId: number; mediaType: string }) =>
     deletedKeys.has(`${item.mediaType}:${item.tmdbId}`);
 

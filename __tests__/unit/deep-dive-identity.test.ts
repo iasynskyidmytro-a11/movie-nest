@@ -19,10 +19,8 @@ import { IN_NEST, IN_PLANNED, NOT_IN_LIBRARY, collectionPart, topMovieItem } fro
 // name two unrelated entities, so any cross-stack status mutation
 // MUST scope by both fields.
 //
-// These tests cover `applyMovieStatusToStack` — the pure mutation
-// extracted from DeepDiveContext's `updateMovieStatusEverywhere`.
-// Anything that proves a pure-function invariant here proves the
-// same invariant for the live context call.
+// These tests cover `applyMovieStatusToStack`, the pure function that
+// DeepDiveProvider runs on every status event of the store.
 
 // The wire fields of a collection part or a ranking item for a status.
 const WIRE_NEST    = { inLibrary: true,  inWatchList: true, inWishList: false };
@@ -50,11 +48,9 @@ function makeTopByYearEntry(year: string, items: TopMovieItem[]): TDeepDiveEntry
 }
 
 function makeTopByDecadeEntry(decade: string, items: TopMovieItem[]): TDeepDiveEntry {
-  // TopByYearResponse.year is required by the type — TV decade
-  // payloads carry `decade` on the wire instead but the type-lie is
-  // documented in the architecture doc. Reuse the response type and
-  // stuff `decade` into `year` for the resolvedData; only `items` is
-  // read by `applyMovieStatusToStack`.
+  // The cached payload of a decade entry reuses `TopByYearResponse`, whose
+  // `year` is required, so `decade` goes into it; only `items` is read by
+  // `applyMovieStatusToStack`.
   const resolvedData: TopByYearResponse = { year: decade, sort: 'rating', items };
   return { kind: 'topByDecade', decade, resolvedData };
 }
@@ -67,9 +63,8 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
 
     const next = applyMovieStatusToStack(prev, { tmdbId: 123, mediaType: 'movie', status: IN_PLANNED });
 
-    expect(next).not.toBe(prev); // changed
+    expect(next).not.toBe(prev);
     expect(next[0]).toMatchObject({ kind: 'movie', id: 123, mediaType: 'movie', initialStatus: IN_PLANNED });
-    // tv entry must keep its original status reference
     expect(next[1]).toBe(tv123);
     expect(next[1]).toMatchObject({ kind: 'movie', id: 123, mediaType: 'tv', initialStatus: NOT_IN_LIBRARY });
   });
@@ -82,7 +77,7 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
     const next = applyMovieStatusToStack(prev, { tmdbId: 123, mediaType: 'tv', status: IN_NEST });
 
     expect(next).not.toBe(prev);
-    expect(next[0]).toBe(movie123); // unchanged
+    expect(next[0]).toBe(movie123);
     expect(next[1]).toMatchObject({ kind: 'movie', mediaType: 'tv', initialStatus: IN_NEST });
   });
 
@@ -92,7 +87,7 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
     // 999 is not in the stack.
     const next = applyMovieStatusToStack(prev, { tmdbId: 999, mediaType: 'movie', status: IN_NEST });
 
-    expect(next).toBe(prev); // identical reference — no churn
+    expect(next).toBe(prev);
   });
 
   it('no-op when only the wrong mediaType matches', () => {
@@ -113,7 +108,6 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
     const patched = next[0];
     if (patched.kind !== 'collection' || !patched.resolvedData) throw new Error('unreachable');
     expect(patched.resolvedData.parts[0].libraryStatus).toMatchObject(WIRE_PLANNED);
-    // Other part untouched (reference equality)
     expect(patched.resolvedData.parts[1]).toBe(part456);
   });
 
@@ -125,7 +119,7 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
 
     const next = applyMovieStatusToStack(prev, { tmdbId: 123, mediaType: 'tv', status: IN_PLANNED });
 
-    expect(next).toBe(prev); // no entry changed → same reference
+    expect(next).toBe(prev);
   });
 
   it('movie update propagates to BOTH matching movie entry AND collection parts in one pass', () => {
@@ -137,9 +131,7 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
     const next = applyMovieStatusToStack(prev, { tmdbId: 123, mediaType: 'movie', status: IN_PLANNED });
 
     expect(next).not.toBe(prev);
-    // Collection entry patched
     expect(next[0]).toMatchObject({ kind: 'collection', resolvedData: { parts: [{ libraryStatus: WIRE_PLANNED }] } });
-    // Movie entry patched
     expect(next[1]).toMatchObject({ kind: 'movie', id: 123, mediaType: 'movie', initialStatus: IN_PLANNED });
   });
 
@@ -152,7 +144,6 @@ describe('applyMovieStatusToStack — composite (mediaType, tmdbId) identity', (
     const afterMovieAdd = applyMovieStatusToStack(prev,          { tmdbId: 123, mediaType: 'movie', status: IN_NEST });
     const afterTvAdd    = applyMovieStatusToStack(afterMovieAdd, { tmdbId: 123, mediaType: 'tv',    status: IN_PLANNED });
 
-    // Both entries reflect their own type's update; no cross-talk.
     expect(afterTvAdd[0]).toMatchObject({ mediaType: 'movie', initialStatus: IN_NEST });
     expect(afterTvAdd[1]).toMatchObject({ mediaType: 'tv',    initialStatus: IN_PLANNED });
   });
@@ -183,10 +174,9 @@ describe('applyMovieStatusToStack — ranking entries (topByYear / topByDecade)'
   it('topByYear: tv event does NOT patch movie item with same tmdbId (composite identity)', () => {
     const prev = [makeTopByYearEntry('2012', [topMovieItem({ tmdbId: 123 })])];
 
-    // tv update — even though tmdbId matches, mediaType doesn't.
     const next = applyMovieStatusToStack(prev, { tmdbId: 123, mediaType: 'tv', status: IN_PLANNED });
 
-    expect(next).toBe(prev); // same-reference no-op
+    expect(next).toBe(prev);
   });
 
   it('topByDecade: matching tv tmdbId+mediaType item is patched', () => {
@@ -236,18 +226,16 @@ describe('applyMovieStatusToStack — ranking entries (topByYear / topByDecade)'
 
     const patched = next[0];
     if (patched.kind !== 'topByYear' || !patched.resolvedData) throw new Error('unreachable');
-    expect(patched.resolvedData.items[0]).toBe(item1); // untouched reference
-    expect(patched.resolvedData.items[2]).toBe(item3); // untouched reference
-    expect(patched.resolvedData.items[1]).not.toBe(item2); // patched → new ref
+    expect(patched.resolvedData.items[0]).toBe(item1);
+    expect(patched.resolvedData.items[2]).toBe(item3);
+    expect(patched.resolvedData.items[1]).not.toBe(item2);
   });
 
   it('end-to-end repro: ranking → movie → collection stack, Add fired from collection layer patches the layer-1 ranking item', () => {
-    // The bug Phase 7 fixes: user opens Top Movies of 2012 → Spider-
-    // Man movie → its franchise → Adds a franchise part (which is the
-    // same Spider-Man movie). Pre-fix: ranking entry's resolvedData
-    // stayed stale because the listener was unmounted while
-    // collection was the visible layer. Post-fix: stack-local patch
-    // touches the ranking entry's cached items too.
+    // Top Movies of 2012 -> a Spider-Man movie -> its franchise -> Add on a
+    // franchise part that is the same movie. The ranking content is unmounted
+    // while the collection is the visible layer, and Back renders it again from
+    // the entry's `resolvedData`: without the patch there its badge stays stale.
     const movieTmdbId = 1930; // The Amazing Spider-Man
     const prev = [
       makeTopByYearEntry('2012', [topMovieItem({ tmdbId: movieTmdbId })]),
@@ -258,14 +246,11 @@ describe('applyMovieStatusToStack — ranking entries (topByYear / topByDecade)'
     const next = applyMovieStatusToStack(prev, { tmdbId: movieTmdbId, mediaType: 'movie', status: IN_PLANNED });
 
     expect(next).not.toBe(prev);
-    // Layer 1 — ranking entry patched (Phase 7 fix).
     expect(next[0]).toMatchObject({
       kind:         'topByYear',
       resolvedData: { items: [{ tmdbId: movieTmdbId, mediaType: 'movie', ...WIRE_PLANNED }] },
     });
-    // Layer 2 — movie entry patched (existing).
     expect(next[1]).toMatchObject({ kind: 'movie', id: movieTmdbId, initialStatus: IN_PLANNED });
-    // Layer 3 — collection part patched (existing).
     expect(next[2]).toMatchObject({ kind: 'collection', resolvedData: { parts: [{ libraryStatus: WIRE_PLANNED }] } });
   });
 });
@@ -287,19 +272,12 @@ describe('mediaStatusToCollectionPartFields', () => {
   });
 
   it('inWishlist wins when both are true (mutually-exclusive invariant — wishlist takes precedence)', () => {
-    // Documents the precedence rule the helper enforces. Caller should
-    // never pass both true (model is mutually exclusive), but the
-    // helper picks wishlist deterministically rather than producing
-    // an incoherent triple.
     expect(mediaStatusToCollectionPartFields({ inNest: true, inWishlist: true }))
       .toEqual({ inLibrary: false, inWatchList: true, inWishList: true });
   });
 
-  // Phase C Step 0 — delegation equivalence. mediaStatusToCollectionPartFields
-  // is now a thin re-export of the canonical statusToWireFields. This
-  // pins that the two stay byte-identical across all four status
-  // combinations forever; if anyone ever re-introduces a divergent
-  // inline copy, this fails.
+  // `mediaStatusToCollectionPartFields` only wraps the canonical
+  // `statusToWireFields`; a divergent inline copy would fail here.
   it('delegates to the canonical statusToWireFields for every status combination', () => {
     const combos: TLibraryStatus[] = [
       { inNest: false, inWishlist: false },

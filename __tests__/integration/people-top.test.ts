@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ORIGIN, signedInAs, notSignedIn } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 vi.mock('@/lib/people-leaderboard', () => ({
@@ -13,7 +11,6 @@ vi.mock('@/lib/people-leaderboard', () => ({
 import { GET } from '@/app/api/people/top/route';
 import { getTopPeople, type TopPerson } from '@/lib/people-leaderboard';
 
-// Unless a test says otherwise: signed in.
 beforeEach(() => {
   vi.clearAllMocks();
   signedInAs('user_test_abc');

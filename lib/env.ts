@@ -1,6 +1,6 @@
 /**
  * Centralized environment validation.
- * Import this module to trigger validation; all exports are typed and guaranteed non-empty.
+ * Import this module to trigger validation.
  * Module-level code runs once per process (Node.js) or per cold start (Edge).
  */
 
@@ -65,8 +65,7 @@ export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 //                       all instances share and a restart does not lose.
 //                       Nothing is chosen silently.
 //      everywhere else: "memory" when unset (this process only: development
-//                       and tests), or "postgres". (Originally also "redis",
-//                       an older store; removed on 2026-12-18.)
+//                       and tests), or "postgres".
 //  - RATE_LIMIT_KEY_SECRET - the HMAC key under which the limiter stores its
 //      keys (no address or IP is kept as it is). Required with "postgres"
 //      (so always in production), at least 32 characters, not the value of

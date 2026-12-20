@@ -38,7 +38,6 @@ export default function PrivacyPage() {
                         </p>
                     </section>
 
-                    {/* ── 1. Data We Collect ─────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             1. Data We Collect
@@ -90,7 +89,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 2. Data We Do NOT Collect ──────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             2. Data We Do Not Collect
@@ -106,7 +104,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 3. Google Sign-In ──────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             3. Google Sign-In
@@ -138,7 +135,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 4. Sign-In and Account Emails ──────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             4. Sign-In and Account Emails
@@ -156,7 +152,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 5. How We Use Your Data ───────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             5. How We Use Your Data
@@ -178,7 +173,6 @@ export default function PrivacyPage() {
                         </p>
                     </section>
 
-                    {/* ── 6. Data Sharing ───────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             6. Data Sharing
@@ -211,7 +205,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 7. Security ───────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             7. Security
@@ -240,7 +233,6 @@ export default function PrivacyPage() {
                         </p>
                     </section>
 
-                    {/* ── 8. Your Rights ────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             8. Your Rights and Choices
@@ -264,7 +256,6 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ── 9. Contact ────────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             9. Contact
@@ -282,7 +273,6 @@ export default function PrivacyPage() {
                         </p>
                     </section>
 
-                    {/* ── Footer ────────────────────────────────────────────── */}
                     <p className="text-xs text-zinc-400 dark:text-zinc-500 border-t border-gray-100 dark:border-zinc-800 pt-6">
                         Last updated: December 2026
                     </p>

@@ -26,8 +26,7 @@ import { TmdbHttpError } from '../../lib/tmdb';
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
 // refreshMediaItem issues 3 TMDb requests per movie (getMovieDetails +
-// getMovieVideos + fetchMediaImages, run in parallel), then a single
-// transaction-less update. Used only for the dry-run estimate.
+// getMovieVideos + fetchMediaImages). Used only for the dry-run estimate.
 const TMDB_REQUESTS_PER_MOVIE = 3;
 const EST_SECONDS_PER_MOVIE = 1;
 
@@ -86,7 +85,6 @@ async function main() {
   // refreshed again on every run - an accepted cost. Ignored with --tmdbId.
   const skipExisting = process.argv.includes('--skip-existing');
 
-  // ── Validate flag values ──
   if (limit !== null && (!Number.isInteger(limit) || limit <= 0)) {
     console.error('[backfill-collection] --limit must be a positive integer.');
     process.exitCode = 1;
@@ -100,7 +98,6 @@ async function main() {
 
   const hasScope = all || limit !== null || tmdbIdFlag !== null;
 
-  // ── Fail-closed: --commit without an explicit scope is refused ──
   if (commit && !hasScope) {
     console.error(
       '[backfill-collection] Refusing to run full backfill without ' +
@@ -110,7 +107,6 @@ async function main() {
     return;
   }
 
-  // ── Selection ──
   // --tmdbId=N: exactly that row, no ordering, --skip-existing ignored.
   // Otherwise movies by vote count desc, NULLS LAST, so --limit hits the
   // highest-value rows first. Prisma.DbNull matches a SQL NULL Json field.
@@ -152,7 +148,6 @@ async function main() {
     return;
   }
 
-  // ── Describe active filters ──
   const filterParts: string[] = [];
   if (tmdbIdFlag !== null) filterParts.push(`tmdbId=${tmdbIdFlag} (investigation)`);
   if (limit !== null) filterParts.push(`limit ${limit}`);
@@ -160,7 +155,6 @@ async function main() {
   if (skipExisting && tmdbIdFlag === null) filterParts.push('skip-existing (collectionJson IS NULL)');
   const filterDesc = filterParts.length ? filterParts.join(', ') : 'none';
 
-  // ── Dry run ──
   if (!commit) {
     const estCalls = selected * TMDB_REQUESTS_PER_MOVIE;
     const estMin = Math.ceil((selected * EST_SECONDS_PER_MOVIE) / 60);
@@ -183,7 +177,6 @@ async function main() {
     return;
   }
 
-  // ── Commit mode ──
   console.log(
     `[backfill-collection] COMMIT — filters: ${filterDesc} — ` +
       `re-syncing ${selected} of ${totalInDb} movies sequentially…\n`,

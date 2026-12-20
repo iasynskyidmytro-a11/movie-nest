@@ -69,7 +69,6 @@ export type BackdropFrames = {
   index:      number;
   // The frame saved as the background: the user's, else the title's own.
   savedPath:  string | null;
-  // Whether the frame shown is the saved one.
   isSaved:    boolean;
   // The user turned the background off for this title: no frame behind
   // the pane (the caller leaves it out), whatever `path` says.
@@ -122,7 +121,6 @@ export function useBackdropFrames(
   const index = frames && frames.length > 0 ? Math.min(current.index ?? savedIndex, frames.length - 1) : 0;
   const path = frames && frames.length > 0 ? frames[index].path : saved;
 
-  // The frames of this title: from the session cache, else fetched.
   // Null when the fetch failed (the status says so).
   const ensureLoaded = useCallback(async (): Promise<FrameItem[] | null> => {
     if (!key || !mediaType || !tmdbId) return null;
@@ -406,9 +404,7 @@ export function FramesGallery({ open, onOpenChange, frames, title, canSave = fal
   onOpenChange: (open: boolean) => void;
   frames:       BackdropFrames;
   title:        string;
-  // Show "Set as background" (/nest, /wishlist).
   canSave?:     boolean;
-  // Save a frame as the background.
   onSave?:      (path: string) => void;
   saving?:      boolean;
 }) {
@@ -422,7 +418,6 @@ export function FramesGallery({ open, onOpenChange, frames, title, canSave = fal
   // so the effects below must run again when the strip appears.
   const [strip, setStrip] = useState<HTMLDivElement | null>(null);
 
-  // Open on the frame behind the pane.
   useEffect(() => {
     if (open) setShown(backgroundIndex);
   }, [open, backgroundIndex]);

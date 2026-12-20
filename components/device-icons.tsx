@@ -43,7 +43,6 @@ import { Globe, Monitor } from "lucide-react";
 // The app's small icon size (h-4 w-4). A logo that is not square keeps its
 // proportions inside that box.
 const ICON_CLASS = "h-4 w-4 shrink-0";
-// The neutral icons are a little quieter than the name they stand next to.
 const NEUTRAL_CLASS = `${ICON_CLASS} text-zinc-500 dark:text-zinc-400`;
 
 type LogoProps = { label: string };

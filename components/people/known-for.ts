@@ -1,6 +1,5 @@
 import type { CastCredit, CrewCredit } from '@/components/people/people-types';
 
-// ─── Known For ranking ───────────────────────────────────────────────────────
 // Score = baseScore × tvWeight.
 //   baseScore = log10(voteCount + 1)^2 * voteAverage  (title fame × quality)
 //   tvWeight  = (TV only, when both episodeCount + show's numberOfEpisodes

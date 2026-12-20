@@ -80,8 +80,6 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-// ── what is shown ────────────────────────────────────────────────────────────
-
 describe("Active sessions - the list", () => {
     it("says it is loading until the server has answered", async () => {
         let answer!: (r: Response) => void;
@@ -195,8 +193,6 @@ describe("Active sessions - the list cannot be loaded", () => {
         expect(logOutEverywhere).not.toHaveBeenCalled();
     });
 });
-
-// ── ending one other session ─────────────────────────────────────────────────
 
 describe("Active sessions - signing out another session", () => {
     it("asks first, naming the session", async () => {
@@ -377,8 +373,6 @@ describe("Active sessions - signing out another session", () => {
     });
 });
 
-// ── pressing twice ───────────────────────────────────────────────────────────
-
 describe("Active sessions - one thing at a time", () => {
     it("while a sign-out is on its way every action is disabled, and a second press sends nothing", async () => {
         let answer!: (r: Response) => void;
@@ -419,8 +413,6 @@ describe("Active sessions - one thing at a time", () => {
         expect(logOutEverywhere).toHaveBeenCalledTimes(1);
     });
 });
-
-// ── all devices ──────────────────────────────────────────────────────────────
 
 describe("Active sessions - sign out from all devices", () => {
     it("asks first, and says plainly that this session ends too and a new sign-in is needed", async () => {
@@ -518,8 +510,6 @@ describe("Active sessions - sign out from all devices", () => {
         await waitFor(() => expect(logOutEverywhere).toHaveBeenCalledTimes(2));
     });
 });
-
-// ── the marks next to the system and the browser ─────────────────────────────
 
 describe("Active sessions - marks of the system and the browser", () => {
     const session = (os: string, browser: string, id = `sess_${os}_${browser}`) =>
@@ -632,7 +622,7 @@ describe("Active sessions - marks of the system and the browser", () => {
             expect(mark.querySelector("title")).toBeNull();
             expect(mark.textContent).toBe("");
         }
-        // The line a screen reader gets is the words alone, exactly as before.
+        // The line a screen reader gets is the words alone.
         expect(rowOf("Android · Chrome").querySelector("p")!.textContent).toBe("Android · Chrome");
         expect(screen.queryAllByRole("img")).toHaveLength(0);
     });
@@ -649,8 +639,6 @@ describe("Active sessions - marks of the system and the browser", () => {
         expect(gets()).toHaveLength(1);                                  // the list itself, nothing else
     });
 });
-
-// ── more than seven sessions: the list scrolls ───────────────────────────────
 
 describe("Active sessions - at most seven rows at once, the rest by scrolling the list", () => {
     // Eleven different devices; the first is this browser's own session.

@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
 import type { Prisma } from "@prisma/client";
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 const { db } = vi.hoisted(() => ({
     db: {
         user: {
@@ -119,8 +117,6 @@ beforeEach(() => {
     browserSends("next-auth.csrf-token", "next-auth.callback-url", "next-auth.state", "next-auth.pkce.code_verifier");
 });
 
-// ── which ways in exist ──────────────────────────────────────────────────────
-
 describe("sign-in providers", () => {
     it("are exactly the emailed code and Google - there is no password provider", () => {
         const ids = authOptions.providers.map(p => optionsOf(p)?.id ?? p.id).sort();
@@ -128,8 +124,6 @@ describe("sign-in providers", () => {
         expect(ids).toEqual(["email-code", "google"]);
     });
 });
-
-// ── passwordless provider ────────────────────────────────────────────────────
 
 describe("email-code provider", () => {
     it("is registered", () => {
@@ -501,8 +495,6 @@ describe("Google signIn callback", () => {
         expect(await google({ email: "me@yahoo.example", email_verified: true })).toBe(true);
     });
 });
-
-// ── adapter: what a first Google sign-in of a NEW user writes ────────────────
 
 // NextAuth's own callback takes the user named inside the session cookie -
 // decoded only, the registry is not asked - and links a Google account it
@@ -940,15 +932,11 @@ describe("signOut event", () => {
     });
 });
 
-// ── NextAuth's own pages ─────────────────────────────────────────────────────
-
 describe("pages", () => {
     it("sign-in and errors go to /login; the built-in sign-out page is replaced by the app", () => {
         expect(authOptions.pages).toEqual({ signIn: "/login", error: "/login", signOut: "/nest" });
     });
 });
-
-// ── the error log ────────────────────────────────────────────────────────────
 
 describe("logger", () => {
     const logError = authOptions.logger!.error! as (code: string, metadata: unknown) => void;

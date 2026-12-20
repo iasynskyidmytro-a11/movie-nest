@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ORIGIN, signedInAs, jsonRequest } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 
@@ -24,8 +22,8 @@ vi.mock('@/lib/format-user-media', () => ({
     formatUserMedia: vi.fn((um) => ({ id: 'formatted', um })),
 }));
 
-// Stand up a minimal Prisma error class that satisfies the route's
-// `error instanceof Prisma.PrismaClientKnownRequestError` check.
+// The real Prisma error class: the route checks
+// `error instanceof Prisma.PrismaClientKnownRequestError`.
 import { Prisma } from '@prisma/client';
 
 import { POST as moviesPostRoute } from '@/app/api/movies/route';
@@ -36,7 +34,7 @@ const USER_ID = 'user_test_abc';
 
 // isSameOrigin (the real one here) compares the request's Origin to
 // NEXT_PUBLIC_APP_URL. Pin it to ORIGIN so the same-origin path is
-// deterministic in tests; the F6 csrf-defense block below toggles Origin
+// deterministic in tests; the isSameOrigin block below sets Origin
 // per case.
 beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_APP_URL', ORIGIN);
@@ -58,7 +56,6 @@ const FAKE_MEDIA_ITEM = {
 // The library row with its title, as the route asks for it.
 const LIBRARY_ROW = { id: 'um_cuid', userId: USER_ID, mediaItemId: 'media_cuid_1', mediaItem: FAKE_MEDIA_ITEM };
 
-// F3 — race recovery on POST /api/movies when concurrent insert wins.
 // What the route does AFTER the database has refused an insert as a duplicate. The
 // refusal itself is scripted here; two requests really arriving at once, against
 // the real unique constraint, are in `__tests__/postgres/library-postgres.test.ts`.
@@ -66,14 +63,12 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
 
     it('answers 200 with the row that is there, as after a concurrent insert', async () => {
         vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
-        // First findUnique (line ~108): no existing row → proceeds to create.
-        // Second findUnique (in catch P2002 branch): the concurrent insert
-        // has now committed, so we DO find a row this time.
+        // Nothing there before the insert; by the time of the second lookup the
+        // concurrent insert has committed, so its row is found.
         vi.mocked(prisma.userMedia.findUnique, { partial: true })
             .mockResolvedValueOnce(null)                    // pre-create lookup
             .mockResolvedValueOnce(LIBRARY_ROW);            // catch-branch lookup
 
-        // create rejects with the canonical P2002 unique-constraint error.
         const p2002 = new Prisma.PrismaClientKnownRequestError(
             'Unique constraint failed on the fields: (`userId`,`mediaItemId`)',
             { code: 'P2002', clientVersion: 'test' },
@@ -87,15 +82,12 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
         // formatUserMedia mock echoes back the row it received — verify the
         // race-winner row is what's returned (not a "failed" payload).
         expect(body).toMatchObject({ id: 'formatted', um: LIBRARY_ROW });
-        // Defensive: we did exactly two findUnique calls (pre-create + post-P2002).
         expect(prisma.userMedia.findUnique).toHaveBeenCalledTimes(2);
     });
 
     it('still returns 500 on non-P2002 errors (DB outage, etc.)', async () => {
         vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
         vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-        // A different Prisma error code (e.g., connection failure) must
-        // NOT be reinterpreted as success.
         const otherPrismaErr = new Prisma.PrismaClientKnownRequestError(
             'Connection lost',
             { code: 'P1001', clientVersion: 'test' },
@@ -125,11 +117,8 @@ describe('POST /api/movies - an insert refused as a duplicate (P2002)', () => {
     });
 });
 
-// F6 — CSRF defense-in-depth sweep added isSameOrigin to POST /api/movies.
-// Same check now lives on the other 6 swept routes (account/region,
-// movies/[id] PATCH+DELETE, movies/move/bulk, movies/watchlist,
-// movies/watchlist/sync, people/import). Representative coverage —
-// per-route tests would add mock-harness churn without new signal.
+// The real isSameOrigin behind one route. That every state-changing
+// route behind a session asks it is checked in api-auth-guard.test.ts.
 describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
 
     it('returns 403 when Origin header is a foreign origin', async () => {

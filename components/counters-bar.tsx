@@ -290,10 +290,8 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
         <>
             <div className="w-full">
                 <Container className="pt-3 pb-3">
-                    {/* Filters (left, fluid) + Random Pick (right, fixed),
-                        split by a divider; where fewer than three filters
-                        (34rem) fit beside it, flex-wrap drops Random Pick to
-                        its own line. */}
+                    {/* Where fewer than three filters (34rem) fit beside Random
+                        Pick, flex-wrap drops it to its own line. */}
                     <div className="flex items-center gap-3 flex-wrap">
                         <div className="flex items-center gap-2 flex-1 basis-[34rem] flex-wrap min-w-0">
                         <Select value={currentValue} onValueChange={handleFilterValueChange}>

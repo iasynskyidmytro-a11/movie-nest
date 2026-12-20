@@ -3,8 +3,6 @@ import { NextResponse } from 'next/server';
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from '../helpers/route-call';
 import { drainSse, tmdbSearchResult } from '../helpers/bulk-import-stream';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 // What the limit answers is the test's to say: null (go on), the 429, or
@@ -78,8 +76,6 @@ beforeEach(() => {
   vi.mocked(prisma.tmdbSearchCache.delete, { partial: true }).mockResolvedValue({});
 });
 
-// ── Gating ───────────────────────────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import/preview — gating', () => {
   it('rejects unauthenticated with 401', async () => {
     notSignedIn();
@@ -117,8 +113,6 @@ describe('POST /api/movies/bulk-import/preview — gating', () => {
   });
 });
 
-// ── Validation ───────────────────────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import/preview — validation', () => {
   it('rejects a body that is null', async () => {
     const res = await POST(makeRequest(null));
@@ -151,9 +145,9 @@ describe('POST /api/movies/bulk-import/preview — validation', () => {
   });
 
   it('ignores stray mediaType on the wire (server hardcodes movie)', async () => {
-    // The slimmed contract no longer reads `mediaType`. Legacy clients
-    // that still send `mediaType: 'tv'` (or anything else) must not break
-    // — the server silently treats every item as a movie.
+    // The contract does not read `mediaType`. A client that sends
+    // `mediaType: 'tv'` (or anything else) must not break - the server
+    // silently treats every item as a movie.
     vi.mocked(findMovieByTitleYear).mockResolvedValueOnce({
       status: 'matched',
       id: 'mi_x',
@@ -179,8 +173,6 @@ describe('POST /api/movies/bulk-import/preview — validation', () => {
   });
 });
 
-// ── DB-first matching ────────────────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import/preview — DB-first match', () => {
   it('cache hit short-circuits TMDB search and uses the cached MediaItem', async () => {
     // Helper resolves to a CachedMovieMatch — neither TMDB nor the post-TMDB
@@ -205,7 +197,6 @@ describe('POST /api/movies/bulk-import/preview — DB-first match', () => {
     expect(searchMovieByTitle).not.toHaveBeenCalled();
     expect(searchTvByTitle).not.toHaveBeenCalled();
     expect(prisma.mediaItem.findUnique).not.toHaveBeenCalled();
-    // UserMedia is consulted with the cached MediaItem.id directly.
     expect(prisma.userMedia.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId_mediaItemId: { userId: USER_ID, mediaItemId: 'mi_cached' } },
     }));
@@ -256,8 +247,6 @@ describe('POST /api/movies/bulk-import/preview — DB-first match', () => {
     expect(searchMovieByTitle).toHaveBeenCalledWith('Inception', 2010);
   });
 });
-
-// ── Per-item processing (TMDB fallback path) ─────────────────────────────────
 
 describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
   it('returns alreadyIn=null when MediaItem missing from catalog', async () => {
@@ -343,9 +332,8 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
     const res = await POST(makeRequest({ items: [{ title: 'Inception', year: 2010 }] }));
     await drainSse(res);
 
-    // Documents the read-only contract: only `findUnique` calls + the DB-
-    // first helper, never `create` or `upsert`. Compile-time check (no
-    // `create` mock = error if the route tried to call it).
+    // The read-only contract: only `findUnique` calls + the DB-first helper,
+    // never `create` or `upsert` (the prisma mock has neither for these two).
     expect(prisma.mediaItem.findUnique).toHaveBeenCalledTimes(1);
     expect(prisma.userMedia.findUnique).toHaveBeenCalledTimes(1);
   });
@@ -384,8 +372,6 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
   });
 });
 
-// ── Movie-only contract ──────────────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import/preview — movie-only contract', () => {
   it('looks up MediaItem with mediaType="movie" hardcoded', async () => {
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
@@ -402,7 +388,6 @@ describe('POST /api/movies/bulk-import/preview — movie-only contract', () => {
   });
 });
 
-// ── Year mismatch flag ───────────────────────────────────────────────────────
 // The matchers only say 'medium' and give the year of the match. Turning
 // that into matchReason='year mismatch' is the route's part.
 
@@ -464,8 +449,6 @@ describe('POST /api/movies/bulk-import/preview - year mismatch flag', () => {
     expect(events[0].data).not.toHaveProperty('matchReason');
   });
 });
-
-// ── Ambiguous and title-mismatch rows ────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import/preview - ambiguous and title-mismatch rows', () => {
   it('DB-first ambiguous result surfaces candidates and matchReason="ambiguous"', async () => {
@@ -548,8 +531,6 @@ describe('POST /api/movies/bulk-import/preview - ambiguous and title-mismatch ro
     });
   });
 });
-
-// ── TV fallback ──────────────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import/preview — TV fallback', () => {
   // When the TV search runs and what it accepts is the matcher's part (see

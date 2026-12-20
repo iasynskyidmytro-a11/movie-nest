@@ -42,7 +42,6 @@ beforeEach(() => {
     _resetInFlightForTests();
 });
 
-// In-flight dedup is the F3 client-side belt-and-suspenders for double-click.
 describe('performLibraryAction — in-flight dedup', () => {
 
     it('double-click for same libraryId fires only ONE fetch and resolves both callers identically', async () => {
@@ -58,7 +57,6 @@ describe('performLibraryAction — in-flight dedup', () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         expect(r1).toEqual({ ok: true });
         expect(r2).toEqual({ ok: true });
-        // Toast fires once — not twice — because there's only one IIFE running.
         expect(toast).toHaveBeenCalledTimes(1);
     });
 
@@ -97,23 +95,19 @@ describe('performLibraryAction — in-flight dedup', () => {
 
         expect(r1).toEqual({ ok: false });
         expect(r2).toEqual({ ok: false });
-        // Single destructive toast — not two.
         expect(toast).toHaveBeenCalledTimes(1);
         expect(vi.mocked(toast)).toHaveBeenCalledWith(
             expect.objectContaining({ variant: 'destructive' }),
         );
-        // One fetch from the dedup-collapsed parallel pair.
         expect(fetchSpy).toHaveBeenCalledTimes(1);
 
         // Dedup cleared on failure too — a real retry must be allowed.
-        // Clear the spy counter to isolate the retry assertion.
         fetchSpy.mockClear();
         await performLibraryAction(ARGS_ADD_TO_NEST);
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 });
 
-// Sanity: end-to-end the wrapper still uses the right endpoints / methods.
 describe('performLibraryAction — endpoint selection unchanged', () => {
 
     it('POST /api/movies when wasInLibrary=false (Add)', async () => {
@@ -134,9 +128,8 @@ describe('performLibraryAction — endpoint selection unchanged', () => {
 });
 
 // A move (wasInLibrary=true) changes ONLY the bucket. inWatchList is the
-// orthogonal watched/to-watch marker and must be preserved across a move —
-// so the PATCH body must NOT include it (mirrors the dashboard single-move
-// and bulk-move paths fixed in c08a983). First-add still defaults it true
+// orthogonal watched/to-watch marker and must be preserved across a move, so
+// the PATCH body must NOT include it. First-add still defaults it true
 // server-side at POST /api/movies, so the POST body legitimately omits it.
 describe('performLibraryAction — move preserves inWatchList marker', () => {
 

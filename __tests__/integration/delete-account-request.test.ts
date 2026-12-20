@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import { NextResponse } from "next/server";
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock("next-auth",               () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth",              () => ({ authOptions: {} }));
 vi.mock("@/lib/prisma",            () => ({
@@ -45,12 +43,8 @@ import { verifyDeleteToken } from "@/lib/auth/delete-token";
 
 const { POST } = route;
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
 const USER_ID    = "user_test_123";
 const USER_EMAIL = "user@example.com";
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const makeRequest = () => jsonRequest("POST", "/api/account/delete/request");
 
@@ -72,8 +66,6 @@ function tokenFromLink(text: string): string {
     if (!match) throw new Error("no confirmation link in: " + text);
     return decodeURIComponent(match[1]);
 }
-
-// ── Environment ───────────────────────────────────────────────────────────────
 
 beforeAll(() => {
     vi.stubEnv("NEXTAUTH_URL", ORIGIN);
@@ -105,8 +97,6 @@ beforeEach(() => {
     });
     vi.mocked(sendEmail).mockResolvedValue(undefined);
 });
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("POST /api/account/delete/request", () => {
     it("exposes POST only — the email cannot be triggered by a GET", () => {
@@ -226,11 +216,8 @@ describe("POST /api/account/delete/request", () => {
     });
 });
 
-// ── One mailbox, whichever account asks ─────────────────────
-//
-// The limit of three confirmation emails an hour belonged to the ACCOUNT
-// only. An account that is deleted and made again for the same address has
-// a new id - and had a new three. Now the mailbox has a limit of its own.
+// An account that is deleted and made again for the same address has a new
+// id, and with it a new limit of its own: so the mailbox has a limit as well.
 
 describe("POST /api/account/delete/request - the limit per mailbox", () => {
     const HOUR = 60 * 60 * 1000;
@@ -337,8 +324,6 @@ describe("POST /api/account/delete/request - what a failed send leaves in the lo
     });
 });
 
-// ── a send that failed, and the two limits ──────────────────
-//
 // The mailbox's limit counts emails: it gets a request back when the mail
 // server was certainly never told the address. The account's limit counts
 // attempts and never gets anything back - this route has no limit per

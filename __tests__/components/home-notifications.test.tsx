@@ -5,8 +5,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
 import { HomeNotifications } from "@/components/home-notifications";
 
-// ── Module mocks ──────────────────────────────────────────────────────────────
-
 // The address the page was opened with, and the router's `replace`.
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
 
@@ -27,11 +25,7 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
 describe("HomeNotifications", () => {
-
-    // Toast shown ─────────────────────────────────────────────────────────────
 
     it("deleted=true: shows account-deleted toast once", () => {
         openedWith({ deleted: "true" });
@@ -42,8 +36,6 @@ describe("HomeNotifications", () => {
             expect.objectContaining({ title: "Account deleted" })
         );
     });
-
-    // URL cleanup ─────────────────────────────────────────────────────────────
 
     it("deleted=true only: replaces URL with bare /", () => {
         openedWith({ deleted: "true" });
@@ -64,8 +56,6 @@ describe("HomeNotifications", () => {
         expect(calledWith).toContain("page=2");
         expect(calledWith).not.toContain("deleted");
     });
-
-    // No-op when param absent ─────────────────────────────────────────────────
 
     it("no query params: does nothing", () => {
         openedWith({});
@@ -90,8 +80,6 @@ describe("HomeNotifications", () => {
         expect(vi.mocked(toast)).not.toHaveBeenCalled();
         expect(nav.replace).not.toHaveBeenCalled();
     });
-
-    // Re-render protection ────────────────────────────────────────────────────
 
     it("re-render: toast fires only once despite multiple renders", () => {
         openedWith({ deleted: "true" });

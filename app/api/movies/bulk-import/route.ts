@@ -34,9 +34,11 @@ import { noStore } from '@/lib/no-store';
 
 export const runtime = 'nodejs';
 
-// Worst case (every item a TMDB cache miss): 500 × ~200 ms / 5 = ~20 s, well
-// within typical hosting timeouts. The cap counts items after the client's
-// dedup, so it matches the number the user sees in the preview.
+// Worst case, every film new to the catalog: at least two TMDB requests each
+// (details and videos), four in flight at once (TMDB_MAX_CONCURRENCY in
+// lib/tmdb.ts), so at ~200 ms a request 500 films take 50 s or more. MAX_ITEMS
+// counts items after the client's dedup, so it matches the number the user sees
+// in the preview.
 const MAX_ITEMS = 500;
 
 const CONCURRENCY = 5;
@@ -115,9 +117,8 @@ export const POST = noStore(async function POST(request: Request) {
   const items = validation.items;
   const userId = session.user.id;
 
-  // SSE stream — each per-item completion enqueues one `data:` event; final
-  // `event: done` carries the aggregate summary so the client can show a
-  // closing toast and trigger router.refresh() once.
+  // SSE stream - each per-item completion enqueues one `data:` event; final
+  // `event: done` carries the aggregate summary, which the dialog shows.
   let cancelled = false;
 
   const stream = new ReadableStream({
@@ -142,9 +143,6 @@ export const POST = noStore(async function POST(request: Request) {
         failed: 0,
       };
 
-      // Process in chunks of CONCURRENCY. Manual chunking instead of p-limit
-      // to keep zero new deps; for 500 items × concurrency 5 = 100 chunks max,
-      // performance is identical to a true work-queue scheduler.
       for (let i = 0; i < items.length; i += CONCURRENCY) {
         if (cancelled) break;
         const chunk = items.slice(i, i + CONCURRENCY);
@@ -199,8 +197,6 @@ export const POST = noStore(async function POST(request: Request) {
     },
   });
 }, { noTransform: true });
-
-// ─── Per-item processing ─────────────────────────────────────────────────────
 
 async function processOne(
   userId: string,
@@ -259,8 +255,7 @@ async function processOne(
     return { index, status: 'no-match' };
   }
 
-  // [2] Catalog row, keyed (tmdbId, 'movie'); one TMDB details fetch only on
-  // a cache miss.
+  // [2] Catalog row, keyed (tmdbId, 'movie'); TMDB is asked only on a cache miss.
   const mediaItem = await getOrCreateMediaItem(tmdbId, 'movie');
 
   // Undelete silently: we reach this point only when the TMDb search
@@ -349,8 +344,6 @@ function parseMediaItemYear(m: {
   return null;
 }
 
-// ─── Validation ──────────────────────────────────────────────────────────────
-
 type ValidationResult =
   | { ok: true; items: BulkImportItemInput[] }
   | { ok: false; error: string };
@@ -416,8 +409,6 @@ function validateItems(raw: unknown): ValidationResult {
   }
   return { ok: true, items };
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /**
  * Short, user-readable summaries for the import log. Raw Prisma / TMDB /

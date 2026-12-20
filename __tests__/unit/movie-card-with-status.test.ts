@@ -2,15 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { fallbackStatusFromArrays } from '@/components/movie-card-with-status';
 import { buildLibraryId } from '@/lib/library-id';
 
-// Pure-function tests for MovieSearch/DiscoverTrending's array-based
-// fallback derivation (Phase C.5). MovieSearch is the odd surface out:
-// its rows carry no authoritative per-item libraryStatus DTO, so the
-// fallback comes from the summary-seeded id-arrays:
-//   existingIds = library ids in Nest OR Wishlist
-//   wishlistIds = the wishlist subset
-// The MediaStatusStore overlays the latest client mutation on top of
-// this fallback per card (tested via the store suite); here we pin the
-// fallback derivation + its composite-identity behavior.
+// The rows of MovieSearch and DiscoverTrending carry no authoritative
+// per-item libraryStatus DTO, so a card's fallback status comes from the
+// summary-seeded id arrays. The MediaStatusStore overlays the latest client
+// mutation on top of it per card (tested via the store suite).
 
 describe('fallbackStatusFromArrays', () => {
   const NEST_ID = buildLibraryId(603, 'movie');     // owned in Nest
@@ -42,9 +37,6 @@ describe('fallbackStatusFromArrays', () => {
   });
 
   it('wishlist wins even if id is only in wishlistIds (defensive — existingIds should be a superset)', () => {
-    // Malformed input: id present in wishlistIds but not existingIds.
-    // inWishlist must still win; inNest stays false (existing miss AND
-    // wishlist hit both push inNest false).
     expect(fallbackStatusFromArrays(WISH_ID, [], [WISH_ID])).toEqual({
       inNest: false,
       inWishlist: true,

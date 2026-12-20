@@ -31,7 +31,7 @@ import {
  *
  * Load-tested on PostgreSQL 16.13 (32 clients on one key: exactly `limit`
  * let through per window; with give-backs the count never above the limit
- * nor below zero); see `__tests__/integration/rate-limit-postgres.test.ts`.
+ * nor below zero); see `__tests__/postgres/rate-limit-postgres.test.ts`.
  *
  * Rules for whoever changes this file:
  *

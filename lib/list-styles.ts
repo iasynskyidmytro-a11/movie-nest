@@ -2,11 +2,7 @@
 // /franchises (FranchisesList) and their loading skeletons: a translucent
 // pane, white in the light theme and darker than the page in the dark one, and
 // an accent bar on the open row (indigo light, amber dark).
-//
-// Tailwind scans lib/ (tailwind.config.ts, `content`), so these raw class
-// strings produce CSS like classes written in a component.
 
-// The pane. It fills its place in LIST_COLUMNS.
 export const LIST_PANE =
   'flex flex-col h-full bg-white/70 dark:bg-black/30 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 

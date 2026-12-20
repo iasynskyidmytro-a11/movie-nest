@@ -7,9 +7,8 @@ import { codeOf as code, sourceFiles } from "../helpers/source-code";
  * The `(app)` layout checks it too, but a layout is rendered on a full page
  * load only. On a navigation inside the app Next.js renders just the page,
  * so a page without its own check is served to a session that was revoked
- * a minute ago. (That is how guide, people, top-movies, discover and
- * transfer behaved until they got the call; none of them shows account
- * data, but they had no business answering.)
+ * a minute ago. This includes pages that show no account data: they have no
+ * business answering either.
  *
  * Pages are discovered from the file system, so a page added later is
  * covered without touching this file.

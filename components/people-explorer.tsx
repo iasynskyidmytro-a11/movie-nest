@@ -63,7 +63,6 @@ export function PeopleExplorer() {
   const [importedIds, setImportedIds] = useState<Set<number>>(new Set());
   const [importError, setImportError] = useState<string | null>(null);
 
-  // ─── Top People leaderboard ────────────────────────────────────────────────
   // With an empty search the left panel shows a leaderboard of Top
   // Directors / Top Actors (/api/people/top, see lib/people-leaderboard.ts).
   const TOP_PEOPLE_LIMIT = 20;
@@ -71,8 +70,6 @@ export function PeopleExplorer() {
   const [topPeople, setTopPeople] = useState<TopPerson[]>([]);
   const [topPeopleLoading, setTopPeopleLoading] = useState(false);
   const [topPeopleError, setTopPeopleError] = useState<string | null>(null);
-  // Mode flag derived from query — drives whether the toggle / leaderboard
-  // are visible and whether the auto-select effect runs.
   const isSearchMode = query.trim().length > 0;
 
   // Tab + Filmography sub-state live here, not in PersonDetailsPanel /
@@ -82,7 +79,6 @@ export function PeopleExplorer() {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
 
-  // ─── sessionStorage persistence ────────────────────────────────────────────
   // Keeps the last-viewed person + filters across navigation (/people →
   // /nest → back): one read on mount, one small write per change. No extra
   // fetches: the restored selectedId fires the same GET /api/people/[id] a
@@ -176,7 +172,6 @@ export function PeopleExplorer() {
     clearDeepDive();
   }, [personIdParam, clearDeepDive]);
 
-  // Debounced hybrid search
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -228,7 +223,6 @@ export function PeopleExplorer() {
     };
   }, [query]);
 
-  // ─── Leaderboard data fetch ────────────────────────────────────────────────
   // Fetch top people once per role. The endpoint itself caches in-memory
   // for 1 hour, so refetching on role-switch is cheap. We don't refetch
   // when the search input toggles — leaderboard is role-keyed only.
@@ -261,7 +255,6 @@ export function PeopleExplorer() {
     };
   }, [leaderboardRole]);
 
-  // ─── Leaderboard auto-select ───────────────────────────────────────────────
   // Picks the leaderboard's first person when the user enters / restores
   // leaderboard mode, the role toggle changes the list, or the selection is
   // not in the list. Skipped in search mode (the user picks from results)
@@ -303,9 +296,6 @@ export function PeopleExplorer() {
   // auto-select effect then moves it if that person is not in the new list.
   function handleSwitchRole(role: LeaderboardRole) {
     if (role === leaderboardRole) return;
-    // The user is asking for a different leaderboard; the restored-selection
-    // protection above must lift so the auto-select can pick top-1 of the
-    // new role list.
     restoredSelectionRef.current = null;
     setLeaderboardRole(role);
   }
@@ -438,7 +428,6 @@ export function PeopleExplorer() {
               </div>
             )}
             <div className="mt-4 flex-1 overflow-y-auto">
-              {/* Search mode messages */}
               {isSearchMode && searching && (
                 <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -456,7 +445,6 @@ export function PeopleExplorer() {
                   No people found for &ldquo;{query}&rdquo;.
                 </p>
               )}
-              {/* Leaderboard mode messages */}
               {!isSearchMode && topPeopleLoading && topPeople.length === 0 && (
                 <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -469,7 +457,6 @@ export function PeopleExplorer() {
                   <span>{topPeopleError}</span>
                 </div>
               )}
-              {/* Shared error state */}
               {importError && (
                 <div className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400 py-2">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -551,9 +538,6 @@ export function PeopleExplorer() {
                 Select a person from the list to see details.
               </div>
             )}
-            {/* First-load spinner: only when there are no stale data to keep
-                visible. On subsequent selection changes we keep the previous
-                person rendered (stale-while-revalidate) — see fetch effect. */}
             {selectedId != null && loadingDetails && !details && !detailsError && (
               <div className="flex-1 flex items-center justify-center p-8">
                 <Loader2 className="w-6 h-6 animate-spin text-zinc-500" />

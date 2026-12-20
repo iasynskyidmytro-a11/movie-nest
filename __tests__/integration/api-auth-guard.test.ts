@@ -11,10 +11,6 @@ import { API_ROUTES, handlersOf, requestTo, ROUTE_CONTEXT, touched, fetchOutOfRe
  *      it does not count on the middleware having stopped the request - and
  *      it touches neither the database nor the network before answering.
  *   2. A state-changing route refuses a request from another origin (403).
- *
- * Originally `/api/search` had no session check of its own and relied on the
- * middleware alone; that is what this file is here to prevent from coming
- * back.
  */
 
 // ── what must NOT be reached without a session ──────────────────────────────

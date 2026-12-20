@@ -3,8 +3,6 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from "../helpers/route-call";
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock("next-auth",               () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth",              () => ({ authOptions: {} }));
 vi.mock("@/lib/prisma",            () => ({
@@ -39,12 +37,8 @@ import { readSessionState } from "@/lib/auth/session-state";
 
 const { POST } = route;
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
 const USER_ID    = "user_test_123";
 const USER_EMAIL = "user@example.com";
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const makeRequest = (body: object | null, cookie?: string) =>
     jsonRequest("POST", "/api/account/delete", body, cookie ? { cookie } : {});
@@ -79,8 +73,6 @@ function setTxFailure() {
     );
 }
 
-// ── Environment ───────────────────────────────────────────────────────────────
-
 beforeAll(() => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
     vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!");
@@ -102,11 +94,7 @@ beforeEach(() => {
     vi.mocked(sendEmail).mockResolvedValue(undefined);
 });
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
 describe("POST /api/account/delete", () => {
-    // 1. Cross-origin ─────────────────────────────────────────────────────────
-
     it("cross-origin request: returns 403 Forbidden", async () => {
         vi.mocked(isSameOrigin).mockReturnValue(false);
 
@@ -114,8 +102,6 @@ describe("POST /api/account/delete", () => {
 
         expect(res.status).toBe(403);
     });
-
-    // 2. Unauthenticated ──────────────────────────────────────────────────────
 
     it("no session: returns 401 Unauthorized", async () => {
         notSignedIn();
@@ -126,8 +112,6 @@ describe("POST /api/account/delete", () => {
         expect(res.status).toBe(401);
         expect(body.error).toBe("Unauthorized");
     });
-
-    // 3. Malformed body ───────────────────────────────────────────────────────
 
     it("malformed JSON body: returns 400 Invalid request body", async () => {
         const res  = await POST(new NextRequest(`${ORIGIN}/api/account/delete`, {
@@ -141,8 +125,6 @@ describe("POST /api/account/delete", () => {
         expect(body.error).toBe("Invalid request body");
     });
 
-    // 4. A password is not a confirmation any more ────────────────────────────
-
     it("a typed password instead of the emailed token: returns 400 and deletes nothing", async () => {
         const res  = await POST(makeRequest({ password: "whatever-it-was" }));
         const body = await res.json();
@@ -151,8 +133,6 @@ describe("POST /api/account/delete", () => {
         expect(body.error).toBe("Email confirmation required");
         expect(vi.mocked(prisma.$transaction)).not.toHaveBeenCalled();
     });
-
-    // 5. Emailed confirmation token required ───────────────
 
     it.each([["no token", {}], ["a body that is null", null]])("%s: returns 400 and deletes nothing", async (_name, sent) => {
         const res  = await POST(makeRequest(sent));
@@ -234,8 +214,6 @@ describe("POST /api/account/delete", () => {
         expect(vi.mocked(prisma.$transaction)).not.toHaveBeenCalled();
     });
 
-    // 6. Valid token ───────────────────────────────────────
-
     it("valid token: returns 200 { success: true }", async () => {
         setTxSuccess();
 
@@ -261,8 +239,6 @@ describe("POST /api/account/delete", () => {
         expect(Object.keys(route)).toEqual(["POST"]);
     });
 
-    // 9. Transaction is used ───────────────────────────────────────────────────
-
     it("successful delete: wraps deletion in prisma.$transaction", async () => {
         setTxSuccess();
 
@@ -278,8 +254,6 @@ describe("POST /api/account/delete", () => {
 
         expect(txDelete).toHaveBeenCalledWith({ where: { id: USER_ID } });
     });
-
-    // 10. Deletion failure — generic error only ───────────────────────────────
 
     it("transaction throws: returns 500 with generic error message only", async () => {
         setTxFailure();
@@ -301,8 +275,6 @@ describe("POST /api/account/delete", () => {
         expect(text).not.toContain("Unique constraint");
         expect(text).not.toContain("internal details");
     });
-
-    // 11. Email failure does NOT fail the deletion response ───────────────────
 
     it("email send fails: deletion still returns 200 { success: true }", async () => {
         setTxSuccess();
@@ -350,8 +322,6 @@ describe("POST /api/account/delete", () => {
         log.mockRestore();
     });
 
-    // 12. Email not sent when session has no email ────────────────────────────
-
     it("session without email: sendEmail is never called", async () => {
         signedInAs(USER_ID, { email: null });
         setTxSuccess();
@@ -360,8 +330,6 @@ describe("POST /api/account/delete", () => {
 
         expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
     });
-
-    // 13. Email sent only after successful deletion ────────────────────────────
 
     it("deletion fails: sendEmail is never called", async () => {
         setTxFailure();

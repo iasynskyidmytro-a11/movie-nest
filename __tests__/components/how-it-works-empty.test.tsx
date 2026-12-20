@@ -5,9 +5,9 @@ import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
 import { HowItWorks, type PreviewMovie } from "@/components/how-it-works";
 
-// The home page hands this block four lists from the catalogue. When the
-// database is unreachable or empty the lists are empty, and the block has to
-// render anyway - it used to read the first element of an empty list.
+// The block itself renders with empty lists too: it must not count on the first
+// element of one. (The home page shows it only with a complete preview:
+// home-page-how-it-works.test.tsx.)
 
 const movie = (title: string): PreviewMovie => ({ title, posterPath: null, tmdbRating: 8.4, year: "1994" });
 

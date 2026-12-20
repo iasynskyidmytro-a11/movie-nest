@@ -339,8 +339,6 @@ describe("sign-in email: address locked after too many wrong codes", () => {
     });
 });
 
-// ── Whose address is counted ─────────────────────────────────
-//
 // The limit per network address counts the address of the CONNECTION (as
 // `server.js` writes it onto the request) - nothing a client can put into a
 // header. Here nothing stands in front of the app; a trusted proxy and an
@@ -473,12 +471,9 @@ describe("sign-in email: no trustworthy network address", () => {
     });
 });
 
-// ── One mailbox under many names ────────────────────────────
-//
-// Several providers deliver `name+tag@...` to the mailbox of `name@...`. To
-// the limit of five emails per address those used to be different
-// addresses: twenty sign-in emails went into one mailbox in a few seconds
-// (stand, 2026-12-05). The limit now counts such spellings as one - for the
+// Several providers deliver `name+tag@...` to the mailbox of `name@...`.
+// Counted as different addresses, such spellings would let far more than
+// five emails into one mailbox. The limit counts them as one - for the
 // providers whose own documentation says so (`lib/email-limit-key.ts`).
 
 describe("sign-in email: the limit per address sees one mailbox behind its many names", () => {
@@ -535,8 +530,6 @@ describe("sign-in email: the limit per address sees one mailbox behind its many 
         expect((await ask("anna@fastmail.com", OTHER)).status).toBe(200);
     });
 });
-
-// ── The mail could not be sent ───────────────────────────────────────────────
 
 describe("sign-in email: the mail server fails", () => {
     const COULD_NOT = { error: "We couldn't send the email. Please try again in a few minutes." };

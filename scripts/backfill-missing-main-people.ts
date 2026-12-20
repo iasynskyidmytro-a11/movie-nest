@@ -126,9 +126,6 @@ async function main() {
         continue;
       }
 
-      // Filter out known-unresolved names BEFORE the missing-detection
-      // query — they'd never be matched anyway, and treating them as
-      // "missing" would force a useless TMDb refetch on every rerun.
       const ignored = ignoredNamesFor(m.tmdbId, m.mediaType);
       const expected = allExpected.filter((n) => !ignored.has(n.trim().toLowerCase()));
       const ignoredHere = allExpected.filter((n) => ignored.has(n.trim().toLowerCase()));

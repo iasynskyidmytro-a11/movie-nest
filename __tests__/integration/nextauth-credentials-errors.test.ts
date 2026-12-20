@@ -10,8 +10,8 @@ import { NextRequest } from "next/server";
  * registry).
  *
  * Why it matters: NextAuth copies the message of whatever `authorize`
- * throws into its answer (`next-auth/core/routes/callback.js`). Originally
- * a database error thrown while a code was checked went to the browser that
+ * throws into its answer (`next-auth/core/routes/callback.js`). A database
+ * error let through while a code is checked would go to the browser that
  * way, with the database's address and the failing statement in it.
  *
  * Checked on the bytes of the answer - status, every header, the body:

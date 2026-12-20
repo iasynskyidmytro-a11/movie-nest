@@ -10,8 +10,7 @@ import { normalizeSearchText } from '@/lib/search-normalization';
 //
 // Matching ignores diacritics and runs in JS over a slim candidate set
 // ordered by popularity: Postgres `mode: 'insensitive'` does not strip
-// accents ("Leon" never finds "Léon"). Fine at ~2k Person rows; at tens of
-// thousands the answer is the `unaccent` extension plus a functional index.
+// accents ("Leon" never finds "Léon"). Fine at ~2k Person rows.
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {

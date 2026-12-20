@@ -17,9 +17,8 @@ export default async function AppGroupLayout({
 
   // The middleware has already sent visitors WITHOUT a session cookie to
   // /login, so getting here with no session means the cookie is present
-  // but no longer accepted (the account was deleted). Such a
-  // cookie must be deleted first — going straight to /login would loop,
-  // see `lib/auth/require-user.ts`.
+  // but was not accepted: the session has ended, or could not be checked.
+  // Going straight to /login would loop, see `lib/auth/require-user.ts`.
   if (!session?.user?.id) {
     redirect(SESSION_EXPIRED_PATH);
   }

@@ -133,7 +133,6 @@ export function DiscoverTrending({
     }
   }, [refresh]);
 
-  // Tick the relative-time/lock display once a minute; cheap and visible.
   useEffect(() => {
     const id = window.setInterval(() => setTick((n) => n + 1), 60_000);
     return () => window.clearInterval(id);
@@ -152,7 +151,6 @@ export function DiscoverTrending({
   return (
     <div className="overflow-y-auto flex-1 min-h-0 scrollbar-gutter-stable">
       <div className="flex flex-col gap-3">
-        {/* Header row: title + last-updated + Update button + help tooltip */}
         <div className="flex items-center gap-2 px-1">
           <h3 className="text-xs uppercase tracking-wider text-indigo-700 dark:text-amber-400 font-semibold">
             Trending this week
@@ -193,7 +191,6 @@ export function DiscoverTrending({
           </div>
         </div>
 
-        {/* Body: grid or list of cards */}
         {loading && items.length === 0 ? (
           <div className="text-sm text-gray-400 dark:text-zinc-500 px-1 py-4">Loading trending titles…</div>
         ) : error && items.length === 0 ? (

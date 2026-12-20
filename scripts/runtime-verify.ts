@@ -1,7 +1,6 @@
 /**
  * Post-migration runtime verification.
  * Read-only against the existing data; write checks happen in rollback-only transactions.
- * Safe to delete after run.
  */
 import { PrismaClient } from '@prisma/client'
 
@@ -19,7 +18,6 @@ async function main() {
   const fail = (m: string) => { console.error('FAIL: ' + m); failed = true }
   const ok   = (m: string) => { console.log('OK:   ' + m) }
 
-  // STEP 3 — Read queries
   console.log('\n=== Step 3: Read queries ===')
   const users      = await prisma.user.findMany()
   const mediaItems = await prisma.mediaItem.findMany({ take: 5 })
@@ -35,14 +33,12 @@ async function main() {
   const totalUM = await prisma.userMedia.count()
   console.log(`Note: total UserMedia in DB = ${totalUM}`)
 
-  // STEP 4 — Write inside rollback transaction (Account uses serial id, MediaItem uses cuid)
   console.log('\n=== Step 4: Write + sequence (rollback-only) ===')
   const maxAccountIdBefore = (await prisma.account.aggregate({ _max: { id: true } }))._max.id ?? 0
   const accCountBefore     = await prisma.account.count()
   const miCountBefore      = await prisma.mediaItem.count()
 
   const writeResult = await prisma.$transaction(async (tx) => {
-    // 4a. MediaItem insert (cuid PK; uses unique(tmdbId))
     const mi = await tx.mediaItem.create({
       data: {
         tmdbId:    -1 * (1 + Math.floor(Math.random() * 1_000_000_000)),
@@ -50,7 +46,7 @@ async function main() {
         title:     '__runtime_check__',
       },
     })
-    // 4b. Synthetic User + Account to exercise the auto-increment sequence
+    // Synthetic User + Account to exercise the auto-increment sequence
     const u = await tx.user.create({
       data: { id: 'tmp_' + Math.random().toString(36).slice(2), email: `runtime_${Date.now()}@test.local` },
     })
@@ -79,7 +75,6 @@ async function main() {
   if (miCountAfter === miCountBefore)   ok(`Rollback verified: MediaItem count unchanged (${miCountAfter})`)
   else                                   fail(`Rollback FAILED: MediaItem count drifted ${miCountBefore} -> ${miCountAfter}`)
 
-  // STEP 5 — Cascade delete inside rollback transaction
   console.log('\n=== Step 5: Cascade delete (rollback-only) ===')
   // Pick the user with the most UserMedia rows so the cascade is observable.
   const candidates = await prisma.user.findMany({
@@ -118,7 +113,6 @@ async function main() {
       throw new RollbackOnPurpose()
     }).catch((e: unknown) => { if (!(e instanceof RollbackOnPurpose)) throw e })
 
-    // Confirm rollback restored everything
     const uCountAfter  = await prisma.user.count()
     const umCountAfter = await prisma.userMedia.count()
     const aCountAfter  = await prisma.account.count()

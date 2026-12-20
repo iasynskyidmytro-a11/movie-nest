@@ -53,7 +53,7 @@ function compareByNumber(
   if (a == null && b == null) return 0;
   if (a == null) return 1;
   if (b == null) return -1;
-  return b - a; // descending
+  return b - a;
 }
 
 function bySortMode(mode: SortMode) {
@@ -212,9 +212,6 @@ function FilmographyView({
     else if (roleFilter === 'writer' && writerCount === 0) onRoleFilterChange('all');
   }, [roleFilter, onRoleFilterChange, actorCount, directorCount, writerCount]);
 
-  // Pipeline: role-filter → sort each group independently. Sort runs after
-  // filter so the active role's items keep a stable order regardless of how
-  // many roles existed before filtering.
   const sorter = bySortMode(sortMode);
   const filteredMovies = movies
     .filter((i) => itemMatchesFilter(i, roleFilter))
@@ -235,9 +232,6 @@ function FilmographyView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Fixed header — role filters on the left, sort options on the right.
-          `items-center` + matching pb-2 on the sort row keeps both clusters
-          vertically centered against the header's underline. */}
       <header className="shrink-0 px-6 pt-5 pb-3 border-b border-gray-200 dark:border-zinc-800 flex items-center justify-between gap-4 flex-wrap">
         <nav className="flex gap-4 flex-wrap">
           <SubTabButton
@@ -290,8 +284,6 @@ function FilmographyView({
         </div>
       </header>
 
-      {/* Scrollable cards region. Both Movies and Series sections render
-          together; the role filter narrows the items inside each section. */}
       <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-4 pb-6 space-y-6 [scrollbar-gutter:stable]">
         {totalShown === 0 ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-400">{emptyText}</p>

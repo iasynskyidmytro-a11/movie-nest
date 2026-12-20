@@ -3,7 +3,7 @@
 // are skipped would look like tests that passed.
 //
 // This only asks whether an address was given. Whether that database may be
-// used at all is decided, as before, by `lib/test-database-guard.ts` in each
+// used at all is decided by `lib/test-database-guard.ts` in each
 // test file.
 export default function requireTestDatabase(): void {
     if (process.env.TEST_DATABASE_URL) return;

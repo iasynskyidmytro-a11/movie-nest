@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Module mocks (hoisted) ───────────────────────────────────────────────────
-
 vi.mock('@/lib/prisma', () => ({
     prisma: {
         person: {
@@ -99,13 +97,13 @@ describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () =>
         await refreshPersonCache(42);
 
         // Transaction queued exactly one person.update with tmdbDeletedAt: null
-        // alongside the fresh details. Mirrors refreshMediaItem's Amendment 2
-        // invariant: every 200 path writes null regardless of prior state.
+        // alongside the fresh details. As in refreshMediaItem, every 200 path
+        // writes null regardless of prior state.
         expect(prisma.person.update).toHaveBeenCalledTimes(1);
         const updateArg = vi.mocked(prisma.person.update).mock.calls[0][0];
         expect(updateArg.where).toEqual({ tmdbPersonId: 42 });
         expect(updateArg.data.tmdbDeletedAt).toBeNull();
-        // Existing transaction structure preserved (details + wipe + insert).
+        // The transaction holds details + wipe + insert.
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
         expect(prisma.personCredit.deleteMany).toHaveBeenCalledTimes(1);
         expect(prisma.personCredit.createMany).toHaveBeenCalledTimes(1);
@@ -122,7 +120,6 @@ describe('refreshPersonCache — transient errors do NOT soft-delete', () => {
     it.each([401, 429, 500, 503])('TMDb answers %i: tmdbDeletedAt is left alone, nothing is written, the failure is logged', async (status) => {
         vi.mocked(getPersonDetails).mockRejectedValue(new TmdbHttpError(status, '/person/42'));
 
-        // Spy on console.error so we can assert the log without printing it.
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await refreshPersonCache(42);
         const logged = errSpy.mock.calls.length;

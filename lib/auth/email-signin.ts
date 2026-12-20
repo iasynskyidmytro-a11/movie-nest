@@ -45,8 +45,6 @@ const STALE_ROW_MS = 24 * 60 * 60 * 1000;
 
 const CODE_PATTERN = /^\d{6}$/;
 
-// ── hashing ──────────────────────────────────────────────────────────────────
-
 function codeKey(): Buffer {
     const secret = process.env.NEXTAUTH_SECRET;
     if (!secret) throw new Error("[email-signin] NEXTAUTH_SECRET is not set");
@@ -77,8 +75,6 @@ function sameHash(a: string, b: string): boolean {
 function isUniqueViolation(err: unknown): boolean {
     return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
-
-// ── issuing ──────────────────────────────────────────────────────────────────
 
 export type IssueResult =
     | { ok: true; email: string; code: string; token: string; expiresAt: Date }
@@ -170,8 +166,6 @@ export async function issueEmailSignIn(rawEmail: string): Promise<IssueResult> {
 
     return { ok: true, email, code, token, expiresAt };
 }
-
-// ── redeeming ────────────────────────────────────────────────────────────────
 
 export type RedeemFailure = "invalid" | "expired" | "locked";
 
@@ -330,8 +324,6 @@ export async function redeemEmailSignInByToken(rawToken: string): Promise<Redeem
     const user = await consume(row, { tokenHash }, now);
     return user ? { ok: true, user } : { ok: false, reason: "invalid" };
 }
-
-// ── email ────────────────────────────────────────────────────────────────────
 
 /** Sends the code and the link. Throws a `MailSendError` when the mail was not sent, or may not have been. */
 export async function sendSignInEmail(

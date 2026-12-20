@@ -108,8 +108,6 @@ describe("logOut - edge cases", () => {
     });
 });
 
-// ── sign out from all devices ────────────────────────────────────────────────
-
 describe("logOutEverywhere - the normal case", () => {
     it("ends all sessions on the server first, and only then lets NextAuth clear the cookie", async () => {
         const result = await logOutEverywhere();

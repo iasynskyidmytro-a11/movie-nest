@@ -74,8 +74,8 @@ interface MediaListProps {
     // How many titles pass the filters, before the search.
     filterCount: number;
     // Full unfiltered library size (Nest or Wishlist depending on mode): the
-    // denominator for the "Showing X / Y" indicator so the user can see how
-    // much the filters trimmed.
+    // second number of the count in the search field ("150 / 214 in Nest"), so
+    // the user can see how much the filters trimmed.
     totalCount: number;
     selectedId: string | null;
     // Opens a title; the list goes to its page.
@@ -189,7 +189,7 @@ export function MediaList({
 
     // Rows glide into place only after a small change on the same page
     // (delete, move, Undo); a sort, a filter, a search or another page
-    // replaces them as before. When the window makes room for more or fewer
+    // replaces them. When the window makes room for more or fewer
     // of them, they are there or gone at once.
     const pageIds = paginatedMedia.map((m) => m.id);
     const pageKey = pageIds.join("|");
@@ -261,7 +261,6 @@ export function MediaList({
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
             if (editMode !== null) {
-                // ── Edit mode: cursor + Enter to toggle ─────────────────
                 if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return;
                 if (media.length === 0) return;
 
@@ -287,7 +286,6 @@ export function MediaList({
                 return;
             }
 
-            // ── Normal mode: arrows change right-pane selection ─────────
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
             e.preventDefault();
 
@@ -339,12 +337,6 @@ export function MediaList({
 
     return (
         <div className={LIST_PANE}>
-            {/* The header: one row. The search field carries the count ("214
-                in Nest", or "150 / 214 in Nest" when filters or the search
-                trim it). Then the sort and the two bulk-edit entries as icon
-                buttons named in their tooltips; in an edit mode they give way
-                to the mode's own buttons (Save, or Move N) and an X that
-                cancels. Actions sit here, next to the data they operate on. */}
             <div className="flex items-center gap-2 mb-2">
                 <div className={LIST_SEARCH_FIELD}>
                     <Search className="w-4 h-4 shrink-0 text-gray-400 dark:text-zinc-500" aria-hidden />
@@ -612,8 +604,6 @@ export function MediaList({
                                         ease: "easeOut",
                                         layout: { duration: animateRows ? 0.25 : 0, ease: "easeOut" },
                                     }}
-                                    // The open title: a bar in the accent colour at the left and
-                                    // a light tint, like the cards of the details pane.
                                     className={`${LIST_ROW} ${editMode ? 'py-[calc(2.5*var(--design-px))]' : 'py-[calc(4.5*var(--design-px))]'} text-gray-800 dark:text-gray-200 ${
                                         showSingleHighlight
                                             ? LIST_ROW_OPEN

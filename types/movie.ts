@@ -71,7 +71,6 @@ export interface MovieFromSearch {
   // Franchise reference: the slim shape for movies in a TMDb collection, null
   // for standalone films and all TV. Drives the MediaDetails Franchise row.
   collectionJson?: CollectionJson | null;
-  // Trailer metadata
   trailerSite?:        string | null;
   trailerKey?:         string | null;
   trailerType?:        string | null;

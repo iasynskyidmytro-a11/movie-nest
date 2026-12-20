@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, type Mock as MockOf } from 'vitest';
 
-// Mocks must be declared before importing the SUT so vi can hoist them.
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     mediaItem: {
@@ -112,7 +111,6 @@ describe('buildYearSnapshot', () => {
     expect(mockedDiscover).toHaveBeenNthCalledWith(5, { year: 1995, sort: 'rating', page: 5, voteCountGte: 100 });
     expect(mockedDiscover).toHaveBeenNthCalledWith(6, { year: 1995, sort: 'votes', page: 1, voteCountGte: 100 });
 
-    // createMany called once with 100 rows; ranks 1..100; ids 1..100; mediaType movie.
     expect(mockedCreateMany).toHaveBeenCalledTimes(1);
     const createCall = mockedCreateMany.mock.calls[0][0];
     expect(createCall.data).toHaveLength(100);
@@ -127,8 +125,6 @@ describe('buildYearSnapshot', () => {
 
     await buildYearSnapshot({ year: 2000, mediaType: 'movie', sort: 'revenue' });
 
-    // Both deleteMany and createMany are passed through $transaction together —
-    // not as standalone awaits. Verify the transaction received both ops.
     expect(mockedTransaction).toHaveBeenCalledTimes(1);
     expect(mockedDeleteMany).toHaveBeenCalledTimes(1);
     expect(mockedCreateMany).toHaveBeenCalledTimes(1);
@@ -164,7 +160,6 @@ describe('buildYearSnapshot', () => {
 
     expect(result).toMatchObject({ skipped: false, candidates: 27, inserted: 27 });
 
-    // Discover called twice — page 3 never requested because page 2 was short.
     expect(mockedDiscover).toHaveBeenCalledTimes(2);
 
     const createCall = mockedCreateMany.mock.calls[0][0];
@@ -198,7 +193,6 @@ describe('buildYearSnapshot', () => {
 
     const createCall = mockedCreateMany.mock.calls[0][0];
     const insertedTmdbIds = createCall.data.map((r) => r.tmdbId);
-    // No duplicates in the inserted set.
     expect(new Set(insertedTmdbIds).size).toBe(insertedTmdbIds.length);
     // Ranks are dense 1..35 — no gaps left from deduped slots.
     const ranks = createCall.data.map((r) => r.rank);
@@ -242,16 +236,14 @@ describe('buildYearSnapshot', () => {
 
     const result = await buildYearSnapshot({ year: 1920, mediaType: 'movie', sort: 'revenue' });
 
-    // 5 fetched from TMDB, 3 left after the filter.
     expect(result).toMatchObject({ skipped: false, candidates: 5, inserted: 3 });
 
-    // The findMany that backed the filter received the right WHERE clause.
     const findManyCall = mockedMediaFindMany.mock.calls[0][0];
     expect(findManyCall.where).toEqual({
       tmdbId:        { in: [101, 102, 103, 104, 105] },
       mediaType:     'movie',
       revenue:       { gt: 0 },
-      tmdbDeletedAt: null,   // Step 7: discovery filter on snapshot creation
+      tmdbDeletedAt: null,   // discovery filter on snapshot creation
     });
 
     // Only 3 rows inserted, ranks dense 1..3 (no holes from filtered ids),
@@ -268,17 +260,12 @@ describe('buildYearSnapshot', () => {
 
     await buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'rating' });
 
-    // No revenue filter for rating sort — findMany was never called from
-    // the revenue-filter branch (it may still be called by other code
-    // paths in the test setup, but not for the filter purpose).
+    // In buildYearSnapshot only the revenue filter calls mediaItem.findMany.
     expect(mockedMediaFindMany).not.toHaveBeenCalled();
 
-    // All 3 candidates pass through to the snapshot.
     const createCall = mockedCreateMany.mock.calls[0][0];
     expect(createCall.data).toHaveLength(3);
   });
-
-  // ─── TV branch ─────────────────────────────────────────────────────────────
 
   it('Case TV-1: tv branch calls discoverTVByDecade with decade arg, not discoverMoviesByYear', async () => {
     mockedDiscoverTV.mockResolvedValueOnce(makeDiscoverPage(20, 1));
@@ -339,8 +326,6 @@ describe('buildYearSnapshot', () => {
     expect(mockedGetOrCreate).toHaveBeenCalledWith(556, 'tv');
   });
 });
-
-// ─── getTopMoviesByYear ───────────────────────────────────────────────────────
 
 function makeMediaItem(overrides: Partial<{
   tmdbId: number; title: string; tmdbRating: number; tmdbVoteCount: number; revenue: bigint;
@@ -409,7 +394,6 @@ describe('getTopMoviesByYear', () => {
       { tmdbId: 2, rank: 2 }, // MediaItem missing for this id
       { tmdbId: 3, rank: 3 },
     ]);
-    // Only ids 1 and 3 returned — id 2 is missing.
     mockedMediaFindMany.mockResolvedValueOnce([
       makeMediaItem({ tmdbId: 1 }),
       makeMediaItem({ tmdbId: 3 }),
@@ -482,7 +466,7 @@ describe('getTopMoviesAllTime', () => {
     expect(call.where).toEqual({
       mediaType:     'movie',
       tmdbVoteCount: { gte: 5000 },
-      tmdbDeletedAt: null,   // Step 7: discovery filter
+      tmdbDeletedAt: null,   // discovery filter
     });
     expect(call.orderBy).toEqual([
       { tmdbVoteCount: 'desc' },
@@ -507,7 +491,7 @@ describe('getTopMoviesAllTime', () => {
     expect(call.where).toEqual({
       mediaType:     'movie',
       revenue:       { not: null },
-      tmdbDeletedAt: null,   // Step 7: discovery filter
+      tmdbDeletedAt: null,   // discovery filter
     });
     expect(call.orderBy).toEqual([
       { revenue: 'desc' },

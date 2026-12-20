@@ -17,9 +17,6 @@ import { API_ROUTES, handlersOf, requestTo, ROUTE_CONTEXT, fetchOutOfReach, type
  * The choice is per method, not per file: in one file GET can answer with
  * catalog data and PATCH with the account's. One wrapped function does not
  * cover its neighbours.
- *
- * Originally only the session list set the header; every other per-user
- * answer was sent with no `Cache-Control` at all.
  */
 
 // ── Shared: nothing of the account in the answer ────────────────────────────

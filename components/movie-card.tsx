@@ -23,8 +23,8 @@ type Props = {
   // `wasInLibrary` would be wrong, so the parent refuses the mutation.
   mutationDisabled?: boolean;
   // Dense variant:
-  //   `view='list'`: half-height row (h-52 → h-28) for the franchise films
-  //   list, without the plot row and with tighter padding.
+  //   `view='list'`: half-height row (h-52 → h-28), without the plot row and
+  //   with tighter padding.
   //   `view='grid'`: narrow poster cards (the /people filmography, seven in
   //   a row): smaller hover buttons with short labels ("Nest", "Planned",
   //   "Details"), since the full ones wrap under ~240px; tooltips and
@@ -53,8 +53,8 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
   const type        = movie.mediaType === 'tv' ? 'series' : movie.mediaType === 'movie' ? 'movie' : movie.type ?? null;
 
   // "Owned" tint, list view ONLY: a soft emerald wash for Nest titles (sky
-  // for Planned), like FilmoCard on /people, so a quick scroll-scan picks
-  // out library items without reading each badge.
+  // for Planned), so a quick scroll-scan picks out library items without
+  // reading each badge.
   const isInNest = isAdded && !isInWishlist;
 
   const cleanPlot = plot && plot !== 'N/A' ? plot : null;
@@ -62,9 +62,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
   const [imgError, setImgError] = React.useState(false);
   const [nestAdded, setNestAdded] = React.useState(false);
   const [wishAdded, setWishAdded] = React.useState(false);
-  // Failure-overlay flag: shows a red X for ~1s when the mutation is
-  // refused (`mutationDisabled === true`). Mutually exclusive with the
-  // green-check overlays in `handleAdd…` below.
   const [addBlocked, setAddBlocked] = React.useState(false);
 
   function handleAddToNest() {
@@ -100,7 +97,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
     const nestLabel = compact ? 'Nest' : isInWishlist ? 'Move to Nest' : 'Add to Nest';
     return (
       <div className="group relative aspect-[2/3] overflow-hidden rounded-xl bg-gray-100 dark:bg-zinc-950 ring-1 ring-gray-200 dark:ring-zinc-800/80 shadow-sm hover:shadow-xl hover:ring-2 hover:ring-indigo-400 dark:hover:ring-amber-400/60 transition-all duration-300">
-        {/* Added confirmation overlay — flashes briefly on success */}
         <AnimatePresence>
           {(nestAdded || wishAdded) && (
             <motion.div
@@ -122,9 +118,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           )}
         </AnimatePresence>
 
-        {/* Blocked-mutation overlay — same shape/timing as the success
-            overlay above but red bg + X icon. Fires when `mutationDisabled`
-            is true (e.g. library status unavailable on /discover). */}
         <AnimatePresence>
           {addBlocked && (
             <motion.div
@@ -174,7 +167,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           </div>
         )}
 
-        {/* Bottom info — title + year + rating, always visible */}
         <div className="absolute inset-x-0 bottom-0 z-10 px-3 pb-2.5 pt-6">
           <h3 className="text-sm font-bold text-white tracking-tight leading-tight line-clamp-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
             {title || 'Untitled'}
@@ -207,13 +199,10 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
             the user actually hovers and the buttons fade in. */}
         <div className="absolute inset-0 z-20 flex items-center justify-center opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-200">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-[1px]" />
-          {/* Title — pinned to the top of the card on hover */}
           <h3 className="absolute top-2 inset-x-0 px-3 text-center text-base font-bold text-white tracking-tight leading-tight line-clamp-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
             {title || 'Untitled'}
           </h3>
-          {/* Action stack */}
           <div className="relative flex flex-col gap-2 w-[80%] max-w-[13.75rem]">
-            {/* Primary slot — In Nest label OR Move/Add to Nest */}
             {showAddNestLabel ? (
               <LibraryBadge state="in-nest" variant={compact ? "overlayCompact" : "overlay"} />
             ) : (
@@ -236,7 +225,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
               </button>
             )}
 
-            {/* Secondary slot — only when not yet in Nest */}
             {!showAddNestLabel &&
               (showWishlistLabel ? (
                 <LibraryBadge state="in-wishlist" variant={compact ? "overlayCompact" : "overlay"} />
@@ -260,7 +248,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
                 </button>
               ))}
 
-            {/* Tertiary slot — View Details (only when handler provided) */}
             {onViewDetails && (
               <button
                 type="button"
@@ -305,8 +292,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
         )}
       </AnimatePresence>
 
-      {/* Blocked-mutation overlay (list view) — see grid view above for
-          rationale. Red bg + X icon, same timing as the success overlay. */}
       <AnimatePresence>
         {addBlocked && (
           <motion.div
@@ -361,12 +346,10 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
         )}
       </div>
 
-      {/* Content */}
       <div className={`flex-1 min-w-0 flex flex-col justify-between ${compact ? 'p-2' : 'p-4'} overflow-hidden`}>
 
-        {/* Row 1: title + rating (default mode); title-only in compact —
-            rating gets moved to row 2 after the type badge to free a line
-            for the cramped half-height card. */}
+        {/* In compact mode the rating sits after the type badge below, to free a
+            line for the cramped half-height card. */}
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-bold text-base text-gray-900 dark:text-white leading-snug line-clamp-2">
             {title || 'Untitled'}
@@ -381,7 +364,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           ))}
         </div>
 
-        {/* Row 2: year + type (+ rating in compact mode) */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-gray-500 dark:text-zinc-400">
           {year && year !== 'N/A' && (
             <span className="font-semibold text-gray-700 dark:text-zinc-300">{year}</span>
@@ -401,7 +383,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           ))}
         </div>
 
-        {/* Row 3: plot — hidden in compact mode (no vertical room) */}
         {!compact && (
           <div className="flex-1 overflow-hidden my-1">
             {cleanPlot ? (
@@ -414,10 +395,7 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           </div>
         )}
 
-        {/* Row 4: buttons */}
         <div className="flex items-center justify-between gap-2">
-          {/* Left: View Details — same place in both modes; compact
-              uses tighter sizing to fit the half-height card. */}
           <div>
             {onViewDetails && (
               <Button
@@ -431,7 +409,6 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
               </Button>
             )}
           </div>
-          {/* Right: Nest / Wishlist actions */}
           <div className="flex gap-2">
             {isAdded && !isInWishlist ? (
               <LibraryBadge state="in-nest" variant="inline" />

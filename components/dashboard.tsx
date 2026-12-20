@@ -223,7 +223,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
         // unique per libraryId, cleared on hydration finally.
         latestStatusRef.current.set(libraryId, event.nextStatus);
 
-        // Pure helpers in `lib/dashboard-deep-dive-sync.ts` (unit-tested).
         // MovieFromSearch carries only inWatchList + inWishList.
         const changes = statusToDashboardWireFields(event.nextStatus);
         const belongsHere = belongsToDashboardMode(event.nextStatus, mode);
@@ -626,7 +625,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
         if (editMode !== 'watchlist') return;
         const { toAdd, toRemove } = editDiff;
         if (toAdd.length === 0 && toRemove.length === 0) {
-            // No-op save — just exit edit mode.
             setEditMode(null);
             return;
         }
@@ -642,7 +640,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
         // change. A derived status would falsely tell other surfaces that a
         // watched Nest item left the Nest.
 
-        // Optimistic flip in both stores.
         setLocalMedia(prev => prev.map(m => {
             if (snapshot.has(m.id)) {
                 const target = !snapshot.get(m.id)!;
@@ -689,7 +686,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
             router.refresh();
         } catch (error) {
             console.error('Bulk watchlist sync failed:', error);
-            // Roll back both stores to snapshotted values.
             setLocalMedia(prev => prev.map(m =>
                 snapshot.has(m.id) ? { ...m, inWatchList: snapshot.get(m.id)! } : m,
             ));
@@ -730,7 +726,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
             return next;
         });
         openTitle(nextSelected);
-        // Removed from the library entirely.
         publishStatus(id, STATUS_NONE);
         toast({ title: 'Deleted', description: `"${removed.title}" removed from your ${mode === 'nest' ? 'Nest' : 'Planned list'}.` });
 
@@ -760,7 +755,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 });
             }
             view.putBack();
-            // Rollback — restore the pre-delete bucket status app-wide.
             publishStatus(id, STATUS_THIS_BUCKET);
             toast({ variant: 'destructive', title: 'Failed to delete', description: 'Please try again.' });
         }
@@ -826,8 +820,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
             // Refresh route cache after bucket membership changes so browser
             // Back cannot restore stale Nest/Wishlist snapshots.
             router.refresh();
-            // Success — now collapse edit mode, which unmounts the
-            // confirmation dialog (its open/spinner state lives there).
             setEditMode(null);
             toast({
                 title: `Moved to ${dest}`,
@@ -857,7 +849,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
                 return next;
             });
             view.putBack();
-            // Rollback — restore the pre-move bucket status for each id.
             for (const id of ids) publishStatus(id, STATUS_THIS_BUCKET);
             toast({
                 variant: 'destructive',
@@ -1034,7 +1025,6 @@ export function Dashboard({ media, mode }: DashboardProps) {
         '30d': 2_592_000_000,
     };
 
-    // Base: type filter only
     const typeFilteredMedia = useMemo(() => {
         switch (selectedFilter) {
             case "movies":    return localMedia.filter((m) => resolveType(m) === "movie");
@@ -1111,17 +1101,12 @@ export function Dashboard({ media, mode }: DashboardProps) {
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [typeFilteredMedia, directorFilter, starsFilter, genreFilter, yearFilter]);
 
-    // Final result: all filters applied
     const filteredMedia = useMemo(() => {
         return applyFilters(typeFilteredMedia, { director: directorFilter, stars: starsFilter, genre: genreFilter, year: yearFilter, franchise: franchiseFilter });
     }, [typeFilteredMedia, directorFilter, starsFilter, genreFilter, yearFilter, franchiseFilter]);
 
     // filteredMedia + title search: what the list shows. matchesSearch ignores
     // diacritics and case ("Leon" finds "Léon").
-    //
-    // TEMP: no debounce (checking whether the debounce itself caused input
-    // lag). Debounce the term again if profiling shows matchesSearch
-    // is the hot path on large libraries.
     const searchFilteredMedia = useMemo(() => {
         if (!searchTerm.trim()) return filteredMedia;
         return filteredMedia.filter((m) =>

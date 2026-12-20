@@ -82,7 +82,7 @@ interface FranchisesDetailPaneProps {
 const COMPACT_FROM = 10;
 // Where "Add N missing to ..." puts the films.
 type BulkTarget = 'planned' | 'nest';
-// How many "Add N missing to Planned" requests run at once.
+// How many "Add N missing to ..." requests run at once.
 const BULK_CONCURRENCY = 3;
 
 const PANE_SURFACE =
@@ -93,8 +93,6 @@ const PANE_SURFACE =
 const ON_FRAME_TEXT =
   '[text-shadow:0_0_6px_rgba(255,255,255,0.9)] dark:[text-shadow:0_1px_3px_rgba(0,0,0,0.8)]';
 
-// The release date and the time left: lib/release-date-labels.ts, shared
-// with the DeepDive franchise window.
 const yearOf = (p: { releaseDate: string | null }) =>
   p.releaseDate && RELEASE_DATE_RE.test(p.releaseDate) ? p.releaseDate.slice(0, 4) : 'TBA';
 
@@ -420,8 +418,6 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
       </div>
 
       <div className="px-6 pb-6">
-        {/* Overview beside the poster's lower part: two lines, "More" for
-            the rest. */}
         <div className="ml-[10.375rem] min-h-[2.75rem] pt-2.5">
           {current?.overview ? (
             <p className={`text-sm text-gray-600 dark:text-zinc-400 ${overviewOpen ? '' : 'line-clamp-2'}`}>
@@ -455,7 +451,6 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
 
         {current && views.length > 0 && (
           <>
-            {/* What the dots mean, with counts, and the batch add. */}
             <div className="mt-3 mb-1 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-zinc-400">
                 <span className="inline-flex items-center gap-1.5"><StatusDot kind="nest" small />In Nest {inNest}</span>
@@ -494,14 +489,10 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
               )}
             </div>
 
-            {/* The timeline: a line at the left, the year and a status dot
-                on it for every film. */}
             <div className="relative mt-2 pl-[7rem] before:absolute before:left-[5.625rem] before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-400 dark:before:bg-zinc-600">
               {views.map((v, i) => (
                 <div key={v.tmdbId}>
                   {i > 0 && (
-                    // Between two films: a thin rule across the film column;
-                    // the timeline's line at the left stays unbroken.
                     <div className={`h-px bg-gray-200 dark:bg-zinc-700/50 ${compact ? 'my-0.5' : 'my-1'}`} aria-hidden />
                   )}
                   <TimelineItem

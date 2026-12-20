@@ -11,8 +11,6 @@ import {
 import { Button } from '@/components/ui/button';
 import type { ProgressEntry, ImportSummary } from '@/components/bulk-import/bulk-import-types';
 
-// ── Step 3: Progress + summary ───────────────────────────────────────────────
-
 export function Step3Progress({
   total,
   done,
@@ -61,8 +59,6 @@ export function Step3Progress({
         </div>
       )}
 
-      {/* `divide-y` hairlines keep a wrapped title visually tied to its own
-          status pill on the right. */}
       {/* `[scrollbar-gutter:stable]` reserves vertical space for the
           scrollbar even before it appears, so the log content doesn't
           shift sideways when the first overflowing row arrives. */}

@@ -101,13 +101,10 @@ describe("GET /session-expired - the session is valid after all", () => {
     });
 });
 
-// ── Where the redirects point ───────────────────────────────
-//
 // The address a request knows about itself is the address the SERVER
-// listens on. Behind a reverse proxy that is an internal one: on the stand
-// of 2026-12-05 the app ran on port 3101 behind a proxy on 3100, and a
-// browser whose session had ended was sent to http://localhost:3101/login.
-// The answer is a relative `Location` now: no address is built at all.
+// listens on. Behind a reverse proxy that is an internal one, and a redirect
+// built from it would send the browser there. The answer is a relative
+// `Location`: no address is built at all.
 
 describe("GET /session-expired - where the redirects point", () => {
     /** What Next.js hands the route behind a proxy: its own host and port, whatever the visitor typed. */

@@ -77,7 +77,6 @@ export const GET = noStore(async function GET(request: Request) {
     limit = parsed;
   }
 
-  // ─── Snapshot path (DB-first) ───────────────────────────────────────────────
   let snapshot: RankingSnapshotEntry[] | null;
   try {
     snapshot = await getTopMoviesByYear({ year, mediaType: 'movie', sort, limit });
@@ -96,9 +95,7 @@ export const GET = noStore(async function GET(request: Request) {
     }
   }
 
-  // ─── Fallback path (TMDB discover) ──────────────────────────────────────────
-  // Reached only when no snapshot rows exist for (year, sort). Backfill
-  // covers 1874→current; expected fallback triggers are future years and
+  // Reached only when no snapshot rows exist for (year, sort): future years and
   // brand-new years not yet rebuilt.
   console.warn('Fallback to TMDB discover:', year, sort);
   try {
@@ -109,7 +106,6 @@ export const GET = noStore(async function GET(request: Request) {
   }
 });
 
-// ─── Snapshot → TopMovieItem[] ────────────────────────────────────────────────
 async function respondFromSnapshot(
   userId: string,
   yearRaw: string,
@@ -134,7 +130,7 @@ async function respondFromSnapshot(
 // For a (year, sort) without a snapshot, e.g. a future year typed into the
 // URL. TMDB /discover/movie returns 20 rows per page and only page 1 is
 // fetched, so `limit=100` yields at most 20 items: acceptable for a degraded
-// path; paginate here if a full Top 100 is ever needed.
+// path.
 async function respondFromTmdbDiscover(
   userId: string,
   yearRaw: string,

@@ -8,9 +8,7 @@ export type Step = 'pick' | 'review' | 'progress';
 export interface EditableItem extends ImportItem {
   /** Synthetic stable id since ImportItem itself doesn't have one. */
   rowId: string;
-  /** Whether this row is included in the import. */
   selected: boolean;
-  /** Per-row destination — defaults to 'nest', user can change. */
   destination: 'nest' | 'wishlist';
   /**
    * The parser's output at row creation, never mutated. Marks user edits

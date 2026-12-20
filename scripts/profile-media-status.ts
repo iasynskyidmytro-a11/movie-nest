@@ -122,7 +122,6 @@ function main() {
     rows.push(cells);
   }
 
-  // Simple aligned table.
   const widths = header.map((h, i) =>
     Math.max(h.length, ...rows.map((r) => r[i].length)),
   );

@@ -1,8 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { runRegionDetectionOnce } from '@/lib/region-detect-once';
 
-// ── In-memory Storage stub ────────────────────────────────────────────────────
-
 function makeStorage(initial: Record<string, string> = {}) {
     const store = new Map(Object.entries(initial));
     return {
@@ -65,8 +63,6 @@ describe('runRegionDetectionOnce', () => {
 
         await runRegionDetectionOnce(storage, detect, patch);
 
-        // Neither side-effect runs when we've already attempted detection
-        // in this session.
         expect(detect).not.toHaveBeenCalled();
         expect(patch).not.toHaveBeenCalled();
         expect(storage._get(KEY)).toBe('1');

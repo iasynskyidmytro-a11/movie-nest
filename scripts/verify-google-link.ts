@@ -114,7 +114,6 @@ async function main() {
             check("…no duplicate account for the address", (await prisma.user.count({ where: { email } })) === 1);
         }
 
-        // ── cleanup ────────────────────────────────────────────────────────
         const users = await cleanup();
         const linksLeft = await prisma.account.count({ where: { providerAccountId: { startsWith: `${TAG}-` } } });
         console.log(`cleanup: removed ${users.count} throwaway accounts, links left behind: ${linksLeft}`);

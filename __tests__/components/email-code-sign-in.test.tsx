@@ -355,8 +355,6 @@ describe("sign-in form - on the code step", () => {
     });
 });
 
-// ── Sign-in by email cannot be checked right now ──────────────────────────────
-//
 // A limit's store or the database did not answer. The server refuses (503
 // for the email, a refused sign-in for the code); the form says so in one
 // neutral sentence - no countdown (no time is known), and nothing about the

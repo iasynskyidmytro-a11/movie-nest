@@ -25,8 +25,6 @@ import type { TmdbList, TmdbListItem } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
-// ─── CLI ──────────────────────────────────────────────────────────────────────
-
 interface CliArgs {
   start:   number;
   end:     number;
@@ -69,8 +67,6 @@ function parseArgs(argv: string[]): CliArgs {
   return out;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -104,8 +100,6 @@ function wouldEnrich(existing: MediaItem): boolean {
     existing.trailerKey    == null
   );
 }
-
-// ─── Main ─────────────────────────────────────────────────────────────────────
 
 interface Stats {
   candidates: number;
@@ -205,9 +199,8 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
       stats.failed++;
     }
 
-    // Small breather between TMDb calls. The discover endpoint is cached for
-    // 24h via Next.js fetch revalidation, but per-movie details/videos still
-    // hit TMDb on cache misses. Sequential + 100ms is well under any rate cap.
+    // Small breather between TMDb calls. Sequential + 100ms is well under any
+    // rate cap.
     await sleep(100);
   }
 

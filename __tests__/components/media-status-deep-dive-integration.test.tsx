@@ -10,22 +10,14 @@ import {
 import { DeepDiveProvider, useDeepDive } from '@/contexts/deep-dive-context';
 import type { TDeepDiveEntry } from '@/types/deep-dive';
 
-// Store ↔ DeepDive integration (Phase F release-prep).
+// Store ↔ DeepDive integration.
 //
-// The pure stack-patch function `applyMovieStatusToStack` is already
-// unit-tested (deep-dive-identity.test.ts). What that does NOT cover is
-// the WIRING: that `DeepDiveProvider` actually subscribes to the
-// app-level store on mount and routes `store.setStatus` fan-out into
-// its `setStack(applyMovieStatusToStack(...))`. This test mounts the
-// REAL provider stack (`MediaStatusProvider` > `DeepDiveProvider`),
-// pushes entries, calls `store.setStatus(...)`, and asserts the cached
-// stack entries were patched — exercising the integration seam, not a
-// re-implementation of it.
-//
-// No mocking required: both providers are React-only over pure helpers
-// (no next/navigation, no fetch). This is the "nearest full
-// integration seam" the Phase F brief asked for, and it is light
-// enough to mount directly.
+// `applyMovieStatusToStack` has its own unit tests
+// (deep-dive-identity.test.ts). What they do NOT cover is the WIRING: that
+// `DeepDiveProvider` subscribes to the app-level store on mount and routes
+// the `store.setStatus` fan-out into `applyMovieStatusToStack`. So the REAL
+// providers are mounted. Nothing is mocked: both are React-only over pure
+// helpers (no next/navigation, no fetch).
 //
 // Stack setup is driven by an explicit "setup" button (a click, which the
 // testing library runs under `act`) rather than a mount effect, so every
@@ -90,7 +82,6 @@ describe('Store ↔ DeepDive integration', () => {
   it('store.setStatus patches the matching movie stack entry via the provider subscription', () => {
     renderAndSetup();
 
-    // Pre-mutation: movie/603 entry has no initialStatus yet.
     expect(screen.getByText('movie-entry movie/603 initialStatus=null')).toBeTruthy();
 
     mutate();

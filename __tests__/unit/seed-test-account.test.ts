@@ -96,10 +96,9 @@ describe('assertSafeDatabaseUrl — refuses prod / non-local DATABASE_URL', () =
     });
 });
 
-// Regression tests for the check this script had until 2026-11-23. It looked
-// for "@localhost" / "@db" as a pattern in the text of DATABASE_URL, so every
-// URL below was ACCEPTED although its real host is remote or the setup is
-// inconsistent.
+// A check that looks for "@localhost" / "@db" as a pattern in the text of
+// DATABASE_URL would ACCEPT every URL below, although its real host is remote
+// or the setup is inconsistent.
 describe('assertSafeDatabaseUrl — the old text-pattern check could be bypassed', () => {
 
     it('"@localhost" inside the password does not make a remote database local', () => {

@@ -216,10 +216,6 @@ class MemoryStore implements RateLimitStore {
 //   memory    this process only (development, tests)
 //   postgres  shared by all instances, survives restarts (production)
 //
-// (Originally there was a third one, an older Redis store: it let every
-// request through when Redis failed and production refused it. Removed on
-// 2026-12-18 - `ARCHITECTURE_DECISIONS.md`.)
-//
 // Built on first use, not at import: a build loads this module too, and
 // must neither read the server's settings nor open a connection.
 // ---------------------------------------------------------------------------
