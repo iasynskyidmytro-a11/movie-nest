@@ -87,6 +87,11 @@ const strictTransportSecurity = {
 
 /** @type {(phase: string) => import('next').NextConfig} */
 module.exports = (phase) => ({
+  // Set by the browser tests alone (__tests__/e2e/stand.ts): their build goes
+  // beside the usual one and does not replace it. `next build` and server.js
+  // have to be given the same folder. tsconfig.json names the types of that
+  // build as well, or Next.js writes them there by itself.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
   // Do not name the framework to every visitor (`X-Powered-By: Next.js`).
   poweredByHeader: false,

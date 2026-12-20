@@ -15,11 +15,13 @@
     // check reads, so that a session or a route has the same type in both.
     "next-env.d.ts",
     "next-auth.d.ts",
-    // Tests, their helpers and fixtures, and the Vitest configuration.
+    // Tests, their helpers and fixtures, and the configuration of Vitest and
+    // of Playwright.
     // Application files come in through what these import.
     "__tests__/**/*.ts",
     "__tests__/**/*.tsx",
-    "vitest.config.mts"
+    "vitest.config.mts",
+    "playwright.config.mts"
   ],
   "exclude": [
     "node_modules"

@@ -409,10 +409,10 @@ Plan/history: `docs/plans/FAILURE_PATH_FIXES_REGION_AND_PERSON.md`.
   rows they are shown only by two scripts run by hand,
   `scripts/verify-google-link.ts` and the Google part of
   `scripts/verify-email-signin.ts`, which no check includes.
-- No committed end-to-end suite. UI changes rely on manual
-  verification; the browser checks of 2026-11-22/23 were run from
-  throwaway scripts. Rules for such checks:
-  `docs/agent-operations/TESTING_STRATEGY.md → Browser checks`.
+- The browser tests cover the main journeys only, in Chromium. Other UI
+  changes, and the look of every page, rely on manual verification. Both:
+  `docs/agent-operations/TESTING_STRATEGY.md → Browser tests, Browser
+  checks`.
 
 ---
 

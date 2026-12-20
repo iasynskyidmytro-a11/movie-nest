@@ -1,0 +1,53 @@
+import { resetLibrary } from "./catalogue";
+import { expect, test, type Page } from "./test";
+
+const TITLE = "Voyage to the Lighthouse";
+
+/** Its row in the list. A message about the title is a list item as well, but does not begin with it. */
+const row = (page: Page) => page.getByRole("listitem").filter({ hasText: new RegExp(`^${TITLE}`) });
+
+/** The page shows a change before the server has confirmed it. This waits for the answer, so that a reload shows what was saved. */
+async function saved(page: Page, method: "PATCH" | "DELETE", action: () => Promise<void>): Promise<void> {
+    const answer = page.waitForResponse((response) => response.request().method() === method && response.url().includes("/api/movies/"));
+    await action();
+    expect((await answer).status()).toBe(200);
+}
+
+// High enough that the message of one step does not lie over the buttons of the next.
+test.use({ viewport: { width: 1920, height: 945 } });
+test.beforeEach(resetLibrary);
+
+test("a title is found, added to Nest, moved to Planned and back with Undo, moved again and deleted - and each state is the saved one", async ({ page }) => {
+    await page.goto("/discover");
+    await page.getByPlaceholder("Add movie to nest via title...").fill("voyage");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    // Forced, because what appears covers the title: the buttons of the card. The click on one is not forced.
+    await page.getByRole("heading", { name: TITLE }).first().hover({ force: true });
+    await page.getByRole("button", { name: `Add ${TITLE} to Nest` }).click();
+    await expect(page.getByText("Added to Nest!", { exact: true })).toBeVisible();
+
+    // By the link, without a reload: the new title is in the list.
+    await page.getByRole("link", { name: "Nest", exact: true }).click();
+    await row(page).click();
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+
+    await saved(page, "PATCH", () => page.getByRole("button", { name: "Move to Planned" }).click());
+    await expect(row(page)).toHaveCount(0);
+    await saved(page, "PATCH", () => page.getByRole("button", { name: "Undo" }).click());
+    await expect(row(page)).toBeVisible();
+    await page.reload();
+    await expect(row(page)).toBeVisible();
+
+    await row(page).click();
+    await saved(page, "PATCH", () => page.getByRole("button", { name: "Move to Planned" }).click());
+    await page.reload();
+    await expect(page.getByText("60 in Nest")).toBeVisible();
+    await expect(row(page)).toHaveCount(0);
+
+    await page.goto("/wishlist");
+    await row(page).click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await saved(page, "DELETE", () => page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click());
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Your Planned list is empty" })).toBeVisible();
+});
