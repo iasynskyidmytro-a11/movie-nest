@@ -72,7 +72,7 @@ already in the library:
 | Layer | Choice |
 |---|---|
 | Framework | Next.js 16 (App Router, server components), started through the app's own HTTP server `server.js` |
-| UI | React 19, TypeScript 5, Tailwind CSS 3, Radix UI primitives |
+| UI | React 19, TypeScript 6, Tailwind CSS 3, Radix UI primitives |
 | Auth | NextAuth 4 (JWT strategy) plus a server-side session registry |
 | Database | PostgreSQL 16 through Prisma 6 |
 | External API | TMDB |

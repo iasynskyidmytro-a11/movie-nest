@@ -7,7 +7,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     // The tests run in Node.js (package.json "engines"), not in the browsers
-    // the application's `es5` target is written for.
+    // the application's older target is written for.
     "target": "ES2022"
   },
   "include": [

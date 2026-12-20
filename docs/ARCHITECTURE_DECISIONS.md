@@ -409,3 +409,34 @@ every session go with it. No "soft delete" is planned.
   through an emailed link and then a button (`FEATURES.md` § 10).
 - The only way back is a database backup, and a restore brings back
   everything else of that moment as well.
+
+## TypeScript 6, not 7 yet
+
+**Decision.** The project uses TypeScript 6, pinned to an exact version.
+TypeScript 7, the native compiler, is adopted once typescript-eslint
+supports it in a stable release.
+
+**Why.**
+
+- **Typed lint needs the compiler API of TypeScript 6.** The rules about
+  promises and about `any` (`eslint.config.mjs`) read types through
+  typescript-eslint, which accepts TypeScript below 6.1. The API of
+  TypeScript 7 is a different one, and typescript-eslint reaches it only
+  through an experimental backend.
+- **Two compilers side by side** - 6 for lint, 7 for the type check -
+  could disagree about the same code.
+- **Lint is the only obstacle.** `next build` runs the project's own
+  `tsc` and accepts TypeScript 7; Vitest, tsx and Knip do not use the
+  compiler.
+
+**Implications.**
+
+- The move waits for two things: a stable typescript-eslint whose
+  supported range includes TypeScript 7 without the experimental
+  backend, and a version of `eslint-config-next` that allows it.
+- No option that TypeScript 6 deprecates, and no `ignoreDeprecations`:
+  TypeScript 7 refuses them.
+- `target` in `tsconfig.json` stays below `ES2022`. The compiler emits
+  nothing, but esbuild, which compiles the tests and the scripts, reads
+  it: from `ES2022` on it builds class fields in another way than the
+  production build, which looks only at `useDefineForClassFields`.
