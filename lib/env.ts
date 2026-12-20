@@ -55,7 +55,7 @@ export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 // `rateLimitConfig()` runs at server start (`instrumentation.ts`) and on the
 // limiter's first use.
 //
-// A wrong setting (Next.js 16.4.6): the start hook fails, "Failed to prepare
+// A wrong setting (Next.js 16.5.3): the start hook fails, "Failed to prepare
 // server ... [env] ..." is logged at once, naming the variable, and EVERY
 // request then gets a bare 500. The process keeps running, so a platform
 // must notice the 500s (a health check); no crash tells it.
