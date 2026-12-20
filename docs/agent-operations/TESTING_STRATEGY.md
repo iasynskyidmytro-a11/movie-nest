@@ -138,6 +138,19 @@ What has to be known outside it:
   pull request. A run started by hand checks the code whatever was changed
   last. A new job is added to `ci-ok` as well, or nothing notices that it
   failed.
+- **What a merge into `main` needs** is set on GitHub, in the ruleset
+  "Protect main": a pull request, "CI Quality Gate" passed, a branch that is
+  up to date with `main`, and the results of CodeQL without a new alert of
+  the level Error, or High and above for security. GitHub does not apply the
+  condition on CodeQL to the pull requests of Dependabot; the others hold for
+  them too. No approval is asked for. A squash is the only way to merge;
+  `main` cannot be force-pushed or deleted. The gate is found by its `name`:
+  renamed in the workflow alone, it blocks every merge. A run started by hand
+  does not count for a merge.
+- **A branch that `main` has left behind** is updated with "Update branch" in
+  the pull request and checked anew; the local branch then follows with
+  `git pull --ff-only`. "Re-run" is not enough: it repeats the run on the old
+  state of `main`.
 - **A green run of a change of documentation says nothing about the code.**
   The checks it skipped were not repeated: a failure that an earlier push
   left on `main` is still there.
