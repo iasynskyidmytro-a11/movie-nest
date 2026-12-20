@@ -16,9 +16,6 @@
 - Migrations are applied by `npm run db:migrate` (`prisma migrate
   deploy`) and by nothing else - not by `npm run build`, not by
   `npm start`. `prisma generate` runs in `postinstall`.
-- The SQLite scripts in `scripts/` (`audit-sqlite.ts`, `export-sqlite.ts`,
-  `import-postgres.ts`) are one-shot tools of the move from SQLite, not
-  part of the runtime path.
 
 ### Local database
 
