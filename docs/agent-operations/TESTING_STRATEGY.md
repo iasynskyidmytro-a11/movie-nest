@@ -398,7 +398,7 @@ empty schema it creates and drops).
 Setting one up (PowerShell; `<throwaway>` is any made-up password):
 
 ```powershell
-docker run -d --name movienest-test-pg -e POSTGRES_PASSWORD=<throwaway> -e POSTGRES_DB=movienest_test -p 127.0.0.1:55432:5432 --tmpfs /var/lib/postgresql/data postgres:16
+docker run -d --name movienest-test-pg -e POSTGRES_PASSWORD=<throwaway> -e POSTGRES_DB=movienest_test -p 127.0.0.1:55432:5432 --tmpfs /var/lib/postgresql/data postgres:16.16-trixie
 # a few seconds later, once the server is up:
 docker exec movienest-test-pg psql -U postgres -d movienest_test -c "COMMENT ON DATABASE movienest_test IS 'movienest:disposable-test-database'"
 $env:TEST_DATABASE_URL = "postgresql://postgres:<throwaway>@127.0.0.1:55432/movienest_test"
