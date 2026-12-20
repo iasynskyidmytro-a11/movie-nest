@@ -162,8 +162,9 @@ There are three moments, and none takes the place of another:
 - **The final check** is started by the owner, before the commit; what was
   committed or pushed without it is checked before the merge.
   `/project-verify` looks at the whole change of the task.
-- **CI** runs every check of the code on a clean Linux machine, in the pull
-  request and again on `main`, the browser tests in the pull request alone.
+- **CI** runs the checks of the code on a clean Linux machine, in the pull
+  request and again on `main`; the browser tests in the pull request alone, and
+  in Chromium alone.
   With documentation or instructions alone it leaves them out as well.
 
 | Change | During the work | The final check | Added to the final check when |
@@ -196,6 +197,10 @@ How the table is read:
   the interface; the proxy, the session or the sign-in; the layout, the list or
   the windows that a browser test opens; a browser test or its stand. One of
   them is run by its name during the work. A smaller change leaves them to CI.
+- The browser tests in Firefox and WebKit are added to the final check before a
+  release, and with a substantial update of the interface: Next.js, React,
+  Radix, Tailwind or another library of the interface, the animations. CI never
+  runs them.
 - The final check always looks for secrets, also in documentation, and runs
   `npm audit` with every change of the code or the packages of this
   repository.
@@ -211,7 +216,8 @@ What the words mean:
 - The fast group: `npm test`. The infrastructure group:
   `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
   a throwaway database only. The production build: `npm run build`. The browser
-  tests: `npm run test:e2e`, with the same throwaway database server.
+  tests: `npm run test:e2e`, with the same throwaway database server; in Firefox
+  and WebKit `npm run test:e2e:cross-browser`, the tests marked for them.
 - Unused files, exports and packages, undeclared packages and static import
   cycles: `npm run knip`. Its exceptions and their reasons are in
   `knip.jsonc`.
@@ -219,7 +225,7 @@ What the words mean:
   the fast group, one after another.
 - Full verification: the standard set, `npm audit`, the secret scan, the
   infrastructure group, the PostgreSQL group, the production build and the
-  browser tests.
+  browser tests, also in Firefox and WebKit.
 - The secret scan: gitleaks over the Git history and its commit messages,
   the uncommitted change and the new files, with the rules of the Git hooks -
   or with the public `.gitleaks.toml` where those are not available.
@@ -230,8 +236,9 @@ The groups, what they cost and which PostgreSQL file covers which code:
 
 - What the final check leaves to CI is named in the report. CI runs the
   standard set, the infrastructure and the PostgreSQL group, the production
-  build, the browser tests and a scan for secrets, that one with the public
-  rules only. It does not run `npm audit`, and of the interface it sees what
+  build, the browser tests in Chromium and a scan for secrets, that one with the
+  public rules only. It does not run `npm audit` or the browser tests in Firefox
+  and WebKit, and of the interface it sees what
   the browser tests open, not how it looks. It answers before
   the merge but after the push, and a push publishes: so secrets are looked
   for here first. How the result of a run is read: `TESTING_STRATEGY.md`,

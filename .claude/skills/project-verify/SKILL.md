@@ -160,8 +160,9 @@ The PostgreSQL group and the browser tests run on a throwaway database only:
   this run, as they always are in full verification. With a yes, start it as
   written there, run the tests and remove the container afterwards. Without a
   yes, report them as not run.
-- The browser tests also need the Chromium of the installed Playwright. When it
-  is missing they say so at once: report them as not run.
+- The browser tests also need the browsers of the installed Playwright:
+  Chromium, and Firefox and WebKit for the run in those. When one is missing the
+  run says so at once: report it as not run.
 
 ## Secrets
 

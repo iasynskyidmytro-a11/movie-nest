@@ -1,24 +1,43 @@
 import { resetLibrary } from "./catalogue";
-import { expect, test, type Page } from "./test";
+import type { Request } from "@playwright/test";
+import { expect, inEveryBrowser, test, type Page } from "./test";
 
 const TITLE = "Voyage to the Lighthouse";
 
 /** Its row in the list. A message about the title is a list item as well, but does not begin with it. */
 const row = (page: Page) => page.getByRole("listitem").filter({ hasText: new RegExp(`^${TITLE}`) });
 
-/** The page shows a change before the server has confirmed it. This waits for the answer, so that a reload shows what was saved. */
+/** The request in which the page asks the server for itself again (`router.refresh()`): not a prefetch of a link. */
+const isRefreshOf = (page: Page, request: Request) =>
+    request.headers().rsc === "1" && !("next-router-prefetch" in request.headers()) && new URL(request.url()).pathname === new URL(page.url()).pathname;
+
+/**
+ * The page shows a change before the server has confirmed it, and asks for itself
+ * again once it is confirmed. This waits for both, so that a reload shows what was
+ * saved. A reload that cuts the second request short is aborted in Firefox: Next.js
+ * then goes to the page by itself.
+ */
 async function saved(page: Page, method: "PATCH" | "DELETE", action: () => Promise<void>): Promise<void> {
-    const answer = page.waitForResponse((response) => response.request().method() === method && response.url().includes("/api/movies/"));
+    let answered = false;
+    const answer = page.waitForResponse((response) => {
+        if (response.request().method() === method && response.url().includes("/api/movies/")) answered = true;
+        return answered;
+    });
+    const refresh = page.waitForRequest((request) => answered && isRefreshOf(page, request));
     await action();
     expect((await answer).status()).toBe(200);
+    const refreshed = await (await refresh).response();
+    expect(await refreshed?.finished(), "the page asked for itself again").toBeNull();
 }
 
 // High enough that the message of one step does not lie over the buttons of the next.
 test.use({ viewport: { width: 1920, height: 945 } });
 test.beforeEach(resetLibrary);
 
-test("a title is found, added to Nest, moved to Planned and back with Undo, moved again and deleted - and each state is the saved one", async ({ page }) => {
+test("a title is found, added to Nest, moved to Planned and back with Undo, moved again and deleted - and each state is the saved one", inEveryBrowser, async ({ page }) => {
     await page.goto("/discover");
+    // Drawn by the script of the page: a text typed before the hydration is lost (seen in WebKit).
+    await expect(page.getByText(/last updated/)).toBeVisible();
     await page.getByPlaceholder("Add movie to nest via title...").fill("voyage");
     await page.getByRole("button", { name: "Search", exact: true }).click();
     // Forced, because what appears covers the title: the buttons of the card. The click on one is not forced.

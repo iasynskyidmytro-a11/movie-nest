@@ -1,5 +1,5 @@
 import { resetLibrary } from "./catalogue";
-import { expect, test, type Locator, type Page } from "./test";
+import { expect, inEveryBrowser, test, type Locator, type Page } from "./test";
 
 /** Exceptions and errors in the console: a failed hydration, a blocked script, a request that was refused. */
 function errorsOf(page: Page): string[] {
@@ -13,7 +13,7 @@ function errorsOf(page: Page): string[] {
 // it has fetched, or its answer to a click. A failed hydration is among them by
 // then. A text that the server sends is on the screen before the hydration, and
 // on a slow computer such a test ends too early to see it fail.
-test.describe("signed in", () => {
+test.describe("signed in", inEveryBrowser, () => {
     test.beforeEach(resetLibrary);
 
     test("/nest opens with no error for a saved session, and the theme switch repaints it", async ({ page }) => {
@@ -60,7 +60,7 @@ test.describe("signed in", () => {
     });
 });
 
-test.describe("a guest", () => {
+test.describe("a guest", inEveryBrowser, () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 
     for (const [path, role, name] of [

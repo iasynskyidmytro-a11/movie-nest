@@ -1,9 +1,9 @@
 import { resetLibrary } from "./catalogue";
-import { expect, test } from "./test";
+import { expect, inEveryBrowser, test } from "./test";
 
 test.beforeEach(resetLibrary);
 
-test("from a filmography through a franchise to another film: added there, marked on every level on the way back and in Nest", async ({ page }) => {
+test("from a filmography through a franchise to another film: added there, marked on every level on the way back and in Nest", inEveryBrowser, async ({ page }) => {
     await page.goto("/people");
     await page.getByRole("tab", { name: "Filmography" }).click();
     await page.getByRole("listitem").filter({ hasText: "The First Harbour" }).hover();

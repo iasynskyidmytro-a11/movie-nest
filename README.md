@@ -218,12 +218,14 @@ One group of tests runs against a real PostgreSQL database
 (`npm run test:postgres`). It needs a dedicated, marked test database
 (`lib/test-database-guard.ts`) and does not start without one. The browser
 tests (`npm run test:e2e`, Playwright) need the same database server and
-`npx playwright install chromium`.
+`npx playwright install chromium`. In Firefox and WebKit they are run by hand
+(`npm run test:e2e:cross-browser`).
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all of this
-and a secret scan on every pull request, and all but the browser tests again on
-every push to `main`. When only documentation has changed, the tests, the other
-code checks and the build are left out.
+but the run in Firefox and WebKit, and a secret scan, on every pull request, and
+all but the browser tests again on every push to `main`. When only
+documentation has changed, the tests, the other code checks and the build are
+left out.
 
 Which of these a change needs is decided by its risk:
 [`AGENTS.md`](AGENTS.md), "Checks".
