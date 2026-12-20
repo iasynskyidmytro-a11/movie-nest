@@ -29,7 +29,7 @@ vi.mock('next/navigation', () => {
   return { useRouter: () => router };
 });
 vi.mock('@/hooks/use-toast', () => ({ toast: (t: { title: string }) => { seen.toasts.push(t.title); } }));
-vi.mock('@/lib/franchises-service', () => ({ stripCollectionSuffix: (name: string) => name }));
+vi.mock('@/lib/franchise-name', () => ({ stripCollectionSuffix: (name: string) => name }));
 vi.mock('@/lib/library-actions', () => ({
   UNDO_TOAST_MS: 1000,
   undoToastAction: (onUndo: () => void) => { seen.undo = onUndo; },

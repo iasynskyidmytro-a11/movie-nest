@@ -23,7 +23,7 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { assertLocalDatabase } from '../lib/local-database-guard';
 
 const BATCH_SIZE = 5000;
@@ -46,7 +46,7 @@ async function main() {
   }
   const email = positional[0];
 
-  const prisma = new PrismaClient();
+  const prisma = createPrismaClient();
   try {
     console.log(`Target database: "${target.database}" on ${target.host}:${target.port}`);
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "@/lib/create-prisma-client";
 import { TEST_USER_EMAIL_DOMAIN } from "@/lib/test-database-guard";
 import { openTestDatabase, appDatabase, sleep, withStoppedDatabase, type TestDatabase } from "../helpers/test-database";
 
@@ -1018,7 +1019,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             await raw.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS "s303_without_table"`);
             const url = new URL(TEST_URL);
             url.searchParams.set("schema", "s303_without_table");
-            const without = new PrismaClient({ datasources: { db: { url: url.toString() } }, log: [] });
+            const without = createPrismaClient({ url: url.toString(), log: [] });
             try {
                 await expect(new PostgresStore(without).consume(keyOf(newScope(), "k"), 3, HOUR))
                     .rejects.toBeInstanceOf(RateLimitUnavailableError);

@@ -1,8 +1,9 @@
 // Post-migration verification: ensure composite unique (tmdbId, mediaType) works
 // and the legacy single-tmdbId unique index is gone. Cleans up any rows it inserts.
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { createPrismaClient } from '../lib/create-prisma-client';
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 const TEST_TMDB_ID = 999_999_991;
 

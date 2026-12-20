@@ -15,11 +15,11 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { buildYearSnapshot } from '../lib/ranking-service';
 import { SUPPORTED_DECADES, isDecade, type Decade } from '../lib/decade';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface CliArgs {
   decades: readonly Decade[]; // resolved selection (single or all)

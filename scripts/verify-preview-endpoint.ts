@@ -1,10 +1,11 @@
 // Runtime smoke-test for the preview endpoint contract.
 // Exercises getOrCreateMediaItem + formatMediaItem against a real DB row and
 // asserts the response shape matches MovieFromSearch + the user-stub fields.
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { formatMediaItem, getOrCreateMediaItem } from '../lib/media-item-service';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 async function main() {
   let ok = 0, fail = 0;

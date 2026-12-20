@@ -13,13 +13,13 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import {
   buildYearSnapshot,
   type RankingSort,
 } from '../lib/ranking-service';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface CliArgs {
   start:    number;

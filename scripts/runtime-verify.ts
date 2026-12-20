@@ -2,9 +2,10 @@
  * Post-migration runtime verification.
  * Read-only against the existing data; write checks happen in rollback-only transactions.
  */
-import { PrismaClient } from '@prisma/client'
+import 'dotenv/config'
+import { createPrismaClient } from '../lib/create-prisma-client'
 
-const prisma = new PrismaClient()
+const prisma = createPrismaClient()
 
 /** Thrown on purpose, to roll a transaction back after its checks. */
 class RollbackOnPurpose extends Error {

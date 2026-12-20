@@ -19,10 +19,10 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../../lib/create-prisma-client';
 import { getCollectionWithRefresh } from '../../lib/movie-collection-service';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 // Rough estimate inputs for dry-run output.
 const TMDB_REQUESTS_PER_COLLECTION = 1; // single /collection/{id} call per row

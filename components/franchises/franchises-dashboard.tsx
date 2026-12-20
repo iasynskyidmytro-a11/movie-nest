@@ -8,7 +8,8 @@ import {
 import { FranchisesList } from "@/components/franchises/franchises-list";
 import { FranchisesDetailPane } from "@/components/franchises/franchises-detail-pane";
 import { toast } from "@/hooks/use-toast";
-import { stripCollectionSuffix, type FranchiseSidebarRow } from "@/lib/franchises-service";
+import { stripCollectionSuffix } from "@/lib/franchise-name";
+import type { FranchiseSidebarRow } from "@/lib/franchises-service";
 import { LIST_COLUMNS } from "@/lib/list-styles";
 
 interface FranchisesDashboardProps {

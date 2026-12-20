@@ -2,7 +2,8 @@ import fs from "fs";
 import net from "net";
 import path from "path";
 import { spawnSync } from "child_process";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "@/lib/create-prisma-client";
 import {
     checkTestDatabaseUrl,
     checkConnectedTestDatabase,
@@ -102,9 +103,9 @@ export async function withStoppedDatabase<T>(body: (stopped: PrismaClient) => Pr
             probe.close(() => resolve(free));
         });
     });
-    const stopped = new PrismaClient({
-        datasources: { db: { url: `postgresql://nobody:not-a-real-password@127.0.0.1:${port}/none?connect_timeout=2` } },
-        log:         [],
+    const stopped = createPrismaClient({
+        url: `postgresql://nobody:not-a-real-password@127.0.0.1:${port}/none?connect_timeout=2`,
+        log: [],
     });
     try {
         return await body(stopped);
@@ -169,7 +170,7 @@ export async function openTestDatabase(file: string): Promise<TestDatabase> {
     const name = url.target.database;
 
     // 2. The database behind it - read-only, before anything is changed.
-    const raw = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
+    const raw = createPrismaClient({ url: TEST_URL, log: [] });
     const clients = [raw];
     let migrate: CliResult, drift: CliResult;
     try {
@@ -198,7 +199,7 @@ export async function openTestDatabase(file: string): Promise<TestDatabase> {
     const addresses = { startsWith: start, endsWith: `@${TEST_USER_EMAIL_DOMAIN}` };
     const address = (label: string) => `${start}${label}@${TEST_USER_EMAIL_DOMAIN}`;
     const connect = () => {
-        const client = new PrismaClient({ datasources: { db: { url: TEST_URL } }, log: [] });
+        const client = createPrismaClient({ url: TEST_URL, log: [] });
         clients.push(client);
         return client;
     };

@@ -6,13 +6,13 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import {
   fetchPeopleForMedia,
   fetchPeopleForMediaBatch,
 } from '../lib/media-item-service';
 
-const prisma = new PrismaClient({ log: ['error'] });
+const prisma = createPrismaClient({ log: ['error'] });
 
 async function main() {
   let ok = 0, fail = 0;

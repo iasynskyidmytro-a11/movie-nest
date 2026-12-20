@@ -2,10 +2,10 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { splitPeopleNames } from '../lib/people-names';
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 type SourceKind = 'actor' | 'director' | 'writer';
 

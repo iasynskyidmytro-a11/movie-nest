@@ -1,8 +1,9 @@
-import { PrismaClient } from '@prisma/client'
+import 'dotenv/config'
+import { createPrismaClient } from '../lib/create-prisma-client'
 import fs from 'fs'
 import path from 'path'
 
-const prisma = new PrismaClient()
+const prisma = createPrismaClient()
 const OUT = path.join(process.cwd(), 'data-export')
 const DB_PATH = path.join(process.cwd(), 'prisma', 'dev.db')
 

@@ -23,7 +23,8 @@ import { useDeepDive } from "@/contexts/deep-dive-context";
 import { useMediaStatusOverlay, useMediaStatusStore } from "@/contexts/media-status-context";
 import { toast } from "@/hooks/use-toast";
 import type { TLibraryStatus } from "@/types/library-status";
-import { stripCollectionSuffix, type FranchiseSidebarRow } from "@/lib/franchises-service";
+import { stripCollectionSuffix } from "@/lib/franchise-name";
+import type { FranchiseSidebarRow } from "@/lib/franchises-service";
 import { RELEASE_DATE_RE, formatReleaseDate, releaseCountdown } from "@/lib/release-date-labels";
 
 // The right pane of /franchises: a wide frame of the franchise on top (name,

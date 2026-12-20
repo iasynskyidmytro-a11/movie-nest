@@ -8,12 +8,12 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
 import { syncPeopleCreditsForMediaItem } from '../lib/media-item-service';
 import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 type MediaTypeKey = 'movie' | 'tv';
 

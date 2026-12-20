@@ -1,8 +1,9 @@
 // Read-only post-migration validation for MediaItem + UserMedia.
 // SELECT-only — no inserts, updates, or deletes. Safe to run on any DB.
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { createPrismaClient } from '../lib/create-prisma-client';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 type Issue = { check: string; severity: 'fail' | 'warn'; detail: string };
 const issues: Issue[] = [];
