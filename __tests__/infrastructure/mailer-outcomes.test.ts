@@ -358,6 +358,20 @@ describe("PIPELINING - sender, recipient and DATA leave in one packet", () => {
     });
 
     it.each([
+        ["it had refused the recipient: that refusal is the result",     { rcpt: `550 5.1.1 <${RECIPIENT}>: User unknown` }, "not_accepted", /^EENVELOPE 550 at RCPT TO$/],
+        ["it had refused nothing: the result is not known",              {},                                                  "uncertain",    /^ECONNECTION\b/],
+    ] as Array<[string, SmtpScript, string, RegExp]>)("the server closes the connection instead of answering DATA - %s", async (_what, script, outcome, kind) => {
+        const stub = await startSmtp({ ...script, data: "drop", pipelining: true });
+
+        const { err } = await failure(stub.port);
+
+        expect(err!.kind).toMatch(kind);
+        expect(err!.outcome).toBe(outcome);
+        expect(err!.recipientNeverSent).toBe(false);
+        expect(stub.messages).toEqual([]);
+    });
+
+    it.each([
         ["the server never greets",                   { greet: false },                                          "ETIMEDOUT GREETING_TIMEOUT at CONN"],
         ["the mail server does not accept OUR sign-in", { auth: "535 5.7.8 Username and Password not accepted" }, "EAUTH 535 at AUTH PLAIN"],
     ] as Array<[string, SmtpScript, string]>)("%s: what fails before the message is given back with it as without", async (_what, script, kind) => {

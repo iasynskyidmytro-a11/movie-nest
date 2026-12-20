@@ -13,9 +13,10 @@ import SMTPConnection from "nodemailer/lib/smtp-connection";
  *  - A failure is a `MailSendError` with one of two outcomes:
  *      "not_accepted"  certain: the server refused, or the send never got as
  *                      far as handing the message over;
- *      "uncertain"     the connection went silent or broke, or the send ran
- *                      out of time, after the hand-over. The message may
- *                      still arrive. Anything unrecognised is "uncertain".
+ *      "uncertain"     the connection went silent or broke with no refusal
+ *                      before it, or the send ran out of time, after the
+ *                      hand-over. The message may still arrive. Anything
+ *                      unrecognised is "uncertain".
  *  - The module drives the THREE STEPS itself, on one connection made for
  *    this message and closed after it: connect (name lookup, greeting, EHLO,
  *    TLS), sign in, hand over (sender, recipient, body). It records the
@@ -23,8 +24,9 @@ import SMTPConnection from "nodemailer/lib/smtp-connection";
  *    have reached the server - a fact of our code, not read off an error.
  *    The library's errors cannot tell the step: with PIPELINING it writes
  *    sender, recipient and DATA in ONE packet, so even "sender refused" does
- *    not prove the recipient was not sent, and every broken connection is
- *    reported "at CONN".
+ *    not prove the recipient was not sent. A connection that breaks or goes
+ *    silent is reported "at CONN" - or, when the server had refused the
+ *    sender or the recipient before that, as the refusal.
  *  - `recipientNeverSent` (the attempt may be given back: `lib/rate-limit.ts`,
  *    "Giving a counted request back") is true only when the send failed
  *    before the hand-over AND the failure is on the agreed list

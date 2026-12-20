@@ -25,6 +25,7 @@ export type SmtpScript = {
     auth?: string;
     mailFrom?: string;
     rcpt?: string;
+    /** The answer to DATA; "drop" closes the connection in place of one. */
     data?: string;
     /** After the message itself: an answer, "silence", or "drop" (close the connection). */
     final?: string;
@@ -133,6 +134,7 @@ export function startSmtp(first: SmtpScript = {}): Promise<SmtpStub> {
                     say(answer);
                 }
                 else if (command === "DATA") {
+                    if (does.data === "drop") { socket.end(); return; }
                     const answer = recipientOk ? does.data ?? "354 Go ahead" : "503 5.5.1 RCPT first";
                     if (answer.startsWith("354")) inMessage = true;
                     say(answer);
