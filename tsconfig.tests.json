@@ -2,7 +2,7 @@
   // Type check of the test code: `npm run typecheck:tests`.
   //
   // Separate from the application's check (`npm run typecheck`), which
-  // leaves `__tests__/` and `vitest.config.ts` out. Every strictness setting
+  // leaves `__tests__/` and `vitest.config.mts` out. Every strictness setting
   // is inherited from `tsconfig.json`; nothing is relaxed here.
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -19,7 +19,7 @@
     // Application files come in through what these import.
     "__tests__/**/*.ts",
     "__tests__/**/*.tsx",
-    "vitest.config.ts"
+    "vitest.config.mts"
   ],
   "exclude": [
     "node_modules"

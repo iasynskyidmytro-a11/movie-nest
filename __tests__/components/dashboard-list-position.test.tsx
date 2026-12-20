@@ -10,7 +10,7 @@ import { renderToString } from 'react-dom/server';
 // after each operation.
 // Dashboard, CountersBar and MediaList are the real ones. Replaced: the right
 // pane (a title and its buttons), the type filter's Radix Select (a native
-// one - jsdom has no pointer capture) and framer-motion, which jsdom cannot
+// one - jsdom has no `scrollIntoView`) and framer-motion, which jsdom cannot
 // animate. The stand-in of AnimatePresence writes down the rows of EVERY
 // render, so a render that shows the wrong page is seen even though the next
 // one corrects it.
@@ -213,6 +213,10 @@ beforeEach(() => {
     unobserve() { room.observers.delete(this.own); }
     disconnect() { room.observers.delete(this.own); }
   });
+  // A person who asked for less motion. jsdom itself answers that motion is
+  // welcome, and the effect of a Random Pick then asks for a canvas, which
+  // jsdom does not have.
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
   const realStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
     const own = stylesOf(element);

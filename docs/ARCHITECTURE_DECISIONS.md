@@ -437,6 +437,7 @@ supports it in a stable release.
 - No option that TypeScript 6 deprecates, and no `ignoreDeprecations`:
   TypeScript 7 refuses them.
 - `target` in `tsconfig.json` stays below `ES2022`. The compiler emits
-  nothing, but esbuild, which compiles the tests and the scripts, reads
-  it: from `ES2022` on it builds class fields in another way than the
-  production build, which looks only at `useDefineForClassFields`.
+  nothing, but the tools that compile the application code for the tests
+  (Oxc, in Vitest) and for the scripts (esbuild, in tsx) read it: from
+  `ES2022` on they build class fields in another way than the production
+  build, which looks only at `useDefineForClassFields`.

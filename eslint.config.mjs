@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 
-const TYPESCRIPT_FILES = ["**/*.ts", "**/*.tsx"];
+const TYPESCRIPT_FILES = ["**/*.ts", "**/*.tsx", "**/*.mts"];
 
 // The base rules that the compiler reports itself or that misread TypeScript
 // syntax. The same block also switches four style rules on; those are not taken.
@@ -15,6 +15,10 @@ const coveredByCompiler = Object.fromEntries(
 
 // Taken from the preset: ESLint refuses a plugin registered twice.
 const jsxA11y = nextVitals.find(({ plugins }) => plugins?.["jsx-a11y"]).plugins["jsx-a11y"];
+
+// The parser and the plugin of the TypeScript rules. The preset gives them to
+// `.ts` and `.tsx` alone, so the block below hands them to `.mts` as well.
+const typescript = nextVitals.find(({ plugins }) => plugins?.["@typescript-eslint"]);
 
 // eslint-config-next 16 ships native flat configs, so it is imported directly.
 //
@@ -54,7 +58,9 @@ const eslintConfig = defineConfig([
   },
   {
     files: TYPESCRIPT_FILES,
+    plugins: typescript.plugins,
     languageOptions: {
+      parser: typescript.languageOptions.parser,
       parserOptions: {
         // Some rules below read types. A TypeScript file that belongs to none
         // of these projects is an error, not a file that is silently skipped.

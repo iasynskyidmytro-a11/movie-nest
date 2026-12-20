@@ -1,7 +1,7 @@
 # Testing strategy
 
 > Expectations for any tests an agent writes or modifies. Default test
-> framework: Vitest + Testing Library (see `vitest.config.ts`).
+> framework: Vitest + Testing Library (see `vitest.config.mts`).
 
 ## Principles
 
@@ -59,7 +59,7 @@
 ## Groups and commands
 
 The tests are in three groups. A test belongs to the group of its folder
-(`vitest.config.ts`, one Vitest project per group):
+(`vitest.config.mts`, one Vitest project per group):
 
 | Group | Folders | Command | What is in it |
 |---|---|---|---|
@@ -99,7 +99,7 @@ Git ignores: `index.html` shows every file line by line, and
 `coverage-summary.json` holds the numbers of every file for a program to
 read. A run with a failed test writes no report.
 
-**What is measured** (`vitest.config.ts`): the code of the running
+**What is measured** (`vitest.config.mts`): the code of the running
 application - `app`, `components`, `contexts`, `hooks`, `lib`, `types`,
 `instrumentation.ts`, `proxy.ts`, `server.js`. A file that no test loads
 is in the report with 0 %. Left out are the tests themselves, `scripts/`
@@ -181,6 +181,12 @@ Deliberately absent:
   Vitest's own matchers (`textContent`, `getAttribute`, a `getBy...`
   query that throws). Do not add the package for one matcher.
 
+**Vitest forgets the calls of every stand-in before each test**
+(`clearMocks`, on by default). A call made while a module was loaded or in
+`beforeAll` is gone when the test begins, so `not.toHaveBeenCalled()` passes
+in it although there was one. Such a call is read in `beforeAll` itself.
+What a stand-in answers is not reset.
+
 A helper for tests must not have a name that starts with `use` unless it
 is a React hook: `npm run lint` covers `__tests__/` and reports such a
 call outside a component as a broken hook rule.
@@ -188,7 +194,7 @@ call outside a component as a broken hook rule.
 ## Type check of the tests
 
 `npm run typecheck:tests` checks `__tests__/` (tests, helpers, fixtures)
-and `vitest.config.ts` with `tsconfig.tests.json`. That file inherits
+and `vitest.config.mts` with `tsconfig.tests.json`. That file inherits
 every setting of `tsconfig.json` and changes one: `target` is `ES2022`,
 because the tests run in Node.js. The application's check
 (`npm run typecheck`) leaves the tests out, so the two are
@@ -363,7 +369,7 @@ set**:
   `lib/franchises-service.ts`, the `MovieCollection` or the
   `UserMovieCollection` model changes.
 
-The files run one after another (`vitest.config.ts`): they share one
+The files run one after another (`vitest.config.mts`): they share one
 database, and each removes what it made. Every file starts through
 `__tests__/helpers/test-database.ts` - the guarded start in one place;
 a new file of this group uses it too.

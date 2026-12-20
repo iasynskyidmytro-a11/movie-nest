@@ -258,3 +258,10 @@ Procedures for the local database: `DATABASE_LOCAL.md`.
   it, and the script of `@prisma/client` is denied. npm leaves a client
   that is already there as it is and says nothing about it. Run
   `npm install` once more, without names.
+- **The tests behave as if `tsconfig.json` had not been changed** -
+  Vitest keeps compiled files in `node_modules/.vitest-cache` from one
+  run to the next and does not look at `tsconfig.json` when it decides
+  whether one still holds, so a new `target` or `jsx` does not reach
+  them. Run `npx vitest --clearCache` after such a change. A change of
+  the file itself or of `vitest.config.mts` is noticed, and CI starts
+  without this cache.
