@@ -30,12 +30,18 @@
 - **"column ... does not exist" / "table ... does not exist" after
   pulling changes** - a migration is pending. Nothing applies migrations
   automatically: `npm run db:migrate` (back up the database first).
-- **`pg_restore` fails on `media_item_title_search_idx`** - expected
-  with a plain restore: `immutable_unaccent()` calls `unaccent()`
-  without a schema name, and `pg_restore` runs with an empty
-  `search_path`. The data arrives, that index does not. Restore in two
-  steps: the `pre-data` and `data` sections first, then `post-data` with
-  the public schema on the search path.
+- **`function unaccent(unknown, text) does not exist`** - the database, or
+  the dump, is without the migration
+  `20261220120000_schema_qualify_immutable_unaccent`: `immutable_unaccent()`
+  calls `unaccent()` without a schema name there, and the caller has an
+  empty `search_path`.
+  - In the log of the server, from an automatic ANALYZE of `MediaItem`:
+    apply the migration (`npm run db:migrate`).
+  - From `pg_restore`, on `media_item_title_search_idx`: the data arrives,
+    that index does not. Restore such a dump in two steps - the `pre-data`
+    and `data` sections first, then `post-data` with the public schema on
+    the search path - and apply the migration to the result. A dump that
+    holds the migration is restored by a plain `pg_restore`.
 - **The home page has no "How it works" block** - there is no complete
   catalogue preview: the database could not be read and nothing was in
   memory yet, or one of the block's four lists is empty. Look for

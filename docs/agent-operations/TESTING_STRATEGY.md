@@ -367,7 +367,12 @@ set**:
   and in what order, and for two people with films of the same
   franchises the count and the poster of each. Run it when
   `lib/franchises-service.ts`, the `MovieCollection` or the
-  `UserMovieCollection` model changes.
+  `UserMovieCollection` model changes;
+- `__tests__/postgres/search-postgres.test.ts` - the search in the
+  catalogue: ANALYZE of `MediaItem` with an empty `search_path`, as the
+  automatic one runs, accents, typing errors. Run it when
+  `lib/media-search.ts`, `immutable_unaccent()` or the search index
+  changes.
 
 The files run one after another (`vitest.config.mts`): they share one
 database, and each removes what it made. Every file starts through
@@ -411,7 +416,7 @@ docker rm -f movienest-test-pg
 nothing is left after `docker rm`. The run takes about two minutes -
 the registry's and the limiter's files a little under a minute each,
 because several of their tests wait out a time limit on purpose (3
-seconds for the registry, 2 for the limiter); the other five a few
+seconds for the registry, 2 for the limiter); the other six a few
 seconds together. The files must not run at the same time: one would
 delete test users another is still using.
 
