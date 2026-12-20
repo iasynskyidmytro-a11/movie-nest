@@ -243,6 +243,13 @@ Procedures for the local database: `DATABASE_LOCAL.md`.
   every later version, so after an update of one of them a clean install
   is tried again: no `node_modules`, an empty npm cache and an empty
   Prisma cache.
+- **`npm install` or `npm ci` ends with 0, but warns about "install scripts
+  blocked because they are not covered by allowScripts"** - a package has a
+  `binding.gyp` and does not announce an install script, so the strict
+  check does not see it before it is unpacked. npm 12 has not run it.
+  `npm install` also marks the package in the lock file
+  (`hasInstallScript`), and the next `npm ci` stops with
+  `ESTRICTALLOWSCRIPTS`. Decide about it as above.
 - **After a change of the Prisma version the client is still the old one,
   or there is none (`Cannot find module '.prisma/client/default'`)** -
   npm runs the `postinstall` of the project, which writes the client,

@@ -228,11 +228,15 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   ESLint is a development dependency: nothing the running app or the
   build needs may import it. → `eslint.config.mjs`
 - **Dependencies are installed and changed with the one npm version that
-  `README.md` names**, on a host too; npm 10 ignores `allowScripts`. That
-  npm comes with the Node.js of `.nvmrc`: when `.nvmrc` is updated, a
-  clean install is tried with the npm it brings, and the version in
-  `README.md` follows. After a lock-only change check that the disk
-  followed. Never `--force`, never `--legacy-peer-deps`.
+  `README.md` names**, on a host too; npm 10 ignores `allowScripts`, npm 11
+  applies it only in part. The Node.js of `.nvmrc` brings npm 11, so npm is
+  installed on its own, in CI by the step "Install npm". After an update of
+  Node.js through `.nvmrc` check `npm -v`: the new Node.js brings an npm of
+  its own. Where it is not the version of `README.md`, install that one
+  again, then try a clean install. The version in `README.md` and
+  `NPM_VERSION` in `.github/workflows/ci.yml` change together, after a
+  clean install was tried with the new one. After a lock-only change check
+  that the disk followed. Never `--force`, never `--legacy-peer-deps`.
   → `README.md` ("Getting started"), `DEBUGGING_GUIDE.md`
 - **`.nvmrc`, `engines.node` and the major version of `@types/node` name one
   line of Node.js and change together**, the `README.md` with them. The

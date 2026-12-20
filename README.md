@@ -108,12 +108,13 @@ already in the library:
 
 ## Getting started
 
-You need Node.js 24 (24.24.0 or newer), npm 11.21.3 (the version the project
+You need Node.js 24 (24.24.0 or newer), npm 12.2.3 (the version the project
 is checked with), Docker (for the local PostgreSQL) and a TMDB v4 read access
 token. `.nvmrc` holds the Node.js version the project is developed on; it
-comes with that npm. npm 10 is not supported: it ignores the project's rule
-for install scripts. With another npm, run the install below as
-`npx -y npm@11.21.3 install`.
+comes with npm 11, so npm is installed on its own:
+`npm install -g npm@12.2.3`. To leave the npm of the computer as it is, run
+the install below as `npx -y npm@12.2.3 install`. An older npm is not
+supported: it does not apply the project's rule for install scripts in full.
 
 1. Install the dependencies (this also generates the Prisma client):
 
