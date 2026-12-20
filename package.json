@@ -24,8 +24,6 @@
     "postinstall": "prisma generate",
     "db:start": "docker info >nul 2>&1 || (echo Docker is not running. Please start Docker Desktop first. && exit 1) && docker compose up -d postgres",
     "db:migrate": "prisma migrate deploy",
-    "db:export": "tsx --tsconfig tsconfig.json scripts/export-sqlite.ts",
-    "db:import": "tsx --tsconfig tsconfig.json scripts/import-postgres.ts",
     "people:prefill": "tsx scripts/prefill-people.ts",
     "people:validate": "tsx scripts/validate-people-coverage.ts",
     "people:refresh-credits": "tsx scripts/refresh-person-credits.ts",

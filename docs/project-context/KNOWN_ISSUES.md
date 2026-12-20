@@ -57,12 +57,10 @@
 
 In `scripts/`:
 
-- `verify-mediaitem-composite-unique.ts`
 - `verify-getorcreate-mediaitem.ts`
 - `verify-syncpeople.ts`
 - `verify-backfill-coverage.ts`
 - `verify-preview-endpoint.ts`
-- `verify-stars-fix.ts`
 - `verify-people-projection.ts`
 
 These suggest open verification work that hasn't been folded into
@@ -115,9 +113,6 @@ still meaningful vs. retired.
 ### SQLite → PostgreSQL recent cutover
 
 - Cutover commit: `7845219` (April 2026).
-- One-shot scripts (`scripts/audit-sqlite.ts`,
-  `scripts/export-sqlite.ts`, `scripts/import-postgres.ts`) are not
-  part of the runtime path.
 - **Risk**: any new dev forking from older history may still expect
   SQLite. Onboarding doc / runbook should explicitly point at
   `npm run db:start` and `docker-compose.yml`.
@@ -127,9 +122,8 @@ still meaningful vs. retired.
 - Originally a known leftover: after stage 2 of the passwordless work
   the column and the table were unused but still in the schema. Fixed
   by stage 3 (2026-11-23): migration `20261123120000_drop_passwords`
-  drops both, the `bcrypt` package is removed and the one-shot SQLite
-  scripts no longer carry them. See `DATABASE.md → Passwords removed
-  from the database`.
+  drops both, and the `bcrypt` package is removed. See `DATABASE.md →
+  Important migrations`.
 
 ---
 
