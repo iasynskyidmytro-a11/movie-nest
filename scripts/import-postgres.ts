@@ -4,11 +4,13 @@
  *
  * Rollback: restore DATABASE_URL to file:./dev.db in .env - SQLite is untouched.
  */
-import { PrismaClient, type Prisma } from '@prisma/client'
+import 'dotenv/config'
+import type { Prisma } from '@prisma/client'
+import { createPrismaClient } from '../lib/create-prisma-client'
 import fs from 'fs'
 import path from 'path'
 
-const prisma = new PrismaClient()
+const prisma = createPrismaClient()
 const DIR = path.join(process.cwd(), 'data-export')
 
 function read<T>(filename: string): T[] {

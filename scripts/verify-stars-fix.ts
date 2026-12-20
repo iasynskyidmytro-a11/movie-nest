@@ -5,11 +5,11 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { fetchPeopleForMedia } from '../lib/media-item-service';
 import { splitPeopleNames } from '../lib/people-names';
 
-const prisma = new PrismaClient({ log: ['error'] });
+const prisma = createPrismaClient({ log: ['error'] });
 
 function buildLookup(people: ReadonlyArray<{ tmdbPersonId: number; name: string }>) {
   const m = new Map<string, { tmdbPersonId: number; name: string }>();

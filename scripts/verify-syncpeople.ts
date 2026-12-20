@@ -2,12 +2,13 @@
 // Uses fake tmdb ids in the 999_999_* range so it can't collide with real
 // TMDB rows. No network calls — feeds the helper a synthetic credits payload
 // shaped like TMDB's response. Cleans up everything it inserts.
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import {
   syncPeopleCreditsForMediaItem,
 } from '../lib/media-item-service';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 const TEST_TMDB_ID = 999_999_801;
 const TEST_PERSON_BASE = 999_999_700; // person ids: 700, 701, 702, 703, 704, 705, 706

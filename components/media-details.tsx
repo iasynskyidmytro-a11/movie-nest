@@ -36,7 +36,7 @@ import { backdropBackground } from "@/lib/backdrop-background";
 import { POSTER_COLUMN, POSTER_COLUMN_FIXED, POSTER_SIZES, POSTER_SIZES_FIXED, posterSrcSet } from "@/lib/details-poster";
 import { useBackdropFrames, FrameSwitcher, FramesCard, FramesGallery } from "@/components/backdrop-frames";
 import { splitPeopleNames } from "@/lib/people-names";
-import { stripCollectionSuffix } from "@/lib/franchises-service";
+import { stripCollectionSuffix } from "@/lib/franchise-name";
 import {
   AlertDialog,
   AlertDialogAction,

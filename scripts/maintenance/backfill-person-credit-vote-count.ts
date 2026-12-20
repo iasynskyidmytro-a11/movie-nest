@@ -19,10 +19,10 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../../lib/create-prisma-client';
 import { refreshPersonCache } from '../../lib/person-cache';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 // refreshPersonCache issues 2 TMDb requests per person (getPersonDetails +
 // getPersonCombinedCredits, run in parallel) then a delete + createMany.

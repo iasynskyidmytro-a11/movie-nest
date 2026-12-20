@@ -19,11 +19,12 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { createPrismaClient } from '../../lib/create-prisma-client';
 import { refreshMediaItem } from '../../lib/media-item-service';
 import { TmdbHttpError } from '../../lib/tmdb';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 // refreshMediaItem issues 3 TMDb requests per movie (getMovieDetails +
 // getMovieVideos + fetchMediaImages). Used only for the dry-run estimate.

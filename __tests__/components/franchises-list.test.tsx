@@ -8,7 +8,7 @@ import { useState } from 'react';
 // The list of /franchises: how many rows a page has, and where the list stands
 // when that changes. jsdom lays nothing out, so the box gets a made-up height.
 
-vi.mock('@/lib/franchises-service', () => ({ stripCollectionSuffix: (name: string) => name }));
+vi.mock('@/lib/franchise-name', () => ({ stripCollectionSuffix: (name: string) => name }));
 
 import { FranchisesList } from '@/components/franchises/franchises-list';
 

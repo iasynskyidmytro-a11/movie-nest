@@ -3,9 +3,9 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 
-const prisma = new PrismaClient({ log: ['error'] });
+const prisma = createPrismaClient({ log: ['error'] });
 
 async function main() {
   const [counts] = await prisma.$queryRaw<Array<{

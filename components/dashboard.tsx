@@ -14,7 +14,7 @@ import { matchesSearch } from "@/lib/search-normalization";
 import { LIST_START, neighbourOf, orderByRating, positionOnPage, resolvePosition, type ListPosition } from "@/lib/list-position";
 import { splitPeopleNames } from "@/lib/people-names";
 import { LIST_COLUMNS } from "@/lib/list-styles";
-import { stripCollectionSuffix } from "@/lib/franchises-service";
+import { stripCollectionSuffix } from "@/lib/franchise-name";
 import { useMediaStatusStore } from "@/contexts/media-status-context";
 import { buildLibraryId, parseLibraryId } from "@/lib/library-id";
 import type { MediaStatusEvent } from "@/types/media-status";

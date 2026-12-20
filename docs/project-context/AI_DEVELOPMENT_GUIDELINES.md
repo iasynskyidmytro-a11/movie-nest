@@ -208,6 +208,7 @@ Don't hardcode values the project already centralizes:
 | Concern | Source |
 |---|---|
 | Env vars | `lib/env.ts` - validates the required ones at startup; import from it in new code. (Not a hard rule in the existing code: `lib/tmdb.ts`, `lib/auth.ts`, `lib/mailer.ts`, `proxy.ts` and a few others read `process.env` directly.) |
+| A Prisma client | `lib/create-prisma-client.ts` - the only place that makes one; the code of the app uses the client of `lib/prisma.ts` |
 | Rate limits | `lib/rate-limit.ts` (+ `lib/rate-limit-postgres.ts`, the production store) |
 | TMDB endpoints / image base | `lib/tmdb.ts` |
 | Cache TTLs | With their owners: `lib/person-cache.ts`, `lib/media-item-service.ts`, `lib/movie-collection-service.ts` - the constants are named in `DATABASE.md`, "Cache TTL policy". **Hard cap: 180 days** — TMDb API ToU §1.C |

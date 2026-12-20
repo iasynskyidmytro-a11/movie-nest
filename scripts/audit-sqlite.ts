@@ -1,6 +1,7 @@
-import { PrismaClient } from '@prisma/client'
+import 'dotenv/config'
+import { createPrismaClient } from '../lib/create-prisma-client'
 
-const prisma = new PrismaClient()
+const prisma = createPrismaClient()
 
 function bigIntReplacer(_k: string, v: unknown) {
   return typeof v === 'bigint' ? v.toString() : v

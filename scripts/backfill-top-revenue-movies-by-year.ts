@@ -15,7 +15,8 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient, type MediaItem } from '@prisma/client';
+import type { MediaItem } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { discoverMoviesByYear } from '../lib/tmdb';
 import {
   getOrCreateMediaItem,
@@ -23,7 +24,7 @@ import {
 } from '../lib/media-item-service';
 import type { TmdbList, TmdbListItem } from '../types/tmdb';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface CliArgs {
   start:   number;

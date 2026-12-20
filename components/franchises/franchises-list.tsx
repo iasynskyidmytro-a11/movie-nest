@@ -15,7 +15,8 @@ import { useRowsThatFit } from "@/hooks/use-rows-that-fit";
 import { matchesSearch } from "@/lib/search-normalization";
 import { LIST_PANE, LIST_SEARCH_FIELD, LIST_SEARCH_INPUT, LIST_SEARCH_COUNT, LIST_ICON_BUTTON, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER, LIST_PAGES, LIST_PAGE_INPUT } from "@/lib/list-styles";
 import { IN_NEST_TINT_STRONG } from "@/lib/library-tint";
-import { stripCollectionSuffix, type FranchiseSidebarRow } from "@/lib/franchises-service";
+import { stripCollectionSuffix } from "@/lib/franchise-name";
+import type { FranchiseSidebarRow } from "@/lib/franchises-service";
 import type { FranchiseFilter } from "@/components/franchises/franchises-filter-bar";
 
 interface FranchisesListProps {

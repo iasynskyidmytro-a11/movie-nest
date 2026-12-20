@@ -10,10 +10,10 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../../lib/create-prisma-client';
 import { buildMovieSearchCacheKey } from '@/lib/media-item-service';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface Args {
   title: string;

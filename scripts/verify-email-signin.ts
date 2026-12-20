@@ -17,6 +17,7 @@
  */
 process.env.NEXTAUTH_SECRET ??= "verify-email-signin-script-secret";
 
+import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import {

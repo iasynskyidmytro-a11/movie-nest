@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { stripCollectionSuffix } from '@/lib/franchises-service';
+import { stripCollectionSuffix } from '@/lib/franchise-name';
 import { useDeepDive } from '@/contexts/deep-dive-context';
 import { useTopMovieStoreStatus } from '@/components/top-movies/use-top-movie-store-status';
 import { TopMovieCard, type TopMovieItem } from '@/components/top-movies/top-movie-card';

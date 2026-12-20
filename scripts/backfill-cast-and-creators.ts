@@ -17,13 +17,14 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient, type MediaItem } from '@prisma/client';
+import type { MediaItem } from '@prisma/client';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { getMovieDetails, getTVDetails } from '../lib/tmdb';
 import { isTVDetails, refreshCastAndCreators } from '../lib/media-item-service';
 import { joinPeopleNames } from '../lib/people-names';
 import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface CliArgs {
   dryRun:    boolean;

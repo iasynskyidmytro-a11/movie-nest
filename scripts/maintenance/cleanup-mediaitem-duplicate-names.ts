@@ -8,10 +8,10 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import { PrismaClient } from '@prisma/client';
+import { createPrismaClient } from '../../lib/create-prisma-client';
 import { PEOPLE_NAME_SEPARATOR, joinPeopleNames } from '../../lib/people-names';
 
-const prisma = new PrismaClient({ log: ['warn', 'error'] });
+const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 function uniqueNamesInOrder(names: string[]): string[] {
   const seen = new Set<string>();

@@ -204,7 +204,7 @@ describe('scripts/seed-user-library.ts is wired to the guard', () => {
         const guard = source.indexOf("assertLocalDatabase('seed-user-library')");
         expect(guard).toBeGreaterThan(-1);
         expect(guard).toBeLessThan(source.indexOf('process.argv'));
-        expect(guard).toBeLessThan(source.indexOf('new PrismaClient('));
+        expect(guard).toBeLessThan(source.indexOf('createPrismaClient('));
     });
 
     it('inserts only behind --commit', () => {

@@ -2,10 +2,11 @@
 // Seeds a fake MediaItem, exercises the cache-hit path twice, and verifies no
 // UserMedia is touched. TMDb fallback is exercised in production by POST
 // /api/movies; we don't hit the network here to keep the test deterministic.
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { createPrismaClient } from '../lib/create-prisma-client';
 import { getOrCreateMediaItem } from '../lib/media-item-service';
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 const TEST_TMDB_ID = 999_999_982;
 
 async function main() {
