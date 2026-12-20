@@ -22,10 +22,12 @@ const seen = vi.hoisted(() => ({
   toasts: [] as string[],
   // Every title the right pane was given, also for one render.
   panes:  [] as string[],
+  // How often the server was asked for the page again.
+  refreshes: 0,
 }));
 
 vi.mock('next/navigation', () => {
-  const router = { refresh: () => {} };
+  const router = { refresh: () => { seen.refreshes++; } };
   return { useRouter: () => router };
 });
 vi.mock('@/hooks/use-toast', () => ({ toast: (t: { title: string }) => { seen.toasts.push(t.title); } }));
@@ -201,6 +203,7 @@ beforeEach(() => {
   seen.undo = null;
   seen.toasts = [];
   seen.panes = [];
+  seen.refreshes = 0;
   Object.assign(server, { details: [], writes: [], body: null, media: null, fails: false, holds: false, held: [] });
   room.observers.clear();
   room.height = 24 * 33 + 23 * 4;
@@ -603,6 +606,18 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
       expect(after.size).toBe(26);
       expect(after.has(title(73))).toBe(true);
       expect(before.every((row) => after.has(row))).toBe(true);
+    });
+
+    // So that browser Back has nothing old to show. The page also asks when it
+    // is opened; that one is not counted.
+    it('asks for the page again once the mark is saved, and not before', async () => {
+      open(mode);
+      const opened = seen.refreshes;
+      fireEvent.click(button());
+      expect(server.writes.length).toBe(1);
+      expect(seen.refreshes).toBe(opened);
+      await server.answer();
+      expect(seen.refreshes).toBe(opened + 1);
     });
 
     it('opens one title after another from the filtered list, with nothing to wait for', () => {
@@ -1548,6 +1563,20 @@ describe.each(PAGES)('the edit modes on /%s', (mode) => {
     await server.answer();
     click('Edit Watchlist');
   }
+
+  // So that browser Back has nothing old to show. The page also asks when it is
+  // opened; that one is not counted.
+  once('asks for the page again once the marks are saved, and not before', async () => {
+    open(mode);
+    const opened = seen.refreshes;
+    click('Edit Watchlist');
+    clickRow(8);
+    server.holds = true;
+    expect(await save()).toEqual({ add: [idOf(8)], remove: [] });
+    expect(seen.refreshes).toBe(opened);
+    await server.answer();
+    expect(seen.refreshes).toBe(opened + 1);
+  });
 
   it('shows the title an Undo brings back with its own mark, and keeps the ticks set meanwhile', async () => {
     await moveThenEdit(5);

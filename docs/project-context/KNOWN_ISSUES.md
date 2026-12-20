@@ -149,66 +149,24 @@ still meaningful vs. retired.
 
 ### Dashboard `inWatchList` marker reverts on browser Back — *resolved*
 
-- **Status**: **Resolved in `0051eaf`** (was previously deferred).
-- **Was**: browser Back after a Wishlist → Nest move and an
-  `inWatchList` toggle could restore a stale Router Cache snapshot and
-  hide the movie from the "Not In Watchlist" filter. `/nest`+`/people`
-  are sibling route segments, so navigating away unmounted `Dashboard`;
-  the browser Back button restored `/nest` from the client
-  router/history cache **without refetching**, so the server-rendered
-  `media` prop was reseeded with its pre-toggle value, `Dashboard`
-  re-derived `localMedia` from that stale prop, and the `!inWatchList`
-  filter hid the just-toggled row (a hard refresh restored it). **Not** a
-  MediaStatusStore / bucket-sync issue — `inWatchList` is the orthogonal
-  marker the store deliberately does not model; the bucket (`inWishList`)
-  was correct throughout.
-- **Fix**: after a successful explicit watchlist-marker update,
-  `router.refresh()` refreshes the current App Router cache entry,
-  preventing stale `inWatchList` values from being restored on browser
-  Back navigation. Scoped to the three explicit marker paths only —
-  `handleSaveWatchlistDraft` (bulk Edit-Watchlist save) in
-  `dashboard.tsx`, `toggleWatchlist` (per-item detail-pane toggle) in
-  `media-details.tsx`, and the Random Pick mutation (`inWatchList: false`
-  on the picked title) in `counters-bar.tsx`. The move/bucket-sync path
-  deliberately does NOT refresh (it relies on optimistic local state +
-  the MediaStatusStore).
-- **History** (why the fix has its shape — prior attempts, do not
-  repeat): `revalidatePath('/nest'|'/wishlist')` in the mutation routes
-  was **verified ineffective** — it invalidates for the next *forward*
-  navigation, but browser-Back restores from history without issuing the
-  request, so the stale prop returned. A sessionStorage `inWatchList`
-  override overlay fixed back-nav but introduced a **worse regression**:
-  after a Nest↔Wishlist bucket move a stale per-mode override re-applied,
-  so a moved item showed "In Watchlist" visually yet landed in the "not
-  in watchlist" filter (marker vs filter disagreement). A blanket
-  `router.refresh()` on every *move* was rejected as too broad. The
-  shipped fix narrows the refresh to the explicit marker-save paths,
-  avoiding all three.
-- **No automated coverage — manual QA only.** The repro depends on the
-  App Router Cache restoring a history snapshot on browser Back; jsdom
-  (the vitest test env) does not emulate Router Cache, bfcache, or
-  history restore, so this cannot be reproduced in an automated test. A
-  component test could only assert the *mechanism* (`router.refresh()`
-  fires on success, not on failure), which was judged too brittle for
-  the value and rejected — extracting a helper purely for testability
-  was also rejected as needless abstraction. The invariant ("every
-  client path that persists `inWatchList` on the `/nest`–`/wishlist`
-  surface must `router.refresh()` after `res.ok`") is held by this doc
-  + the audited call sites instead. Verify by hand after touching any
-  watchlist-marker or move path:
-  1. **Per-item toggle** (`media-details.tsx`): on `/nest`, open a title
-     → toggle its watchlist marker so it lands in "Not In Watchlist" →
-     apply that filter (row visible) → open the title → click through to
-     an actor/person page → **browser Back** → row stays visible.
-  2. **Bulk Edit-Watchlist save** (`dashboard.tsx`): enter Edit Watchlist
-     mode → change several rows so they qualify for "Not In Watchlist" →
-     Save → apply the filter → open a row → person page → **Back** → the
-     saved rows stay correctly placed.
-  3. **Random Pick** (`counters-bar.tsx`): Random Pick in watchlist mode
-     (marks the picked title not-in-watchlist) → apply "Not In Watchlist"
-     → open it → person page → **Back** → it stays visible.
-  In all three, a stale snapshot would hide the row until a hard refresh;
-  with the fix it must remain visible immediately after Back.
+- **What was wrong**: after the Watchlist mark was taken off, browser Back
+  could hide the title from the filter that shows the titles outside the
+  Watchlist, until a hard reload. Leaving `/nest` for a page like
+  `/people` unmounts `Dashboard`; Back restores the page from the
+  router's cache **without a request**, and `Dashboard` filled its list
+  from that old copy. It was not the status store: the store does not know
+  the mark.
+- **How it works now**: the list pages call `router.refresh()`, which
+  brings the cached copy up to date,
+  - after every save of the mark that succeeded: the toggle of one title
+    (`media-details.tsx`), Edit Watchlist (`dashboard.tsx`), Random Pick
+    (`counters-bar.tsx`);
+  - after a move and its Undo, a bulk move and a delete (`dashboard.tsx`);
+  - each time the page is opened, also by Back (`dashboard.tsx`). So a
+    copy that is old for another reason shows for a moment only.
+- The rule for new code, what was tried instead and which tests hold it:
+  `docs/agent-operations/INVARIANTS_AND_GOTCHAS.md`, "Client state and
+  the interface".
 
 ### People `attachLibraryStatus` definition of `inLibrary`
 

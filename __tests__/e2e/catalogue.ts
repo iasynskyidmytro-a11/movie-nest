@@ -100,6 +100,8 @@ export const fillCatalogue = () => withDatabase(async (db) => {
     await db.topMovieRanking.create({ data: { year: 2001, sort: "rating", rank: 1, tmdbId: harbours[0].tmdbId, mediaType: "movie" } });
 });
 
+export const accountExists = (email: string) => withDatabase(async (db) => (await db.user.count({ where: { email } })) > 0);
+
 /** Before each test of the main account: the sixty voyages in Nest and nothing else, whatever the test before has done. */
 export const resetLibrary = () => withDatabase(async (db) => {
     const { id: userId } = await db.user.findUniqueOrThrow({ where: { email: MAIN_ACCOUNT }, select: { id: true } });
