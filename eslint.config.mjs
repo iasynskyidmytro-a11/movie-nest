@@ -17,17 +17,14 @@ const coveredByCompiler = Object.fromEntries(
 const jsxA11y = nextVitals.find(({ plugins }) => plugins?.["jsx-a11y"]).plugins["jsx-a11y"];
 
 // eslint-config-next 16 ships native flat configs, so it is imported directly.
-// (Originally this file wrapped the legacy "next/core-web-vitals" preset with
-// FlatCompat from @eslint/eslintrc; that wrapper no longer fits version 16.)
 //
 // eslint-config-next 16 brings eslint-plugin-react-hooks 7, whose preset adds
 // the React Compiler rule family. THIS PROJECT DOES NOT USE THE REACT COMPILER.
-// On 2026-11-23 six of those rules reported 54 findings in 18 files, all in
-// long-standing, working code. They were reviewed, not rewritten: making the
-// code pass is a refactoring of its own and belongs to the decision to adopt
-// the compiler. Every rule that is off or narrowed is listed below with the
-// number of its findings and what they are; when the compiler is adopted,
-// they are switched back on one at a time.
+// Six of those rules report long-standing, working code. The findings were
+// reviewed, not rewritten: making the code pass is a refactoring of its own
+// and belongs to the decision to adopt the compiler. Every rule that is off or
+// narrowed is listed below with what it reports here; when the compiler is
+// adopted, they are switched back on one at a time.
 //
 // Untouched and on: rules-of-hooks, exhaustive-deps, set-state-in-render and
 // the rest of the preset.
@@ -108,19 +105,19 @@ const eslintConfig = defineConfig([
     // compiler.
     rules: {
       // setState called synchronously inside an effect (an extra render
-      // pass). 40 findings - the way most components here load their data.
+      // pass) - the way most components here load their data.
       "react-hooks/set-state-in-effect": "off",
       // "The compiler could not keep this useMemo/useCallback as written."
-      // Only meaningful when the compiler runs. 4 findings.
+      // Only meaningful when the compiler runs.
       "react-hooks/preserve-manual-memoization": "off",
     },
   },
   // The next four CAN point at real mistakes, so they stay on for the whole
   // code base and are switched off only in the files whose existing findings
-  // were read one by one on 2026-11-23. New files are checked. When one of
-  // these files is reworked, remove it from the list.
+  // were read one by one. New files are checked. When one of these files is
+  // reworked, remove it from the list.
   {
-    // Impure calls during render (Date.now(), Math.random()). 6 findings:
+    // Impure calls during render (Date.now(), Math.random()). Here:
     // "added in the last N days" counters, a cooldown label, a ref's initial
     // value.
     files: [
@@ -133,20 +130,20 @@ const eslintConfig = defineConfig([
     rules: { "react-hooks/purity": "off" },
   },
   {
-    // Reading or writing ref.current during render. 2 findings: a paused
+    // Reading or writing ref.current during render. Here: a paused
     // progress bar's width, a store created once in a ref.
     files: ["components/how-it-works.tsx", "contexts/media-status-context.tsx"],
     rules: { "react-hooks/refs": "off" },
   },
   {
     // Mutating props / state, or using a value before its declaration.
-    // 1 finding: an effect placed above the useState it calls.
+    // Here: an effect placed above the useState it calls.
     files: ["components/dashboard.tsx"],
     rules: { "react-hooks/immutability": "off" },
   },
   {
     // A component declared inside another component's render (it is
-    // remounted on every render). 1 finding: ViewToggle - a real, minor
+    // remounted on every render). Here: ViewToggle - a real, minor
     // defect: it is created anew on each render of the component around it.
     files: ["components/movie-search.tsx"],
     rules: { "react-hooks/static-components": "off" },

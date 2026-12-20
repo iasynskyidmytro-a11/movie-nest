@@ -52,7 +52,6 @@ export function DeepDiveModal() {
   const recommendationsId        = current?.kind === 'recommendations' ? current.id        : null;
   const recommendationsMediaType = current?.kind === 'recommendations' ? current.mediaType : null;
 
-  // ─── Collection loading/error (data lives on entry.resolvedData) ──────────
   const [collectionLoading, setCollectionLoading] = useState(false);
   const [collectionError,   setCollectionError]   = useState<string | null>(null);
 
@@ -62,8 +61,6 @@ export function DeepDiveModal() {
       setCollectionError(null);
       return;
     }
-    // Cache hit — entry already has resolvedData, render uses it
-    // directly, no spinner, no network.
     if (currentResolvedData) {
       setCollectionLoading(false);
       setCollectionError(null);
@@ -100,7 +97,6 @@ export function DeepDiveModal() {
     return () => { cancelled = true; };
   }, [currentKind, collectionId, currentResolvedData, replaceCurrent]);
 
-  // ─── Movie loading/error (data lives on entry.resolvedData) ───────────────
   const [movieLoading, setMovieLoading] = useState(false);
   const [movieError,   setMovieError]   = useState<string | null>(null);
 
@@ -149,7 +145,6 @@ export function DeepDiveModal() {
     return () => { cancelled = true; };
   }, [currentKind, movieId, movieMediaType, currentResolvedData, replaceCurrent]);
 
-  // ─── Ranking loading/error (data lives on entry.resolvedData) ─────────────
   // One effect for `topByYear` and `topByDecade`: only the URL and the
   // identity field the resolve guard checks differ. A sort flip
   // (replaceCurrent clearing resolvedData) re-runs it with the new sort.
@@ -212,8 +207,7 @@ export function DeepDiveModal() {
     return () => { cancelled = true; };
   }, [currentKind, rankingYear, rankingSort, rankingDecade, currentResolvedData, replaceCurrent]);
 
-  // ─── Recommendations loading/error (data lives on entry.resolvedData) ─────
-  // Same shape as the movie effect below/above: identity here is the
+  // Same shape as the movie effect above: identity here is the
   // COMPOSITE (id, mediaType) of the SOURCE title, because TMDb's movie and
   // tv id spaces overlap and a numerically equal id can name both.
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);

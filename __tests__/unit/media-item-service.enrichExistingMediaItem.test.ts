@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mocks must be declared before importing the SUT so vi can hoist them.
 vi.mock('@/lib/prisma', () => ({
   prisma: { mediaItem: { findUnique: vi.fn(), update: vi.fn() } },
 }));

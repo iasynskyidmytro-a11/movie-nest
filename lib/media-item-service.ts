@@ -190,18 +190,11 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
   };
 }
 
-// ─── MovieCollection lazy-fetch ───────────────────────────────────────────────
-// When `getOrCreateMediaItem` writes a movie whose collection is not cached
-// yet, the collection is fetched in the background, so the film's franchise
-// appears on /franchises without a manual step. The fetch / TTL / persist
-// logic lives in `getCollectionWithRefresh`; this module owns the trigger.
-
-// ─── getOrCreateMediaItem ─────────────────────────────────────────────────────
 // Returns a MediaItem for (tmdbId, mediaType) — DB cache hit or TMDb fallback.
-// Strictly does NOT touch UserMedia. Atomic via composite-unique upsert, so two
-// concurrent callers for the same pair converge on a single row instead of
-// racing into a UNIQUE-violation. The cache-hit short-circuit avoids one TMDb
-// round-trip per duplicate request.
+// Strictly does NOT touch UserMedia. The cache-hit short-circuit avoids one
+// TMDb round-trip per duplicate request. Not atomic: Prisma runs this upsert
+// as a SELECT and then an INSERT, so of two concurrent callers for a title the
+// catalog does not hold yet one can fail with a unique violation (P2002).
 export async function getOrCreateMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
@@ -228,7 +221,8 @@ export async function getOrCreateMediaItem(
     update: {},
   });
 
-  // Fetch the franchise's MovieCollection in the background. Fire-and-forget:
+  // Fetch the franchise's MovieCollection in the background, so the film's
+  // franchise appears on /franchises without a manual step. Fire-and-forget:
   // it must never block POST /api/movies. Runs only on a cache miss and only
   // for a movie with a collection ref. `'collectionJson' in data` narrows to
   // the movie variant; parseCollectionJson handles the Prisma.JsonNull
@@ -256,7 +250,6 @@ export async function getOrCreateMediaItem(
   return mediaItem;
 }
 
-// ─── enrichExistingMediaItem ──────────────────────────────────────────────────
 // Backfill for maintenance scripts: fills technical fields of an EXISTING
 // MediaItem only where they are NULL (revenue, budget, runtime, tmdbRating,
 // tmdbVoteCount, the six trailer fields as one block); never overwrites
@@ -646,7 +639,6 @@ export async function getWatchProvidersForMediaItem(
   return payload;
 }
 
-// ─── refreshMediaItem ─────────────────────────────────────────────────────────
 // Re-fetches TMDb details, videos and posters for an existing MediaItem and
 // overwrites every catalog field except `title`, so a refresh never shows a
 // familiar title under a different localisation. Never touches UserMedia or
@@ -753,8 +745,8 @@ export async function refreshMediaItem(
 // Best-effort enrichment of Person + PersonCredit from the credits payload
 // already fetched for the MediaItem. Each upsert has its own try/catch so one
 // bad entry cannot fail the rest, and the helper never throws: MediaItem
-// creation must succeed regardless. Upserts on @unique keys are idempotent
-// and row-level safe under concurrency, so there is no transaction.
+// creation must succeed regardless. The @unique keys keep a repeated or
+// concurrent sync from duplicating rows, so there is no transaction.
 
 type PersonCreditEntry = {
   tmdbPersonId: number;
@@ -925,7 +917,6 @@ export async function syncPeopleCreditsForMediaItem(
   }
 }
 
-// ─── refreshCastAndCreators ──────────────────────────────────────────────────
 // Targeted backfill: re-applies cast (`actors`) and, for TV, creators
 // (`director`) from a fresh TMDB payload to an EXISTING MediaItem, writing
 // only when the computed value changed. It deliberately bypasses the
@@ -967,7 +958,6 @@ export async function refreshCastAndCreators(
   return didUpdateMediaItem ? 'updated' : 'unchanged';
 }
 
-// ─── formatMediaItem ──────────────────────────────────────────────────────────
 // MovieFromSearch-compatible shape for read-only / preview responses with no
 // UserMedia row. Same fields as formatUserMedia (lib/format-user-media.ts),
 // with the user flags stubbed to false so the UI shows "not in library".
@@ -1132,7 +1122,6 @@ export async function fetchPeopleForMedia(
   return projectPeopleFromCredits(rows);
 }
 
-// ─── getLibraryStatusByTmdbIds ────────────────────────────────────────────────
 // Batched "is this TMDb item in the user's library, and how?" for list
 // endpoints. Read-only, one query; ids with no MediaItem or no UserMedia for
 // this user are absent from the map.
@@ -1237,12 +1226,12 @@ export type MatchConfidence = 'high' | 'medium' | 'low';
 /**
  * Why a match isn't exact (optional; lets the dialog show the right hint).
  *   - 'year mismatch'  → matched candidate's year ≠ input year (±1)
- *   - 'title mismatch' → only loose prefix match (TMDB fallback)
+ *   - 'title mismatch' → no exact title found, only a looser TMDB hit
  *   - 'ambiguous'      → multiple equally-ranked candidates; user picks
  *   - 'tv fallback'    → found only by TMDB /search/tv (a miniseries or show
  *                        with a movie-like folder name). The `id` is a TV
- *                        tmdbId, so the movie-only import will not ingest
- *                        it; showing it beats an opaque "no-match".
+ *                        tmdbId, while the import treats every id as a movie
+ *                        id; showing it beats an opaque "no-match".
  */
 export type MatchReason =
   | 'year mismatch'
@@ -1373,9 +1362,8 @@ export function areMovieTitlesEquivalent(
 }
 
 /**
- * Returns the candidate's release year as a number, or null if neither
- * `year` (rarely populated by the ingestion path) nor `releaseDate`'s
- * leading 4 chars parse as a valid year.
+ * The candidate's release year as a number: `year`, else the leading 4 chars
+ * of `releaseDate`; null if neither parses as a valid year.
  */
 function dbCandidateYear(c: {
   year?: string | null;
@@ -1389,14 +1377,12 @@ function dbCandidateYear(c: {
   return null;
 }
 
-/** The TMDB hit's year from `release_date`, or null if missing or unparseable. */
 function tmdbReleaseYear(c: TmdbListItem): number | null {
   const s = (c.release_date ?? '').slice(0, 4);
   if (!/^\d{4}$/.test(s)) return null;
   return parseInt(s, 10);
 }
 
-/** TV counterpart of `tmdbReleaseYear`: the year of `first_air_date`, or null. */
 function tmdbFirstAirYear(c: TmdbListItem): number | null {
   const s = (c.first_air_date ?? '').slice(0, 4);
   if (!/^\d{4}$/.test(s)) return null;
@@ -1435,7 +1421,6 @@ async function tryTvFallback(
 
   if (scored.length === 0) return null;
 
-  // Sort: smallest year-distance first; tiebreak on popularity desc.
   scored.sort((a, b) => {
     const ad = Math.abs(a.year - year);
     const bd = Math.abs(b.year - year);
@@ -1473,8 +1458,7 @@ function titleLooksLikeQuery(candidate: string, query: string): boolean {
  * DB-first movie lookup by title + year, without TMDB: bulk-import preview
  * and import skip a TMDB call when the catalog already has the title.
  *   1. SQL: `mediaType='movie'` AND (`year` ∈ {y-1, y, y+1} OR `releaseDate`
- *      starts with one of them); ingestion fills `releaseDate` but rarely
- *      the `year` column.
+ *      starts with one of them); either column can be null.
  *   2. Exact title match (`areMovieTitlesEquivalent`) on `title` or
  *      `originalTitle`; substring matches aren't reliable enough for reuse.
  *   3. Closest year wins. A candidate without a parseable year is dropped,
@@ -1509,8 +1493,6 @@ export async function findMovieByTitleYear(
 
   if (normalizeTitleForMatch(title) === '') return null;
 
-  // Keep only exact-title matches (against title or originalTitle) per the
-  // canonical equivalence rules — see `areMovieTitlesEquivalent`.
   const matches = candidates.filter(
     (c) =>
       areMovieTitlesEquivalent(title, c.title) ||
@@ -1527,8 +1509,6 @@ export async function findMovieByTitleYear(
 
   if (scored.length === 0) return null;
 
-  // Sort: smallest distance first; tiebreak is stable input order (which
-  // mirrors Prisma's default ordering — usually insertion order).
   scored.sort((a, b) => a.distance - b.distance);
 
   // 2+ candidates at the same best distance can't be told apart, so the user
@@ -1584,8 +1564,6 @@ export async function findTmdbMovieMatch(
   title: string,
   year: number,
 ): Promise<FindTmdbMovieMatchResult> {
-  // [0] Search cache. The route has already tried DB-first; a hit here skips
-  // TMDB, a miss or expired entry runs the search and stores the outcome.
   const cached = await getMovieSearchCache(title, year);
   if (cached !== undefined) {
     return cached;
@@ -1631,8 +1609,6 @@ async function runTmdbMovieMatch(
         return (b.popularity ?? 0) - (a.popularity ?? 0);
       });
 
-      // Ambiguity among exact-title candidates: 2+ all share the same
-      // (queried) title and have similar popularity → user picks.
       if (
         sorted.length >= 2 &&
         isPopularityAmbiguous(sorted.map((c) => c.popularity ?? 0))
@@ -1710,8 +1686,6 @@ async function runTmdbMovieMatch(
 
   if (scored.length === 0) return tryTvFallback(title, year);
 
-  // Split exact-title vs loose-prefix matches. Exact-title is preferred;
-  // we only fall to loose-prefix when no exact title is present.
   const exactMatches = scored.filter((s) =>
     areMovieTitlesEquivalent(title, s.hit.title),
   );
@@ -1722,7 +1696,6 @@ async function runTmdbMovieMatch(
   );
 
   if (exactMatches.length > 0) {
-    // Sort: smallest year-distance first; tiebreak on popularity desc.
     exactMatches.sort((a, b) => {
       const ad = Math.abs(a.year - year);
       const bd = Math.abs(b.year - year);
@@ -1730,7 +1703,6 @@ async function runTmdbMovieMatch(
       return (b.hit.popularity ?? 0) - (a.hit.popularity ?? 0);
     });
 
-    // Ambiguity: top 2 share year-distance AND have similar popularity.
     if (exactMatches.length >= 2) {
       const top = exactMatches[0];
       const topDistance = Math.abs(top.year - year);
@@ -1765,9 +1737,6 @@ async function runTmdbMovieMatch(
     };
   }
 
-  // No exact-title match — only loose prefix hits remain. Treat as a
-  // weak match: matchConfidence='low' + matchReason='title mismatch' so
-  // the dialog can flag the row. Sort by year-distance then popularity.
   if (looseMatches.length === 0) return tryTvFallback(title, year);
   looseMatches.sort((a, b) => {
     const ad = Math.abs(a.year - year);
@@ -1786,11 +1755,6 @@ async function runTmdbMovieMatch(
   };
 }
 
-/**
- * True when the runner-up's popularity is at least
- * `AMBIGUITY_POPULARITY_RATIO` of the leader's: a close call for the user,
- * not a clear winner.
- */
 function isPopularityAmbiguous(popularitiesDesc: number[]): boolean {
   if (popularitiesDesc.length < 2) return false;
   const sorted = [...popularitiesDesc].sort((a, b) => b - a);

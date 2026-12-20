@@ -13,7 +13,7 @@ export const TEXTLESS = 'textless' as const;
 export type LangFilter = typeof ALL | typeof TEXTLESS | string;
 
 // Minimal structural shape the helpers operate on — both `SlimPoster`
-// (lib/media-item-service.ts) and the local `PosterEntry` in the movie
+// (lib/slim-posters.ts) and the local `PosterEntry` in the movie
 // picker satisfy this without explicit typing.
 type PosterLike = { iso639_1: string | null };
 

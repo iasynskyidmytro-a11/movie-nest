@@ -3,17 +3,15 @@ import { NextResponse } from 'next/server';
 import { ORIGIN, signedInAs, notSignedIn, jsonRequest } from '../helpers/route-call';
 import { drainSse, tmdbSearchResult, type SseEvent } from '../helpers/bulk-import-stream';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 // What the limit answers is the test's to say: null (go on), the 429, or
 // the 503 of a limit that could not be checked.
 vi.mock('@/lib/rate-limit', () => ({ limitRefusal: vi.fn() }));
 vi.mock('@/lib/request-security', () => ({ isSameOrigin: vi.fn() }));
-// `searchTvByTitle` stays mocked even though the route no longer imports
-// it — individual tests assert the tv search is never reached, a
-// behavioural sanity check on the movie-only contract.
+// `searchTvByTitle` is replaced too: the real `findTmdbMovieMatch` falls
+// back to it when no movie matches, and tests assert that a row resolved
+// without TMDB never reaches it.
 // importOriginal keeps the real `TmdbHttpError` class so the bulk-import
 // route's `friendlyErrorMessage` can `instanceof`-discriminate TMDb HTTP
 // errors from network/Prisma errors.
@@ -87,8 +85,6 @@ beforeEach(() => {
   vi.mocked(prisma.tmdbSearchCache.delete, { partial: true }).mockResolvedValue({});
 });
 
-// ── Auth / origin / rate limit ───────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import — gating', () => {
   it('rejects unauthenticated with 401', async () => {
     notSignedIn();
@@ -137,8 +133,6 @@ describe('POST /api/movies/bulk-import — gating', () => {
     expect(limitRefusal).toHaveBeenCalledWith({ scope: 'bulk-import', id: USER_ID }, 1, 60_000);
   });
 });
-
-// ── Body validation ──────────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — validation', () => {
   it('rejects a body that is null', async () => {
@@ -207,10 +201,9 @@ describe('POST /api/movies/bulk-import — validation', () => {
   });
 
   it('ignores stray mediaType on the wire (server hardcodes movie)', async () => {
-    // The slimmed contract no longer reads `mediaType`. Legacy clients
-    // that still send `mediaType: 'tv'` (or anything else) must not break
-    // — the server silently treats every item as a movie and the import
-    // proceeds.
+    // The contract does not read `mediaType`. A client that sends
+    // `mediaType: 'tv'` (or anything else) must not break - the server
+    // silently treats every item as a movie and the import proceeds.
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1234, title: 'Stray' }]));
     vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValueOnce(makeMediaItem(1234));
 
@@ -260,8 +253,6 @@ describe('POST /api/movies/bulk-import — validation', () => {
     expect(res.headers.get('Content-Type')).toBe('text/event-stream');
   });
 });
-
-// ── DB-first matching ────────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — DB-first match', () => {
   it('cache hit short-circuits TMDB and imports the cached movie', async () => {
@@ -346,8 +337,6 @@ describe('POST /api/movies/bulk-import — DB-first match', () => {
     });
   });
 });
-
-// ── Per-item processing (TMDB fallback path) ─────────────────────────────────
 
 describe('POST /api/movies/bulk-import — per-item processing', () => {
   it('streams added events and final summary for fresh imports', async () => {
@@ -518,8 +507,6 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
   });
 });
 
-// ── Movie-only contract ──────────────────────────────────────────────────────
-
 describe('POST /api/movies/bulk-import — movie-only contract', () => {
   it('always calls getOrCreateMediaItem with mediaType="movie"', async () => {
     vi.mocked(searchMovieByTitle).mockResolvedValueOnce(tmdbSearchResult([{ id: 1001, title: 'Inception' }]));
@@ -530,8 +517,6 @@ describe('POST /api/movies/bulk-import — movie-only contract', () => {
     expect(getOrCreateMediaItem).toHaveBeenCalledWith(1001, 'movie');
   });
 });
-
-// ── Ambiguity handling ───────────────────────────────────────────────────────
 
 describe('POST /api/movies/bulk-import — ambiguity', () => {
   it('blocks DB-first ambiguous row when no tmdbId is supplied', async () => {
@@ -584,7 +569,6 @@ describe('POST /api/movies/bulk-import — ambiguity', () => {
     // is skipped entirely, so the ambiguity never re-surfaces.
     vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValueOnce(makeMediaItem(200));
 
-    // tmdbId: the user's pick from the ambiguity dropdown.
     const res = await POST(makeRequest({ items: [{ title: 'Same', year: 2020, destination: 'nest', tmdbId: 200 }] }));
     const events = await drainSse(res);
 
@@ -598,8 +582,6 @@ describe('POST /api/movies/bulk-import — ambiguity', () => {
     expect(getOrCreateMediaItem).toHaveBeenCalledWith(200, 'movie');
   });
 });
-
-// ── matchedTitle / matchedYear forwarding (pre-resolved path) ───────────────
 
 describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
   it('forwards client-supplied matchedTitle to the SSE result', async () => {
@@ -631,7 +613,6 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
     // title and year as matchedTitle/matchedYear. Server echoes them.
     vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValueOnce(makeMediaItem(200));
 
-    // tmdbId: the user's pick from the dropdown.
     const res = await POST(makeRequest({
       items: [{ title: 'Same', year: 2020, destination: 'nest', tmdbId: 200, matchedTitle: 'Same Title', matchedYear: 2020 }],
     }));
@@ -661,7 +642,6 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
       releaseDate: '2010-07-16',
     });
 
-    // No matchedTitle / matchedYear supplied.
     const res = await POST(makeRequest({ items: [{ title: 'inception', year: 2010, destination: 'nest', tmdbId: 1001 }] }));
     const events = await drainSse(res);
 
@@ -676,9 +656,6 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
   });
 
   it('does not introduce extra TMDB calls just to populate matchedTitle', async () => {
-    // Sweep: pre-resolved path with various combinations of supplied
-    // metadata. None should hit TMDB (search or details) just to fill
-    // in matchedTitle.
     vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue({
       id: 'mi_x',
       tmdbId: 1,
@@ -703,13 +680,11 @@ describe('POST /api/movies/bulk-import — matchedTitle/matchedYear', () => {
   });
 
   it('rejects payloads with malformed matchedTitle (must be non-empty string)', async () => {
-    // 42: the wrong type.
     const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest', tmdbId: 1, matchedTitle: 42 }] }));
     expect(res.status).toBe(400);
   });
 
   it('rejects payloads with matchedYear outside [1888, 2100]', async () => {
-    // 1700: out of range.
     const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest', tmdbId: 1, matchedYear: 1700 }] }));
     expect(res.status).toBe(400);
   });

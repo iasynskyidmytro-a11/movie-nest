@@ -150,7 +150,6 @@ describe('/api/trending GET', () => {
     // getCachedTrending) so all three observe the same inflight promise.
     await new Promise((r) => setImmediate(r));
 
-    // All three inflight; only one TMDB call should have been issued
     expect(fetchTrendingWeek).toHaveBeenCalledTimes(1);
 
     resolveTmdb(tmdbPayload());

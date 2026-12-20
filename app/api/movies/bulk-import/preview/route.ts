@@ -20,12 +20,13 @@ import { noStore } from '@/lib/no-store';
 //
 // Per item (concurrency 5):
 //   1. findMovieByTitleYear against the local catalog (±1 year); a hit skips TMDB.
-//   2. On a miss, findTmdbMovieMatch - the same two-pass search as the import
+//   2. On a miss, findTmdbMovieMatch - the same search as the import
 //      route, so preview and import never resolve a row differently.
 //   3. MediaItem read: no row means the user cannot have the title.
 //   4. UserMedia read: present = already in Nest or Wishlist.
 //
-// Never writes. A cache hit costs two indexed reads.
+// Writes no MediaItem and no UserMedia; findTmdbMovieMatch stores its outcome in
+// the search cache. A catalog hit costs two indexed reads.
 
 export const runtime = 'nodejs';
 
@@ -68,11 +69,8 @@ interface PreviewItemResult {
    */
   matchedYear?: number;
   /**
-   * Short human-readable explanation of why the match isn't exact:
-   *   'year mismatch'  → matchConfidence='medium', matchedYear ≠ input year
-   *   'title mismatch' → matchConfidence='low', loose-prefix TMDB hit
-   *   'ambiguous'      → status='ambiguous' (multiple candidates)
-   * Informational; never used in matching logic.
+   * Why the match isn't exact; the values are described at `MatchReason`
+   * (lib/media-item-service.ts). Informational; never used in matching logic.
    */
   matchReason?: MatchReason;
   /**
@@ -192,8 +190,6 @@ export const POST = noStore(async function POST(request: Request) {
     },
   });
 }, { noTransform: true });
-
-// ─── Per-item processing ─────────────────────────────────────────────────────
 
 async function previewOne(
   userId: string,
@@ -359,8 +355,6 @@ function resolveMatchReason(
   return undefined;
 }
 
-// ─── Validation ──────────────────────────────────────────────────────────────
-
 type ValidationResult =
   | { ok: true; items: PreviewItemInput[] }
   | { ok: false; error: string };
@@ -403,8 +397,6 @@ function validateItems(raw: unknown): ValidationResult {
   }
   return { ok: true, items };
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function tally(summary: PreviewSummary, r: PreviewItemResult): void {
   if (r.status === 'no-match') {

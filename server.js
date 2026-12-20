@@ -18,8 +18,8 @@
  * is used for the request limits and for nothing else: it is not logged
  * and not stored.
  *
- *   node server.js --dev     development (what `next dev` was)
- *   node server.js           production  (what `next start` was)
+ *   node server.js --dev     development (in place of `next dev`)
+ *   node server.js           production  (in place of `next start`)
  *
  * Port: `-p 3001`, `--port 3001` or PORT; 3000 otherwise. Unlike `next
  * dev`, a busy port is an error here - no other port is picked silently.

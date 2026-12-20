@@ -1,15 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signedInAs, jsonRequest } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth',  () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 // Spread the real module via importOriginal so non-mocked exports (notably
 // parseCollectionJson, which formatUserMedia calls when building the response)
-// pass through. A bare full-replacement mock omitted it, so response
-// formatting threw → route 500 → status assertions failed. See the
-// importOriginal note in AI_DEVELOPMENT_GUIDELINES (mock-drift hazard).
+// pass through: without them response formatting throws and the route answers 500.
 vi.mock('@/lib/media-item-service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/media-item-service')>()),
   getOrCreateMediaItem: vi.fn(),
@@ -34,8 +30,6 @@ import { POST as POST_BULK_MOVE } from '@/app/api/movies/move/bulk/route';
 import { prisma }             from '@/lib/prisma';
 import { getOrCreateMediaItem } from '@/lib/media-item-service';
 
-// ── Constants & helpers ──────────────────────────────────────────────────────
-
 const USER_ID = 'user_test_bucket';
 
 // The catalog row of the title. The mapper of the answer reads many more
@@ -47,10 +41,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   signedInAs(USER_ID);
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// POST /api/movies — set on insert
-// ─────────────────────────────────────────────────────────────────────────────
 
 describe('POST /api/movies — bucketEnteredAt on insert', () => {
   it('passes bucketEnteredAt: Date to prisma.userMedia.create', async () => {
@@ -82,10 +72,6 @@ describe('POST /api/movies — bucketEnteredAt on insert', () => {
     expect(stamp).toBeLessThanOrEqual(after);
   });
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PATCH /api/movies/[id] — flip-aware
-// ─────────────────────────────────────────────────────────────────────────────
 
 describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
   function seedExistingRow(opts: {
@@ -128,8 +114,7 @@ describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
   it('move (inWishList-only body) preserves the marker — does NOT write inWatchList', async () => {
     // Single move from the dashboard sends `{ inWishList }` only. The route
     // must update the bucket without touching inWatchList, so the orthogonal
-    // watch marker survives the move. (Mirror of the client change that
-    // dropped `inWatchList: true` from handleMove's PATCH body.)
+    // watch marker survives the move.
     seedExistingRow({ inWishList: true });
 
     const res = await callPatch({ inWishList: false });
@@ -178,12 +163,10 @@ describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
     expect(data.bucketEnteredAt).toBeUndefined();
   });
 
-  // ── Regression for the original bug ──────────────────────────────────────
   it('regression: 5-day-old wishlist row moved to Nest gets a fresh stamp', async () => {
-    // Original symptom: title was wishlisted 5 days ago (createdAt = -5d),
-    // moved to Nest "today". With the old code, Recent 24h would miss it
-    // because createdAt was 5d ago. Asserts that the PATCH advances
-    // bucketEnteredAt to ~now, restoring the user-expected semantics.
+    // Wishlisted 5 days ago, moved to Nest now. The Recent 24h filter reads
+    // bucketEnteredAt, so a move that kept the old stamp would leave the title
+    // out of it.
     const fiveDaysAgo = new Date(Date.now() - 5 * 86_400_000);
     const mi = makeMediaItem(603);
     const row = {
@@ -215,10 +198,6 @@ describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
     expect(stamp).toBeGreaterThan(Date.now() - 86_400_000);
   });
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// POST /api/movies/move/bulk — unconditional stamp
-// ─────────────────────────────────────────────────────────────────────────────
 
 describe('POST /api/movies/move/bulk — bucketEnteredAt unconditional', () => {
   it('passes bucketEnteredAt: Date in the updateMany data block', async () => {

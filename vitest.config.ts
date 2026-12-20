@@ -18,8 +18,7 @@ const SERVER_FILE = path.resolve(__dirname, "server.js");
 // environment itself (`@vitest-environment jsdom` in its first lines).
 //
 // No React plugin: Vite compiles TSX by itself, with the JSX runtime that
-// `tsconfig.json` names (`jsx: react-jsx`). (Originally `@vitejs/plugin-react`
-// was loaded here; the tests pass the same without it - removed 2026-12-18.)
+// `tsconfig.json` names (`jsx: react-jsx`).
 export default defineConfig({
     resolve: {
         alias: {

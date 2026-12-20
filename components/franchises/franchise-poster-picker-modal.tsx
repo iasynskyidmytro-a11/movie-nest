@@ -142,9 +142,6 @@ export function FranchisePosterPickerModal({
         setSavingPath(null);
       }
     },
-    // Stable across renders — refs absorb the parent-prop churn; only
-    // the truly request-shaping inputs are real deps. State setter
-    // (`setSavingPath`) is stable per the useState contract.
     [collectionId],
   );
 

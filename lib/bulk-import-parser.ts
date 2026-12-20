@@ -8,13 +8,9 @@
 // Discover). Parsing is permissive and reports a `confidence` band instead
 // of throwing, since the user fixes ambiguous rows in the preview.
 
-// ── Types ────────────────────────────────────────────────────────────────────
-
 export type Confidence = 'high' | 'medium' | 'low';
 
-// Pinned to the literal `'movie'`. The field stays on `ImportItem` so the
-// downstream API + UI contract (which still expects a mediaType key) keeps
-// type-checking; the parser will never produce anything else.
+// Pinned to the literal `'movie'`: the parser never produces anything else.
 export type ImportMediaType = 'movie';
 
 /** Output of the per-filename parser. */
@@ -48,8 +44,6 @@ export interface ImportItem {
    */
   source: string;
 }
-
-// ── Constants ────────────────────────────────────────────────────────────────
 
 const VIDEO_EXTENSIONS = new Set([
   'mkv', 'mp4', 'avi', 'mov', 'm4v', 'wmv', 'ts', 'webm', 'mpg', 'mpeg', 'flv',
@@ -101,11 +95,9 @@ function getYearMax(): number {
   return new Date().getFullYear() + 1;
 }
 
-// ── Filename normalization ──────────────────────────────────────────────────
-
 /**
- * Strip the file extension if it's a known video extension. Folder names
- * never have extensions stripped.
+ * Strip the file extension if it's a known video extension. Disc folder
+ * names come through here too, so any other ending stays.
  */
 function stripVideoExtension(name: string): string {
   const dot = name.lastIndexOf('.');
@@ -123,7 +115,6 @@ function stripVideoExtension(name: string): string {
 function normalizeSeparators(name: string): string {
   let s = name;
 
-  // Drop bracketed groups that don't contain a year.
   s = s.replace(/\[([^\]]*)\]/g, (full, inner: string) =>
     /\b\d{4}\b/.test(inner) ? full : ' ',
   );
@@ -147,8 +138,6 @@ function stripTechTags(s: string): string {
   return s.replace(TECH_RX, ' ').replace(/\s+/g, ' ').trim();
 }
 
-// ── Year extraction ──────────────────────────────────────────────────────────
-
 interface YearMatch {
   year: number;
   /** Character index into the input string where the year begins. */
@@ -161,7 +150,6 @@ function findYears(s: string): YearMatch[] {
   const out: YearMatch[] = [];
   // 4-digit numbers with non-digit boundaries on both sides.
   const rx = /(?<![\d])(\d{4})(?![\d])/g;
-  // Upper bound once per call, not per match.
   const yearMax = getYearMax();
   let m: RegExpExecArray | null;
   while ((m = rx.exec(s)) !== null) {
@@ -173,8 +161,6 @@ function findYears(s: string): YearMatch[] {
   return out;
 }
 
-// ── Title casing ─────────────────────────────────────────────────────────────
-
 const SMALL_WORDS = new Set([
   'a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of',
   'on', 'or', 'so', 'the', 'to', 'up', 'yet', 'vs', 'via',
@@ -185,8 +171,6 @@ function titleCase(s: string): string {
   return words
     .map((w, i) => {
       const lower = w.toLowerCase();
-      // Always capitalize first and last word; small words in the middle stay
-      // lowercase. Words containing a digit (years, "2049") preserve original.
       if (/\d/.test(w)) return w;
       if (i !== 0 && i !== words.length - 1 && SMALL_WORDS.has(lower)) return lower;
       return lower.charAt(0).toUpperCase() + lower.slice(1);
@@ -194,15 +178,13 @@ function titleCase(s: string): string {
     .join(' ');
 }
 
-// ── Per-filename parser ──────────────────────────────────────────────────────
-
 /**
  * Parse one filename or folder name into `{ title, year, confidence }`.
  *
  * Examples (full coverage in `__tests__/unit/bulk-import-parser.test.ts`):
  * - `"the_dark_knight_2008.mkv"`        → `{ title: "The Dark Knight", year: 2008, confidence: "high" }`
  * - `"Blade.Runner.2049.2017.1080p.mkv"` → `{ title: "Blade Runner 2049", year: 2017, confidence: "high" }`
- * - `"the_primal_vision_1990_2001"`     → `{ title: "The Primal Vision 1990", year: 2001, confidence: "medium" }`
+ * - `"the_primal_vision_1990_2001"`     → `{ title: "The Primal Vision", year: 1990, confidence: "medium" }`
  * - `"Some Movie Without Year"`         → `{ title: "Some Movie Without Year", year: null, confidence: "low" }`
  */
 export function parseFilename(rawName: string): ParsedFilename {
@@ -215,7 +197,6 @@ export function parseFilename(rawName: string): ParsedFilename {
 
   const yearMatches = findYears(normalized);
 
-  // No year detected — title is the whole normalized string, low confidence.
   if (yearMatches.length === 0) {
     return {
       title: titleCase(normalized) || stem,
@@ -232,7 +213,6 @@ export function parseFilename(rawName: string): ParsedFilename {
   const trailing = yearMatches.filter(isTrailing);
   const middle = yearMatches.filter((m) => !isTrailing(m));
 
-  // ── Single-year cases ──────────────────────────────────────────────────────
   if (yearMatches.length === 1) {
     const m = yearMatches[0];
     const title = normalized.slice(0, m.index).trim();
@@ -268,10 +248,7 @@ export function parseFilename(rawName: string): ParsedFilename {
   if (trailing.length >= 1) {
     const release =
       middle.length > 0
-        // Pattern A: latest trailing year wins as release.
         ? trailing.reduce((a, b) => (b.year > a.year ? b : a))
-        // Pattern B: earliest trailing year wins; treat the rest as
-        // re-release / encoder / range tail.
         : trailing.reduce((a, b) => (b.year < a.year ? b : a));
 
     const title = normalized.slice(0, release.index).trim();
@@ -303,19 +280,13 @@ export function parseFilename(rawName: string): ParsedFilename {
   };
 }
 
-// ── Path / file helpers ──────────────────────────────────────────────────────
-
 function isVideoFile(name: string): boolean {
   const dot = name.lastIndexOf('.');
   if (dot === -1) return false;
   return VIDEO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
-/**
- * True when the name carries a TV episode marker (see `EPISODE_RX`). Folder
- * import is movie-only, so such files never become movie candidates, even
- * when a title + year can be parsed from them.
- */
+/** True when the name carries a TV episode marker (see `EPISODE_RX`). */
 export function isEpisodeLikeFilename(name: string): boolean {
   return EPISODE_RX.test(stripVideoExtension(name));
 }
@@ -377,14 +348,12 @@ function movieTitleSource(path: string): string {
   return stripVideoExtension(fileName);
 }
 
-// ── Top-level grouper ────────────────────────────────────────────────────────
-
 // Reasons surfaced in the dialog's "files not in import list" section so the
 // user knows what was excluded and why.
 export type SkipReason =
-  // Subtitle/NFO/image and friends — never going into the list.
+  // No video extension: subtitles, NFO, images, also Thumbs.db / desktop.ini.
   | 'not-video'
-  // .DS_Store / Thumbs.db / desktop.ini and other dotfiles.
+  // The name starts with a dot (.DS_Store).
   | 'hidden'
   // TV episode files (S01E01, 1x01, ...), rejected even with a valid title
   // + year. Separate from 'no-year' so the dialog can say "TV episode files
@@ -463,16 +432,11 @@ export function analyzeDirectory(entries: FileEntry[]): DirectoryAnalysis {
       continue;
     }
 
-    // An episode marker means TV content even with a clean title + year
-    // (`Show.2022.S01E01.WEB-DL.mkv`); reject it before the movie matcher.
     if (isEpisodeLikeFilename(name)) {
       skipped.push({ relativePath: entry.relativePath, reason: 'series-episode' });
       continue;
     }
 
-    // Video file -> movie candidate, skipped without a year: such files are
-    // mostly noise (UI helpers, screen recordings, mod assets) that would
-    // bury real candidates.
     const source = movieTitleSource(entry.relativePath);
     const parsed = parseFilename(source);
     if (parsed.year === null) {
@@ -492,8 +456,6 @@ export function analyzeDirectory(entries: FileEntry[]): DirectoryAnalysis {
 
   return { items: dedupe(items), skipped };
 }
-
-// ── Dedup ────────────────────────────────────────────────────────────────────
 
 const CONFIDENCE_RANK: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
 

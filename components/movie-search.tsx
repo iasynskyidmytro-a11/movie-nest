@@ -127,8 +127,8 @@ export function MovieSearch() {
           `/api/search?query=${encodeURIComponent(searchQuery)}&year=${encodeURIComponent(searchYear)}`,
       );
       // /api/search returns { source: 'db' | 'mixed' | 'tmdb', results: [...] };
-      // a legacy bare array is tolerated too, so a stale CDN/Edge cache
-      // mid-deploy does not break the search box.
+      // a bare array, the older format, is accepted too, so that a cached answer
+      // does not break the search box after an update of the app.
       const payload = await res.json() as SearchResponse | MediaSearchHit[];
       const rawResults = Array.isArray(payload)
         ? payload
@@ -211,7 +211,6 @@ export function MovieSearch() {
         const parsed = parseLibraryId(movie.id);
         if (!parsed) return () => {};
         const { tmdbId, mediaType } = parsed;
-        // Capture the effective pre-flip status for rollback.
         const previous =
           mediaStatusStore.getStatus(mediaType, tmdbId) ??
           fallbackStatusFromArrays(movie.id, existingIds, wishlistIds);
@@ -267,9 +266,6 @@ export function MovieSearch() {
 
   return (
       <div className="w-full flex flex-col flex-1 min-h-0">
-        {/* Row 1 — search input + year + Search button (centered) +
-            view-toggle absolutely positioned on the right so the search
-            stays visually centered as if the toggle weren't there. */}
         <div className="relative flex items-center justify-center gap-2 w-full shrink-0">
           <div className="relative w-[25rem]">
             <Input

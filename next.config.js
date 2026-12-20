@@ -93,8 +93,6 @@ module.exports = (phase) => ({
   // Without this a bare `next dev` writes a block of its own into
   // AGENTS.md, which holds the rules of this project.
   agentRules: false,
-  // (Next.js 16 no longer lints during `next build` and dropped the `eslint`
-  // option that used to switch that off here. Linting is `npm run lint`.)
   images: {
     remotePatterns: [
       {

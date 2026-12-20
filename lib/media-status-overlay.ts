@@ -9,15 +9,10 @@
 //
 // No React, no store import, no in-place mutation. Matching the right item
 // by composite identity (mediaType + tmdbId) is the caller's job.
-//
-// (Originally there were three overlays. The ones for `MovieFromSearch` and
-// for a part of a collection had no caller - the Dashboard and the franchise
-// pane map the status themselves - and were removed on 2026-12-18.)
 
 import type { TopMovieItem } from '@/components/top-movies/top-movie-card';
 import type { TLibraryStatus } from '@/types/library-status';
 
-// ─── Canonical TLibraryStatus → wire-field mapper ─────────────────────────────
 // Maps the canonical `TLibraryStatus` ({ inNest, inWishlist }) to the wire
 // fields `{ inLibrary, inWatchList, inWishList }` of TopMovieItem and
 // a part of a collection. Every other status→wire mapper delegates to it
@@ -38,9 +33,6 @@ export function statusToWireFields(status: TLibraryStatus): WireFields {
   if (status.inNest)     return { inLibrary: true,  inWatchList: true,  inWishList: false };
   return                       { inLibrary: false, inWatchList: false, inWishList: false };
 }
-
-// ─── TopMovieItem ─────────────────────────────────────────────────────────────
-// Wide shape — has inLibrary. Uses the shared 3-field mapping.
 
 export function overlayStatusOnTopMovieItem(
   item:   TopMovieItem,

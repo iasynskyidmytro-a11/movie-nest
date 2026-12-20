@@ -166,8 +166,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── creating ─────────────────────────────────────────────────────────────
-
     describe("creating", () => {
         it("each sign-in is its own row with its own id; the row holds two short words about the device", async () => {
             const user = await newUser("create");
@@ -192,8 +190,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
             await expect(createSession("no-such-user", UA, NOW)).rejects.toBeInstanceOf(SessionStoreUnavailableError);
         });
     });
-
-    // ── ownership ────────────────────────────────────────────────────────────
 
     describe("ownership", () => {
         it("a session is good for its own user only", async () => {
@@ -293,8 +289,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── activity ─────────────────────────────────────────────────────────────
-
     describe("recording activity", () => {
         it("within five minutes of the last write nothing is written; after that, once", async () => {
             const user = await newUser("activity");
@@ -324,8 +318,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(row!.expiresAt).toEqual(expiresAt);
         });
     });
-
-    // ── ending ───────────────────────────────────────────────────────────────
 
     describe("ending a session", () => {
         it("it is refused from the very next check, and its row is gone", async () => {
@@ -393,8 +385,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── list and count ───────────────────────────────────────────────────────
-
     describe("list and count", () => {
         it("show only sessions that are still good, even while the ended rows are still in the table", async () => {
             const user = await newUser("list");
@@ -427,8 +417,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── deleting the account ─────────────────────────────────────────────────
-
     describe("deleting the user", () => {
         it("removes every session of that user with the user row, and only those", async () => {
             const leaving = await newUser("leaving");
@@ -445,8 +433,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(await checkSession(c.id, staying.id, NOW)).toEqual({ status: "valid" });
         });
     });
-
-    // ── cleanup ──────────────────────────────────────────────────────────────
 
     describe("cleanup of ended sessions", () => {
         it("deletes exactly the rows a check would refuse, and reports how many", async () => {
@@ -486,8 +472,6 @@ describe("session registry on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(await cleanupExpiredSessions(NOW)).toBe(0);
         });
     });
-
-    // ── the database is stopped ──────────────────────────────────────────────
 
     describe("nothing listens at the database address (a stopped database)", () => {
         it("a check answers 'unavailable' - promptly, and without an exception", SLOW, async () => {

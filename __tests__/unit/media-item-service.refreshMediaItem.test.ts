@@ -96,19 +96,16 @@ describe('refreshMediaItem', () => {
       expect(prisma.mediaItem.update).toHaveBeenCalledTimes(1);
       const updateArg = vi.mocked(prisma.mediaItem.update).mock.calls[0][0];
       expect(updateArg.where).toEqual({ tmdbId_mediaType: { tmdbId: 550, mediaType: 'movie' } });
-      // The critical Amendment-2 invariant: tmdbDeletedAt: null is in the
-      // payload regardless of prior state.
+      // `tmdbDeletedAt: null` is in the payload regardless of prior state.
       expect(updateArg.data.tmdbDeletedAt).toBeNull();
     });
 
     it("clears tmdbDeletedAt back to null when a previously soft-deleted row is now reachable", async () => {
-      // Row was soft-deleted earlier, TMDb has since restored it.
       vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(movieRow({ tmdbDeletedAt: new Date('2026-05-01') }));
 
       const result = await refreshMediaItem(550, 'movie');
 
       expect(result).toBe('updated');
-      // Symmetric undelete in action — null overwrites the previous Date.
       expect(writtenData().tmdbDeletedAt).toBeNull();
     });
 
@@ -143,10 +140,10 @@ describe('refreshMediaItem', () => {
     });
 
     it("does NOT soft-delete when only getMovieVideos 404s — degrades, still 'updated'", async () => {
-      // Only `details` drives soft-delete now. videos is non-critical: a 404
-      // (or any error) degrades to "keep existing trailer" while the rest
-      // still refreshes. A genuinely missing title fails `details` too, which
-      // is covered by the getMovieDetails-404 case above.
+      // Only `details` drives soft-delete. videos is non-critical: a 404 (or any
+      // error) degrades to "keep existing trailer" while the rest still
+      // refreshes. A genuinely missing title fails `details` too, which is
+      // covered by the getMovieDetails-404 case above.
       vi.mocked(getMovieVideos).mockRejectedValue(new TmdbHttpError(404, '/movie/550/videos'));
 
       const result = await refreshMediaItem(550, 'movie');
@@ -174,11 +171,9 @@ describe('refreshMediaItem', () => {
       expect(data.tmdbDeletedAt).toBeNull();
     });
 
-    // Images are NON-CRITICAL — only details/videos drive the soft-delete
-    // decision. A 404 (or any error) from /images must NOT soft-delete; it
-    // degrades to "keep existing posters" while the rest still refreshes.
-    // (Behavior changed when images was pulled out of the all-or-nothing
-    // Promise.all to survive a CDN serving stale JSONP on /images.)
+    // Images are NON-CRITICAL - only `details` drives the soft-delete decision.
+    // A 404 (or any error) from /images must NOT soft-delete; it degrades to
+    // "keep existing posters" while the rest still refreshes.
     it("does NOT soft-delete when only fetchMediaImages 404s — degrades, still 'updated'", async () => {
       vi.mocked(fetchMediaImages).mockRejectedValue(new TmdbHttpError(404, '/movie/550/images'));
 

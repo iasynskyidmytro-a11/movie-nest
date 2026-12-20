@@ -41,7 +41,7 @@ describe('scripts/seed-user-library.ts is wired to the guard', () => {
 describe('scripts/seed-test-account.ts is wired to the guard', () => {
     // Runs the real script in a child process against an address that cannot
     // exist (`.invalid` never resolves) with "@localhost" hidden in the
-    // password - the exact shape that passed the old check. Even a broken
+    // password - a shape that a mere search for "@localhost" accepts. Even a broken
     // guard could not reach a database; a working one must stop before any
     // connection.
     it('exits before any database access when a remote URL carries "@localhost" in its password', () => {

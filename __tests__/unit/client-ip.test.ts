@@ -77,8 +77,6 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-// ── addresses ────────────────────────────────────────────────────────────────
-
 describe("normalizeAddress - IPv4", () => {
     it.each(["203.0.113.7", "0.0.0.0", "255.255.255.255", "10.0.0.1", "  203.0.113.7  "])("accepts %j", (text) => {
         expect(normalizeAddress(text)).toEqual({ family: 4, text: text.trim(), key: text.trim() });
@@ -171,8 +169,6 @@ describe("normalizeAddress - length", () => {
     });
 });
 
-// ── none ─────────────────────────────────────────────────────────────────────
-
 describe("none - nothing stands in front of the app: the connection is the caller", () => {
     it("the address of the connection is the address", () => {
         expect(clientAddress(peer("203.0.113.7"))).toBe("203.0.113.7");
@@ -212,8 +208,6 @@ describe("none - nothing stands in front of the app: the connection is the calle
         }
     });
 });
-
-// ── proxy-address ────────────────────────────────────────────────────────────
 
 describe("proxy-address - a proxy with a known address stands in front", () => {
     beforeEach(() => use({ trust: "proxy-address", proxies: ["10.0.0.5", "192.0.2.0/28", "fd00:aa::/64"], header: "x-real-ip" }));
@@ -283,8 +277,6 @@ describe("proxy-address - a proxy with a known address stands in front", () => {
         expect(reasonOf(peer("10.0.0.5", { "x-real-ip": "203.0.113.7" }))).toBe("setup");
     });
 });
-
-// ── entry-secret ─────────────────────────────────────────────────────────────
 
 describe("entry-secret - an entry point that proves itself with a secret", () => {
     beforeEach(() => use({ trust: "entry-secret", secrets: [SECRET] }));
@@ -359,8 +351,6 @@ describe("entry-secret - an entry point that proves itself with a secret", () =>
         expect(reasonOf(entry("203.0.113.7", "s".repeat(100000)))).toBe("secret-wrong");
     });
 });
-
-// ── what an error is, and what is said about it ──────────────────────────────
 
 describe("no trustworthy address", () => {
     it("is 'the limit cannot be checked': the places that refuse for that refuse for this too", () => {

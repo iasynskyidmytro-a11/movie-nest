@@ -241,8 +241,6 @@ describe("PostgreSQL store - cleanup in batches", () => {
     });
 });
 
-// ── giving a counted request back ───────────────────────────
-
 describe("PostgreSQL store - giving a counted request back", () => {
     const END = new Date(Date.UTC(2026, 11, 6, 12, 0, 0, 123));
     const countedIn = (end: unknown) => [{ outcome: "counted", remaining_ms: null, window_ends_at: end }];

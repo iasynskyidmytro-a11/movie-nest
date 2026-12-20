@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import { Prisma } from "@prisma/client";
 
 // The concurrency guarantees (single use, try limit under parallel requests)
-// depend on Postgres and are verified against a real database by
-// `scripts/verify-email-signin.ts`. These tests pin the logic around them:
-// which conditions the writes carry, and what each outcome is reported as.
+// depend on Postgres and are verified against a real database in
+// `__tests__/postgres/email-signin-postgres.test.ts`. These tests pin the
+// logic around them: which conditions the writes carry, and what each outcome
+// is reported as.
 
 // What the tests read of a write to the pending row, and of a search for an account.
 type RowWrite = { where: { windowStartedAt?: { lt: Date }; expiresAt?: { gt: Date } }; data: { windowAttempts?: unknown } };
@@ -103,8 +104,6 @@ async function issueAndCapture(email = EMAIL) {
     return { issued, row, upsertArgs: args };
 }
 
-// ── issuing ──────────────────────────────────────────────────────────────────
-
 describe("issueEmailSignIn", () => {
     it("returns a 6-digit code and a long token, valid for 10 minutes", async () => {
         const before = Date.now();
@@ -198,8 +197,6 @@ describe("issueEmailSignIn", () => {
         expect(result.ok).toBe(true);
     });
 });
-
-// ── redeeming by code ────────────────────────────────────────────────────────
 
 describe("redeemEmailSignInByCode", () => {
     it.each(["", "12345", "1234567", "12a456", "abcdef"])("rejects a malformed code %j without touching the database", async (bad) => {
@@ -352,8 +349,6 @@ describe("redeemEmailSignInByCode", () => {
     });
 });
 
-// ── redeeming by link token ──────────────────────────────────────────────────
-
 describe("redeemEmailSignInByToken", () => {
     it("looks the row up by the token's hash, never by the token", async () => {
         const { issued, row } = await issueAndCapture();
@@ -413,8 +408,6 @@ describe("redeemEmailSignInByToken", () => {
     });
 });
 
-// ── which account the proven mailbox gets ────────────────────────────────────
-
 describe("account resolution on sign-in", () => {
     async function signInWith(existing: Record<string, unknown> | null, viaRaw = false) {
         const { issued, row } = await issueAndCapture();
@@ -456,8 +449,6 @@ describe("account resolution on sign-in", () => {
         expect(tx.user.create).not.toHaveBeenCalled();
     });
 });
-
-// ── email ────────────────────────────────────────────────────────────────────
 
 describe("sign-in email", () => {
     it("carries the code and a /login/link URL with the token, in html and text", async () => {
@@ -584,13 +575,10 @@ describe("sign-in email", () => {
     });
 });
 
-// ── the time of an answer must not tell whether an address has an account ───
-//
-// Originally the second lookup - a search without an index - ran only when
-// the first found nothing, and stopped at its first match. With 20 000
-// accounts an address without an account was answered 8 ms later than one
-// with (stand, 2026-12-05). Now both lookups run for every address and the
-// second reads all its matches.
+// The time of an answer must not tell whether an address has an account. The
+// second lookup is a search without an index: run only when the first finds
+// nothing, or stopped at its first match, it makes the difference measurable.
+// So both lookups run for every address, and the second reads all its matches.
 
 describe("issueEmailSignIn - the same work for an address with an account and one without", () => {
     /** What the database was asked, in order, without the values that differ by design. */

@@ -74,10 +74,6 @@ export function DeepDiveCollectionContent({ data }: DeepDiveCollectionContentPro
   );
 }
 
-// Per-card store binding: one subscription per card, so only this card
-// re-renders on a status event for its (mediaType, tmdbId). Uses the same
-// hook as the TopMovies surfaces, so overlay and publish behave the same
-// on every TopMovieCard surface.
 function CollectionPartCard({
   item,
   onPush,
@@ -87,9 +83,6 @@ function CollectionPartCard({
   onPush:    (entry: TDeepDiveEntry) => void;
   upcoming?: { releaseDate: string | null };
 }) {
-  // effectiveItem = item with the store's current status overlaid
-  // (store value if a client mutation populated this key this session,
-  // else the DTO fallback). publishChange = wire-diff → store.setStatus.
   const { effectiveItem, publishChange } = useTopMovieStoreStatus(item);
 
   return (

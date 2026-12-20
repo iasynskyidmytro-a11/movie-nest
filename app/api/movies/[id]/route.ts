@@ -182,8 +182,6 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
     }
 });
 
-// ─── DELETE /api/movies/[id] ──────────────────────────────────────────────────
-
 export const DELETE = noStore(async function DELETE(request: Request, { params }: Params) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {

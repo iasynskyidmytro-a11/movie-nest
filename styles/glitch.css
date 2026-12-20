@@ -1,5 +1,5 @@
-/* Raleway for the glitch title, served by the app itself: no page asks
-   Google for it any more. The file is the Latin part of
+/* Raleway for the glitch title, served by the app itself, so that no page
+   asks Google for it. The file is the Latin part of
    Raleway 700 exactly as Google Fonts serves it (v37) - the texts drawn
    with it are fixed and Latin ("Movie Nest", "404"); any other character
    falls back to sans-serif. License: fonts/Raleway-OFL.txt. */
@@ -43,7 +43,6 @@
     overflow: hidden;
 }
 
-/* Header: light theme */
 header .glitch-text {
     background-color: #c7d2fe;
     color: #111;
@@ -55,7 +54,6 @@ header .glitch-text:before {
     color: #111;
 }
 
-/* Header: dark theme */
 .dark header .glitch-text {
     background-color: #09090b;
     color: #fff;
@@ -67,7 +65,6 @@ header .glitch-text:before {
     color: #fff;
 }
 
-/* Homepage public nav */
 nav .glitch-text {
     background-color: #c7d2fe;
     color: #111;
@@ -90,7 +87,6 @@ nav .glitch-text:before {
     color: #fff;
 }
 
-/* Landing page hero title: light theme */
 .landing-title .glitch-text {
     background-color: transparent;
     color: #111;
@@ -102,7 +98,6 @@ nav .glitch-text:before {
     color: #111;
 }
 
-/* Landing page hero title: dark theme */
 .dark .landing-title .glitch-text {
     background-color: transparent;
     color: #fff;

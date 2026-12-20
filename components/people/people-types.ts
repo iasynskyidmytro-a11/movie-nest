@@ -103,8 +103,6 @@ export type FilmoItem = {
   voteAverage: number | null;
   voteCount: number | null;
   episodeCount: number | null;
-  // Show's total episode count (TV only) — used by knownForScore for
-  // the guest-role ratio penalty.
   numberOfEpisodes: number | null;
   // Same person can hold both a cast and a crew credit on one project
   // (e.g., directed and starred), which collapses into multiple roles

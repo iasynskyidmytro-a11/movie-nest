@@ -39,7 +39,6 @@ function HeroSkeleton({ part = 'all' }: { part?: 'all' | 'title' | 'facts' }) {
   );
 }
 
-// One info card (Overview, Cast & crew, Details) with `rows` lines.
 function CardSkeleton({ rows, labelled }: { rows: number; labelled: boolean }) {
   return (
     <div className="flex flex-col gap-3 p-4 rounded-xl bg-white/70 dark:bg-zinc-950/60 border border-white/90 dark:border-zinc-700/30">
@@ -102,7 +101,6 @@ export function DashboardSkeleton() {
         </div>
       </div>
 
-      {/* Main grid - the same columns as Dashboard */}
       <div className={LIST_COLUMNS}>
 
         {/* MediaList: one header row - the search with its count, the sort and

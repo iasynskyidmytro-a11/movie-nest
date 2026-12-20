@@ -21,8 +21,8 @@ import {
   type MediaTypeKey,
 } from '@/lib/media-item-service';
 
-// Same as refresh-from-changes.ts: refreshMediaItem already throttles through
-// the 4-slot withTmdbConcurrencyCap; batches are only progress checkpoints.
+// Same as refresh-from-changes.ts: tmdbFetch (lib/tmdb.ts) already caps the
+// parallel requests; batches are only progress checkpoints.
 const REFRESH_BATCH_SIZE = 50;
 
 // Log progress every N processed rows. Long catch-ups (16K rows ≈ 25-40 min
@@ -129,7 +129,6 @@ async function main() {
     return;
   }
 
-  // Dry-run path — log + exit, no mutations.
   if (args.dryRun) {
     if (args.verbose) {
       for (const r of rows) {
@@ -142,7 +141,6 @@ async function main() {
     return;
   }
 
-  // Batches run one after another; refreshMediaItem throttles TMDb itself.
   let updated = 0, deleted = 0, failed = 0;
   let lastProgressMark = 0;
 

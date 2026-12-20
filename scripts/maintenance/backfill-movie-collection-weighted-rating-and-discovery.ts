@@ -135,7 +135,6 @@ async function main() {
   const estMin = Math.ceil((totalOps * EST_SECONDS_PER_COLLECTION) / 60);
   const filterDesc = limit !== null ? `limit ${limit}` : 'none';
 
-  // ── Dry run ──
   if (!commit) {
     console.log('[backfill-collection] DRY RUN — no TMDb calls, no writes.');
     console.log(`  Live MovieCollection rows (tmdbDeletedAt IS NULL):  ${livePartARows.length}`);
@@ -160,7 +159,6 @@ async function main() {
     return;
   }
 
-  // ── Commit ──
   console.log(
     `[backfill-collection] COMMIT — filters: ${filterDesc} — ` +
       `Part A: ${partAScheduled.length} refresh, Part B: ${partBScheduled.length} create — ` +
@@ -175,7 +173,6 @@ async function main() {
   let failed = 0;
   const failedIds: number[] = [];
 
-  // Part A loop
   for (let i = 0; i < partAScheduled.length; i++) {
     const id = partAScheduled[i];
     const tag = `[A ${i + 1}/${partAScheduled.length}]`;
@@ -205,7 +202,6 @@ async function main() {
     }
   }
 
-  // Part B loop
   for (let i = 0; i < partBScheduled.length; i++) {
     const id = partBScheduled[i];
     const tag = `[B ${i + 1}/${partBScheduled.length}]`;

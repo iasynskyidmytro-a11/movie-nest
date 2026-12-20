@@ -68,8 +68,6 @@ export type ActiveSession = {
     current: boolean;
 };
 
-// ── time limit ───────────────────────────────────────────────────────────────
-
 async function withTimeout<T>(work: PromiseLike<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeLimit = new Promise<never>((_resolve, reject) => {
@@ -123,8 +121,6 @@ const endedAt = (now: Date) => ({
     ],
 });
 
-// ── creating ─────────────────────────────────────────────────────────────────
-
 /** One new session for one sign-in. Throws when it could not be stored. */
 export async function createSession(
     userId: string,
@@ -146,8 +142,6 @@ export async function createSession(
         }),
     );
 }
-
-// ── checking ─────────────────────────────────────────────────────────────────
 
 /**
  * Is this session still good, and is it this user's? Never throws.
@@ -220,8 +214,6 @@ async function recordActivity(sessionId: string, userId: string, now: Date): Pro
     }
 }
 
-// ── ending ───────────────────────────────────────────────────────────────────
-
 /**
  * Ends one session of this user. `true` = it existed and is gone now;
  * `false` = there was nothing to end (already over, or not this user's -
@@ -242,8 +234,6 @@ export async function revokeAllSessions(userId: string): Promise<number> {
     );
     return count;
 }
-
-// ── listing ──────────────────────────────────────────────────────────────────
 
 /**
  * This user's sessions that are still good, most recently active first.
@@ -267,8 +257,6 @@ export async function listActiveSessions(
 export async function countActiveSessions(userId: string, now: Date = new Date()): Promise<number> {
     return ask("count", () => prisma.userSession.count({ where: { userId, ...activeAt(now) } }));
 }
-
-// ── cleaning up ──────────────────────────────────────────────────────────────
 
 /**
  * Deletes the rows of sessions that ended on their own (expired or idle),

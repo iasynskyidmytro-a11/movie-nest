@@ -75,9 +75,6 @@ export function DeepDiveRecommendationsContent({
   );
 }
 
-// Per-card store binding: one subscription per card, so only this card
-// re-renders on a status event for its (mediaType, tmdbId). Same shape as
-// CollectionPartCard.
 function RecommendationCard({
   item,
   onPush,

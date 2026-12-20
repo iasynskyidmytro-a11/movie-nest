@@ -126,8 +126,6 @@ async function queryTopActors(limit: number): Promise<TopPerson[]> {
   return rows.map(toTopPerson);
 }
 
-// ─── Internal helpers ─────────────────────────────────────────────────────────
-
 interface RawRow {
   id:             string;
   tmdbPersonId:   number;

@@ -42,9 +42,6 @@ export function DeepDiveMovieContent({ data, initialStatus }: DeepDiveMovieConte
     inWishlist: Boolean(data.inWishList),
   };
 
-  // Live status — store value wins over `seed` whenever present.
-  // Per-key subscription: re-renders only on a status event for THIS
-  // (mediaType, tmdbId).
   const status = useMediaStatus(mediaType, tmdbId, seed) ?? seed;
 
   const { handleAddToNest, handleAddToWishlist } = useLibraryAddActions({

@@ -10,7 +10,6 @@ import type { TLibraryStatus } from '@/types/library-status';
 import type { MovieFromSearch } from '@/types/movie';
 import type { TopMovieItem } from './top-movie-card';
 
-// ─── Top 100 details pane ────────────────────────────────────────────────────
 // The /nest MediaDetails pane for the title open in the Top 100 list, limited
 // to adding (Planned / Nest via `previewActions`; no Watchlist, Move or
 // Delete) and to catalog art (`canChangeArt={false}`; the Frames gallery

@@ -202,8 +202,6 @@ export function Step2Row({
         {/* Why the row isn't a clean exact-year match, so the user can decide
             whether to import as-is. */}
         {(() => {
-          // One message per state. The Match column already shows the
-          // confidence label; this column explains the why.
           if (preview?.status === 'no-match') {
             return (
               <span
@@ -264,8 +262,6 @@ export function Step2Row({
                 </span>
               );
             }
-            // 'high' or undefined matchConfidence — clean exact match,
-            // nothing notable to surface.
           }
           // Pre-preview / failed / clean high-confidence match.
           return <span className="text-gray-400 dark:text-zinc-600">-</span>;

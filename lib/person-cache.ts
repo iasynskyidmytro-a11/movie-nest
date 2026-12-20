@@ -168,8 +168,6 @@ export function isRelevantCredit(
   const mediaType = item.media_type ?? item.mediaType;
   if (mediaType !== 'movie' && mediaType !== 'tv') return false;
 
-  // Drop unreleased / placeholder / "untitled future project" entries that
-  // arrive from TMDB without a release date — they have no useful metadata.
   if (!hasReleaseDate(item)) return false;
 
   if (!isReleased(item)) return false;

@@ -33,8 +33,8 @@ export function Footer() {
             {/*
               TMDB API Terms of Use §3 (Attribution): the logo + the
               non-endorsement notice must be displayed prominently. Text is
-              verbatim from the ToU — don't paraphrase. Verified 2026-05-15
-              against https://www.themoviedb.org/api-terms-of-use.
+              verbatim from the ToU - don't paraphrase
+              (https://www.themoviedb.org/api-terms-of-use).
             */}
             <a
               href="https://www.themoviedb.org/"

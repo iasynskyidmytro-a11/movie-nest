@@ -1,7 +1,8 @@
 // "Already in the library" colour wash on cards and rows, so users spot those
 // items without reading badges: emerald for Nest, sky for Planned
 // (internally: wishlist).
-//   - SOFT: on a near-neutral background (/discover list view, /people).
+//   - SOFT: on a near-neutral background (/discover list view, the films in
+//     the /franchises pane).
 //   - STRONG: on an already tinted panel (the /franchises and /top-movies
 //     sidebars), where SOFT washes out. Has hover variants so the tint
 //     survives the row's own hover class.

@@ -25,8 +25,6 @@ import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
 
-// ─── CLI ──────────────────────────────────────────────────────────────────────
-
 interface CliArgs {
   dryRun:    boolean;
   startId:   string | null;
@@ -64,8 +62,6 @@ function parseArgs(argv: string[]): CliArgs {
   }
   return out;
 }
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -113,8 +109,6 @@ function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails)
   return patch;
 }
 
-// ─── Stats / progress ─────────────────────────────────────────────────────────
-
 interface Stats {
   scanned:    number;
   updated:    number;
@@ -136,8 +130,6 @@ function logStats(stats: Stats, prefix = '') {
     (stats.lastId ? ` lastId=${stats.lastId}` : ''),
   );
 }
-
-// ─── Main loop ────────────────────────────────────────────────────────────────
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
@@ -223,14 +215,13 @@ async function main() {
         }
       }
 
-      // TMDB rate-limit courtesy. 4 req/s sustained; combined with retries
-      // this stays well under the 40-per-10s ceiling even on a saturated run.
+      // At most ~4 titles a second. Retries and the cap on parallel requests are
+      // in lib/tmdb.ts.
       await sleep(250);
     }
 
     cursor = rows[rows.length - 1].id;
 
-    // Periodic progress beat between pages.
     logStats(stats, '  ');
   }
 

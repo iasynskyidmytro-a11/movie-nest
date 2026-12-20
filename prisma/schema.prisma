@@ -19,7 +19,8 @@ model User {
   image             String?
   // ISO-3166-1 alpha-2 country code; drives /watch/providers region slicing
   // in `getWatchProvidersForMediaItem` reads. Default 'UA' aligns with the
-  // primary audience; user-overridable via the account region picker.
+  // primary audience; the region detected in the browser replaces it
+  // (PATCH /api/account/region). There is no picker.
   region            String    @default("UA")
   createdAt         DateTime  @default(now())
 
@@ -291,7 +292,8 @@ model UserMedia {
 // One row per unique TMDB person, across all users. Populated lazily when
 // imported via /people. Lazy-refresh policy (handled in app code, not schema):
 //   detailsSyncedAt — refresh after 90 days
-//   creditsSyncedAt — refresh after 30 days
+//   creditsSyncedAt — refresh after 30 days for popular people, 90 for the rest
+//                     (lib/person-cache.ts)
 model Person {
   id               String   @id @default(cuid())
   tmdbPersonId     Int      @unique
@@ -332,9 +334,8 @@ model Person {
 }
 
 // Cached TMDB combined_credits rows for a Person. Refreshed via the same lazy
-// pipeline as Person details (TTL 30 days). One row per TMDB credit_id; the
-// cast/crew distinction is implicit — `job`/`department` are null on cast rows
-// and set on crew rows.
+// pipeline as Person details. One row per TMDB credit_id; the cast/crew
+// distinction is implicit: a cast row has `department = 'Acting'` and no `job`.
 model PersonCredit {
   id             String    @id @default(cuid())
 
@@ -378,9 +379,9 @@ model PersonCredit {
 // the PersonCredit.mediaId pattern. Display fields are NOT duplicated here;
 // readers JOIN MediaItem on (tmdbId, mediaType) at query time.
 //
-// Now holds both movies and TV (mediaType='movie' | 'tv'). The historical
-// table name is retained — renaming would force an avoidable migration with
-// no functional benefit. Per-mediaType semantics for the `year` column:
+// Holds both movies and TV (mediaType='movie' | 'tv') in spite of its name:
+// renaming would force an avoidable migration with no functional benefit.
+// Per-mediaType semantics for the `year` column:
 //   - mediaType='movie': release year (e.g., 2019)
 //   - mediaType='tv':    decade start year (e.g., 1980 ↦ "1980s"). TV is
 //                        navigated by decade, not per-year.
@@ -442,8 +443,8 @@ model TmdbSearchCache {
 // `partsJson[].tmdbId` (no FK), same pattern as `PersonCredit.mediaId` and
 // `TopMovieRanking.tmdbId`.
 //
-// Lazy-fill: populated on first open of the Collection modal for that id
-// (see docs/project-context/DATABASE.md, "Cache TTL policy"). Read-path TTL
+// Who fills it: docs/project-context/DATABASE.md, "`MovieCollection` and
+// `UserMovieCollection`"; the TTL: "Cache TTL policy" there. Read-path TTL
 // ~30 days — collections grow ≤ 1×/year per active franchise so 30d is
 // comfortably fresh. Stale-on-read re-fetches `/collection/{id}` and
 // overwrites `partsJson` + bumps `syncedAt`. New parts (a freshly-shipped
@@ -467,9 +468,9 @@ model MovieCollection {
   // Denormalized weighted-by-voteCount rating across parts. Computed at
   // write time from the raw TMDb parts (which carry vote_count) — see
   // `computeWeightedRating` in `lib/movie-collection-service.ts`. NULL is
-  // a valid value (collection with no rated parts; pre-Step-3-backfill
-  // rows). The `/franchises` sidebar query sorts NULLS LAST so unrated
-  // rows fall to the tail of the Rating sort.
+  // a valid value (collection with no rated parts). The `/franchises`
+  // sidebar query sorts NULLS LAST so unrated rows fall to the tail of the
+  // Rating sort.
   weightedRating Float?
 
   // Denormalized total vote_count summed over RELEASED parts only
@@ -481,7 +482,7 @@ model MovieCollection {
   // style placeholder sequels with pre-release TMDb votes from inflating
   // the score. Computed at write time alongside weightedRating via
   // `computeTotalVoteCount` in `lib/movie-collection-service.ts`. NULL
-  // until the Step-3 backfill re-runs.
+  // when no part is released.
   totalVoteCount Int?
 
   // Cached slim list of TMDb poster alternatives — same `SlimPoster`
@@ -492,8 +493,7 @@ model MovieCollection {
   // syncedAt — the existing `syncedAt` is the single freshness marker
   // for both the metadata and the posters list (one TTL, one refresh
   // path). Powers the per-user poster picker on /franchises
-  // (docs/project-context/FEATURES.md, § 9). NULL until first refresh
-  // touches the row after the column was added.
+  // (docs/project-context/FEATURES.md, § 9). NULL until a refresh fills it.
   postersJson    Json?
 
   tmdbDeletedAt DateTime?
@@ -510,8 +510,7 @@ model MovieCollection {
   // /nest and /wishlist) and GET /api/collections/[id] (404). Adult films
   // need no flag: `mapTmdbToMovieCollectionRow` drops them from the parts,
   // so an all-adult collection has no released parts and the >= 2 rule
-  // hides it. (Added 2026-12-01 for three compilations - "Love Trilogy",
-  // "Dreamworks' Pentateuch", "Final Fantasy Triple".)
+  // hides it.
   hiddenReason  String?
 
   syncedAt      DateTime  @default(now())

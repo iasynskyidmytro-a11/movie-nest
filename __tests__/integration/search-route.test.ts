@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ORIGIN, signedInAs, notSignedIn } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-//
 // We mock searchWithFallback at the lib/media-search boundary so this test
 // stays focused on the route's request/response handling — query parsing,
 // year validation, error mapping. The orchestration logic (DB-first +
@@ -28,8 +26,8 @@ beforeEach(() => {
 const makeRequest = (qs: string) => new NextRequest(`${ORIGIN}/api/search${qs ? '?' + qs : ''}`);
 
 describe('/api/search GET', () => {
-  // The route used to rely on the middleware alone. It now checks the
-  // session itself, so a request that reaches it without one is refused.
+  // The route checks the session itself and does not rely on the
+  // middleware, so a request that reaches it without one is refused.
   it('401 without a session, and the search is never run', async () => {
     notSignedIn();
 

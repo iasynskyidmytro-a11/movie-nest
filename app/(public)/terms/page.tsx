@@ -28,7 +28,6 @@ export default function TermsPage() {
 
                 <div className="space-y-8 text-sm text-gray-700 dark:text-zinc-300 leading-relaxed">
 
-                    {/* ── Introduction ──────────────────────────────────────── */}
                     <section>
                         <p>
                             Welcome to Movie Nest. By accessing or using this application, you agree
@@ -42,7 +41,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 1. Accounts ───────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             1. Accounts
@@ -75,7 +73,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 2. Acceptable Use ─────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             2. Acceptable Use
@@ -93,7 +90,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 3. User Content ───────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             3. User Content
@@ -115,7 +111,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 4. Service Availability ───────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             4. Service Availability
@@ -138,7 +133,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 5. Termination ────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             5. Termination
@@ -156,7 +150,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 6. Privacy ────────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             6. Privacy
@@ -174,7 +167,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 7. Third-Party Services ───────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             7. Third-Party Services
@@ -206,7 +198,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 8. Disclaimers ────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             8. Disclaimers
@@ -222,7 +213,6 @@ export default function TermsPage() {
                         </ul>
                     </section>
 
-                    {/* ── 9. Limitation of Liability ────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             9. Limitation of Liability
@@ -236,7 +226,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 10. Contact ───────────────────────────────────────── */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             10. Contact
@@ -253,7 +242,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 11. Copyright ─────────────────────────────────────── */}
                     <section id="copyright">
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
                             11. Copyright
@@ -279,7 +267,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── 12. Credits ───────────────────────────────────────── */}
                     {/* The notice is verbatim from TMDB's API Terms of Use §3, as in the footer. */}
                     <section>
                         <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3">
@@ -311,7 +298,6 @@ export default function TermsPage() {
                         </p>
                     </section>
 
-                    {/* ── Footer ────────────────────────────────────────────── */}
                     <p className="text-xs text-zinc-400 dark:text-zinc-500 border-t border-gray-100 dark:border-zinc-800 pt-6">
                         Last updated: December 2026
                     </p>

@@ -23,19 +23,15 @@ export type UserMediaWithMediaItem = Prisma.UserMediaGetPayload<{
   include: { mediaItem: true };
 }>;
 
-// ── Slim list select ────────────────────────────────────────────────────────
 // `include: { mediaItem: true }` would pull all ~50 MediaItem columns, heavy
 // JSON blobs included (~9 MB / ~3.5s for a 16K-row library), so this selects
 // only what `formatUserMediaSlim` reads. The formatter takes the derived
 // `UserMediaSlim` type, so a slim field missing here is a compile error.
 export const userMediaSlimSelect = {
-  // UserMedia scalars the slim formatter reads.
   inWatchList:     true,
   inWishList:      true,
   createdAt:       true,
   bucketEnteredAt: true,
-  // MediaItem columns the slim formatter reads (12). Detail-only columns are
-  // intentionally omitted — lazy-loaded via GET /api/movies/[id].
   mediaItem: {
     select: {
       tmdbId:         true,
@@ -87,7 +83,6 @@ export function formatUserMedia(
     backdropHidden:   um.backdropHidden ?? false,
     tmdbRating:       m.tmdbRating,
     tmdbVoteCount:    m.tmdbVoteCount,
-    // legacy-compatible fields (for components not yet updated)
     year:             m.year ?? (m.releaseDate ? m.releaseDate.substring(0, 4) : null),
     plot:             m.overview ?? null,
     poster:           buildPosterUrl(resolvedPosterPath) ?? null,

@@ -65,7 +65,6 @@ export const GET = noStore(async function GET(request: Request) {
     limit = parsed;
   }
 
-  // DB-only read — never falls back to TMDB at runtime.
   let snapshot;
   try {
     snapshot = await getTopMoviesByYear({
@@ -80,9 +79,8 @@ export const GET = noStore(async function GET(request: Request) {
   }
 
   if (snapshot == null) {
-    // Backfill gap, not a user error. The 1940s decade legitimately has zero
-    // TV titles meeting our vote_count threshold — clients should treat 404
-    // as "nothing to show for this decade" rather than a hard failure.
+    // Backfill gap, not a user error: clients should treat 404 as "nothing to
+    // show for this decade" rather than a hard failure.
     return NextResponse.json(
       {
         error: `No TV snapshot available for ${decade}s - run backfill:tv-rankings`,

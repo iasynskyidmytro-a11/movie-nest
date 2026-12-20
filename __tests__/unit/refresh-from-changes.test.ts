@@ -143,8 +143,8 @@ describe('chunkDateRange', () => {
     const end   = parseIsoDate('2026-04-01');  // 90 days
     const chunks = chunkDateRange(start, end);
 
-    // Build flattened sorted list of all chunk boundaries; each chunk's
-    // start should be > previous chunk's end (strictly greater = no overlap).
+    // Each chunk's start should be > previous chunk's end (strictly greater =
+    // no overlap).
     for (let i = 1; i < chunks.length; i++) {
       expect(chunks[i].start.getTime()).toBeGreaterThan(chunks[i - 1].end.getTime());
     }
@@ -179,7 +179,6 @@ describe('fetchAllChangedIds', () => {
 
     expect(Array.from(ids).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
     expect(fetchMovieChanges).toHaveBeenCalledTimes(3);
-    // Page numbers 1, 2, 3 in order
     expect(vi.mocked(fetchMovieChanges).mock.calls.map(c => c[0].page)).toEqual([1, 2, 3]);
   });
 
@@ -237,7 +236,6 @@ describe('findExistingByTmdbIds', () => {
   });
 
   it('chunks IN-list into multiple queries when ids exceed SQL_IN_CHUNK_SIZE (5000)', async () => {
-    // Build 12_000 ids — should trigger 3 chunks (5000 + 5000 + 2000).
     const ids = Array.from({ length: 12_000 }, (_, i) => i + 1);
     vi.mocked(prisma.mediaItem.findMany, { partial: true, deep: true }).mockResolvedValue([]);
 
@@ -272,11 +270,9 @@ describe('intersectWithCatalog', () => {
 
     expect(matches).toHaveLength(2);
     expect(prisma.mediaItem.findMany).toHaveBeenCalledTimes(2);
-    // First query: mediaType = 'movie'
     expect(vi.mocked(prisma.mediaItem.findMany).mock.calls[0][0]!.where).toMatchObject({
       mediaType: 'movie',
     });
-    // Second query: mediaType = 'tv'
     expect(vi.mocked(prisma.mediaItem.findMany).mock.calls[1][0]!.where).toMatchObject({
       mediaType: 'tv',
     });

@@ -29,8 +29,8 @@ import {
 // windows are chunked (chunkDateRange).
 const MAX_WINDOW_DAYS = 14;
 
-// refreshMediaItem already goes through the 4-slot withTmdbConcurrencyCap
-// (lib/tmdb.ts); batches only give progress checkpoints on long runs.
+// tmdbFetch (lib/tmdb.ts) already caps the parallel requests, so there is no
+// second queue here; batches only give progress checkpoints on long runs.
 const REFRESH_BATCH_SIZE = 50;
 
 // PostgreSQL caps bind variables at 65535 and Prisma asserts at 32768; a wide
@@ -116,7 +116,6 @@ export function chunkDateRange(start: Date, end: Date): Array<{ start: Date; end
     chunkEnd.setUTCDate(chunkEnd.getUTCDate() + MAX_WINDOW_DAYS - 1);
     if (chunkEnd.getTime() > end.getTime()) chunkEnd.setTime(end.getTime());
     chunks.push({ start: new Date(cursor), end: new Date(chunkEnd) });
-    // Next chunk starts the day AFTER this chunk ended (no day overlap).
     cursor.setTime(chunkEnd.getTime());
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
@@ -250,7 +249,6 @@ async function main() {
     console.log(`  chunking into ${chunks.length} windows of ≤${MAX_WINDOW_DAYS}d`);
   }
 
-  // Fetch all changes from TMDb, deduplicating across pages and chunks.
   const movieIds = new Set<number>();
   const tvIds    = new Set<number>();
   for (const chunk of chunks) {
@@ -269,12 +267,9 @@ async function main() {
 
   console.log(`  TMDb /changes returned: ${movieIds.size} movies, ${tvIds.size} tv (deduped)`);
 
-  // Tuple-safe intersection with our catalog.
   const matches = await intersectWithCatalog(movieIds, tvIds, args.type);
   console.log(`  matched in our catalog: ${matches.length}`);
 
-  // Preview path (default): log + exit. No mutations, no refreshMediaItem calls.
-  // Real writes require explicit --commit — fail-closed design (see header).
   if (!args.commit) {
     if (args.verbose) {
       for (const m of matches) {
@@ -292,8 +287,6 @@ async function main() {
     return;
   }
 
-  // Refresh in batches. refreshMediaItem already throttles through
-  // withTmdbConcurrencyCap (lib/tmdb.ts); a separate queue would double-throttle.
   let updated = 0, deleted = 0, failed = 0;
 
   for (let i = 0; i < matches.length; i += REFRESH_BATCH_SIZE) {

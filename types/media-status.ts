@@ -41,8 +41,7 @@ export type MediaStatusStore = {
   /**
    * Snapshot of the live status map; callers must not mutate it. The reference
    * may stay stable across mutations (the store mutates in place), so React
-   * change detection goes through `getVersion()`, NOT Map identity. Read by
-   * `useMediaStatusOverlay` after `useSyncExternalStore` saw a version change.
+   * change detection goes through `getVersion()`, NOT Map identity.
    */
   getSnapshot: () => ReadonlyMap<string, TLibraryStatus>;
 

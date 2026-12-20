@@ -11,7 +11,6 @@ const ALLOWED_ORIGIN = process.env.NEXT_PUBLIC_APP_URL ?? (
         : "http://localhost:3000"
 );
 
-// API routes that do not require authentication
 const PUBLIC_API_ROUTES = [
     "/api/auth",          // NextAuth internals (/api/auth/*)
     "/api/email-signin",  // sign-in by emailed code/link: /api/email-signin/request
@@ -77,12 +76,10 @@ export async function proxy(req: NextRequest) {
 
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
 
-    // Redirect authenticated users away from homepage/login
     if (isAuthOnlyPublic && token) {
         return NextResponse.redirect(new URL('/auth/redirect', origin))
     }
 
-    // Redirect unauthenticated users away from protected pages
     if (!isPublic && !token) {
         const loginUrl = new URL('/login', origin)
         loginUrl.searchParams.set('callbackUrl', pathname + search)

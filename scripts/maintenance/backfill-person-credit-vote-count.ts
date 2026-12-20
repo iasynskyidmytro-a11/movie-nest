@@ -44,7 +44,6 @@ async function main() {
   const limit = parseNumFlag('limit');
   const minPopularity = parseNumFlag('min-popularity');
 
-  // ── Validate flag values ──
   if (limit !== null && (!Number.isInteger(limit) || limit <= 0)) {
     console.error('[backfill-voteCount] --limit must be a positive integer.');
     process.exitCode = 1;
@@ -58,7 +57,6 @@ async function main() {
 
   const hasScope = all || limit !== null || minPopularity !== null;
 
-  // ── Fail-closed: --commit without an explicit scope is refused ──
   if (commit && !hasScope) {
     console.error(
       '[backfill-voteCount] Refusing to run full backfill without ' +
@@ -68,7 +66,6 @@ async function main() {
     return;
   }
 
-  // ── Selection: min-popularity filter first, then limit ──
   const totalInDb = await prisma.person.count();
 
   const people = await prisma.person.findMany({
@@ -81,14 +78,12 @@ async function main() {
   });
   const selected = people.length;
 
-  // ── Describe active filters ──
   const filterParts: string[] = [];
   if (minPopularity !== null) filterParts.push(`min-popularity >= ${minPopularity}`);
   if (limit !== null) filterParts.push(`limit ${limit}`);
   if (all && filterParts.length === 0) filterParts.push('--all (no filters)');
   const filterDesc = filterParts.length ? filterParts.join(', ') : 'none';
 
-  // ── Dry run ──
   if (!commit) {
     const estMin = Math.ceil((selected * EST_SECONDS_PER_PERSON) / 60);
     console.log('[backfill-voteCount] DRY RUN — no TMDb calls, no writes.');
@@ -109,7 +104,6 @@ async function main() {
     return;
   }
 
-  // ── Commit mode ──
   console.log(
     `[backfill-voteCount] COMMIT — filters: ${filterDesc} — ` +
       `re-syncing ${selected} of ${totalInDb} people sequentially…\n`,

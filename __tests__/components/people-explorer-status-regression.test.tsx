@@ -11,11 +11,11 @@ import type { TLibraryStatus } from '@/types/library-status';
 
 // The library status a filmography card of /people shows.
 //
-// The bug this stands for: a title was added or moved on another surface
-// (Dashboard, a DeepDive window, /discover) while the Filmography tab was not
-// on screen, and its card still offered to add it when the tab was opened.
-// Since then every card reads the app-wide status store itself: the value
-// that is there when the card mounts, and each later change for its own title.
+// The case this stands for: a title is added or moved on another surface
+// (Dashboard, a DeepDive window, /discover) while the Filmography tab is not
+// on screen, and its card must not offer to add it when the tab is opened.
+// So every card reads the app-wide status store itself: the value that is
+// there when the card mounts, and each later change for its own title.
 //
 // FilmoCard, the MovieCard inside it, the status hook and the store are the
 // real ones. Nothing is replaced: the credits have no poster, so no image is

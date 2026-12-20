@@ -16,7 +16,6 @@ import type {
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-// ── Typed TMDb error ────────────────────────────────────────────────────────
 // Thrown by `tmdbFetchInner` on every non-2xx response (after retries for
 // transient ones). Callers check `err instanceof TmdbHttpError &&
 // err.status === 404`, not the message. The message keeps the
@@ -33,7 +32,8 @@ export class TmdbHttpError extends Error {
 }
 
 // ── Retry / backoff / concurrency configuration ────────────────────────────
-// Up to 4 attempts; the worst case is about MAX_RETRIES × MAX_BACKOFF_MS ≈ 30s.
+// Up to 4 attempts, with at most about MAX_RETRIES × MAX_BACKOFF_MS ≈ 30s of
+// waiting between them.
 // Jitter on every backoff keeps all requests refused with 429 from waking at
 // the same instant and saturating TMDB again.
 const MAX_RETRIES     = 3;
@@ -42,11 +42,12 @@ const MAX_BACKOFF_MS  = 10_000;
 const JITTER_MAX_MS   = 500;
 
 // Process-wide cap on in-flight TMDb calls. TMDb allows ~40 req/s per source
-// IP (not per API key, and the same on every tier); at 200-500 ms latency, 4
-// in flight give ~8-20 req/s, and the 429 handler covers the rest. More
-// throughput means more instances (more IPs) - extra keys would not help and
-// break TMDb's terms (ToU §1.C). Raise only after measuring. Read from
-// process.env, not lib/env, so unit tests can import this without DATABASE_URL.
+// IP (not per API key, and the same on every tier). The cap bounds the calls in
+// flight, not the calls per second: the faster TMDb answers, the higher the
+// rate; the 429 handler covers the rest. More throughput means more instances
+// (more IPs) - extra keys would not help and break TMDb's terms (ToU §1.C).
+// Raise only after measuring. Read from process.env, not lib/env, so unit tests
+// can import this without DATABASE_URL.
 function readMaxConcurrency(): number {
   const raw = Number(process.env.TMDB_MAX_CONCURRENCY ?? 4);
   if (!Number.isFinite(raw) || raw < 1) {
@@ -146,7 +147,6 @@ async function tmdbFetchInner<T>(
       continue;
     }
 
-    // 5xx — transient on TMDB's side. Retry with exponential backoff.
     if (res.status >= 500 && res.status < 600 && attempt < MAX_RETRIES) {
       const delay = exponentialBackoffMs(attempt);
       console.warn(
@@ -171,8 +171,8 @@ export async function multiSearch(query: string): Promise<TmdbList<TmdbListItem>
   );
 }
 
-// Typed searches for bulk import, which already knows the media type from the
-// file name (multiSearch would mix in people and the other type). Pass `year`
+// Typed searches for bulk import, which looks for one media type at a time
+// (multiSearch would mix in people and the other type). Pass `year`
 // (release year / first-air year) when known: it tells apart same-named
 // titles from different years.
 export async function searchMovieByTitle(
@@ -382,8 +382,6 @@ export async function discoverTVByDecade(args: {
   return tmdbFetch(`/discover/tv?${params.toString()}`, { revalidate: 86400 });
 }
 
-// ─── People ───────────────────────────────────────────────────────────────────
-
 export async function searchPerson(query: string): Promise<TmdbList<TmdbPersonListItem>> {
   return tmdbFetch(
     `/search/person?query=${encodeURIComponent(query)}&include_adult=false&language=en-US&page=1`
@@ -409,32 +407,24 @@ export interface TrailerMeta {
   trailerPublishedAt: string | null;
 }
 
-// Score a single video candidate — higher is better.
 function scoreVideo(v: TmdbVideo): number {
   let score = 0;
   if (v.site === 'YouTube')  score += 100;
   if (v.type === 'Trailer')  score += 50;
   if (v.official === true)   score += 25;
-  // Prefer English; iso_639_1 field present on video objects
   if (v.iso_639_1 === 'en')  score += 10;
   return score;
 }
 
-/**
- * Pick the best trailer from a TMDb videos response.
- * Returns null if no suitable candidate is found.
- */
 export function pickBestTrailer(videosResponse: TmdbList<TmdbVideo> | null): TrailerMeta | null {
   const results = videosResponse?.results ?? [];
   if (results.length === 0) return null;
 
-  // Filter: must have a key and be on YouTube or at least have a key
   const candidates = results.filter(
     (v): v is TmdbVideo & { key: string; site: string; type: string } => Boolean(v.key && v.site && v.type),
   );
   if (candidates.length === 0) return null;
 
-  // Sort by score desc, then by published_at desc (newest first) as tiebreaker
   const sorted = [...candidates].sort((a, b) => {
     const scoreDiff = scoreVideo(b) - scoreVideo(a);
     if (scoreDiff !== 0) return scoreDiff;

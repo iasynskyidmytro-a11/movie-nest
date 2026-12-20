@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { signedInAs, notSignedIn } from '../helpers/route-call';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
 // Keep the real `toTopMovieItem` mapper — pure function, no DB. The list
@@ -57,8 +55,6 @@ function makeEntry(tmdbId: number, rank: number): RankingSnapshotEntry {
   };
 }
 
-// ─── /api/series/top-all-time ─────────────────────────────────────────────────
-
 describe('GET /api/series/top-all-time', () => {
   it('returns rating-sorted TV with default limit (100), uses mediaType=tv', async () => {
     const entries = Array.from({ length: 3 }, (_, i) => makeEntry(100 + i, i + 1));
@@ -78,7 +74,6 @@ describe('GET /api/series/top-all-time', () => {
       ratingRank: 1,
     });
 
-    // Underlying call uses tv + rating with default limit=100.
     expect(getTopMoviesAllTime).toHaveBeenCalledWith({
       mediaType: 'tv',
       sort:      'rating',
@@ -170,8 +165,6 @@ describe('GET /api/series/top-all-time', () => {
     });
   });
 });
-
-// ─── /api/series/top-by-decade ────────────────────────────────────────────────
 
 describe('GET /api/series/top-by-decade', () => {
   it('returns ranking for a supported decade (1990s)', async () => {

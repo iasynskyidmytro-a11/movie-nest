@@ -39,9 +39,6 @@ function synthesizeFallback(posterPath: string | null): SlimPoster[] {
   }];
 }
 
-// Decide the response posters list — preserves a non-empty cached list,
-// otherwise falls back to the synthesized single entry. Centralized so
-// both the cache-hit and the lazy-refresh branches use identical logic.
 function resolvePosters(
   cached: SlimPoster[] | null | undefined,
   posterPath: string | null,
@@ -73,9 +70,8 @@ export async function GET(_request: Request, { params }: Params) {
     }
 
     if (existing.postersJson !== null) {
-      // Loaded — return cached if non-empty, else synthesize fallback
-      // from posterPath. `[]` (TMDb genuinely had no alternatives) does
-      // NOT trigger a refresh; that would loop on every open.
+      // Also for `[]`: TMDb has no alternatives, and a refresh would run on
+      // every open.
       const cached = existing.postersJson as unknown as SlimPoster[];
       return NextResponse.json(
         { posters: resolvePosters(cached, existing.posterPath) },

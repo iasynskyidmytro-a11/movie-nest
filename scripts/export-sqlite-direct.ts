@@ -2,7 +2,7 @@
  * One-off SQLite → JSON exporter using Node 22's built-in node:sqlite, for the
  * SQLite → PostgreSQL migration: the Prisma Client (provider=postgresql) cannot
  * read prisma/dev.db. The output has the same format as scripts/export-sqlite.ts,
- * so scripts/import-postgres.ts reads it. Safe to delete after the import.
+ * so scripts/import-postgres.ts reads it.
  */
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'fs'

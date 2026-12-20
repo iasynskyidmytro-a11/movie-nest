@@ -1,8 +1,9 @@
-// One-off audit: how much background-refresh traffic does the new
-// two-tier creditsTtl save against current Person data?
+// Audit: how much background-refresh traffic the two-tier credits TTL
+// (lib/person-cache.ts) saves on the current Person data.
 //
 // Counts mutually-exclusive age buckets and shows:
-//   - stale-on-read totals under the OLD single 30d rule vs NEW dual-tier
+//   - stale-on-read totals under a single 30d rule ("old" in the output) vs
+//     the two tiers ("new")
 //   - the delta (= persons that flip from "would refresh" to "still fresh")
 //   - the equivalent TMDb call savings (2 calls per skipped refresh)
 

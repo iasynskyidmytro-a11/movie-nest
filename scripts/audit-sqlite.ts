@@ -9,7 +9,6 @@ function bigIntReplacer(_k: string, v: unknown) {
 async function main() {
   const out: Record<string, unknown> = {}
 
-  // 1. Row counts
   const [users, accounts, mediaItems, userMedia] = await Promise.all([
     prisma.user.count(),
     prisma.account.count(),
@@ -18,7 +17,7 @@ async function main() {
   ])
   out.counts = { users, accounts, mediaItems, userMedia }
 
-  // 2. Required-field nulls / invalid (using raw queries because Prisma forbids null where typed NOT NULL)
+  // Raw queries, because Prisma forbids null where typed NOT NULL
   out.invalid = {
     user_email_null_or_empty: await prisma.$queryRawUnsafe<Array<{ c: number }>>(
       `SELECT COUNT(*) as c FROM "User" WHERE email IS NULL OR TRIM(email) = ''`
@@ -40,7 +39,6 @@ async function main() {
     ),
   }
 
-  // 3. Orphans (FK integrity)
   out.orphans = {
     account_orphan_userId: await prisma.$queryRawUnsafe(
       `SELECT a.id, a.userId FROM "Account" a LEFT JOIN "User" u ON a.userId = u.id WHERE u.id IS NULL LIMIT 10`
@@ -62,7 +60,6 @@ async function main() {
     ),
   }
 
-  // 4. Duplicates / unique-constraint risks
   out.duplicates = {
     user_email_dupes: await prisma.$queryRawUnsafe(
       `SELECT email, COUNT(*) as c FROM "User" GROUP BY email HAVING COUNT(*) > 1`
@@ -93,7 +90,7 @@ async function main() {
     ),
   }
 
-  // 5. PG compatibility risks
+  // PG compatibility risks
   out.compat = {
     account_id_min_max_count: await prisma.$queryRawUnsafe(
       `SELECT MIN(id) as min, MAX(id) as max, COUNT(*) as c FROM "Account"`
@@ -133,7 +130,7 @@ async function main() {
     ),
   }
 
-  // 6. Account.id sequence preview
+  // Account.id sequence preview
   out.account_id_list = await prisma.$queryRawUnsafe(
     `SELECT id FROM "Account" ORDER BY id`
   )

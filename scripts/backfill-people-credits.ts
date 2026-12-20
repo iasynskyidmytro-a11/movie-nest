@@ -112,7 +112,6 @@ async function main() {
     }
   }
 
-  // Coverage check — MediaItem rows that now have at least one PersonCredit.
   const [{ covered }] = await prisma.$queryRaw<Array<{ covered: bigint }>>`
     SELECT COUNT(DISTINCT (mi."tmdbId", mi."mediaType"))::bigint AS covered
     FROM "MediaItem" mi

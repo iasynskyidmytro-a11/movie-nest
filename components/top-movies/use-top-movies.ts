@@ -46,9 +46,9 @@ export type UseTopMoviesResult = {
 // the cache lives as long as the component.
 //
 // Errors:
-//   - 401 -> `error === 'UNAUTHENTICATED'`, so the page can show a log-in CTA.
-//   - 404 from /series/top-by-decade (e.g. the 1940s, legitimately empty)
-//     carries the server's message and is shown like any error.
+//   - 401 -> `error === 'UNAUTHENTICATED'`, shown like any error.
+//   - 404 from /series/top-by-decade (no snapshot for the decade) carries the
+//     server's message and is shown like any error.
 //   - Anything else stores a readable message.
 export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   const { mediaType, mode, year, decade, sort, size } = args;
@@ -121,7 +121,6 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   return { items, loading, error, retry };
 }
 
-// ─── URL builder ──────────────────────────────────────────────────────────────
 // Branches on (mediaType, mode) to pick the right endpoint. Sort is included
 // only on movie URLs — TV endpoints don't accept the `sort` query param
 // (rating-only is implicit server-side).

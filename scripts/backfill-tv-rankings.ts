@@ -1,9 +1,9 @@
-// Builds TopMovieRanking snapshots for the TV decades (1940s-2020s); each
+// Builds TopMovieRanking snapshots for the TV decades (1950s-2020s); each
 // snapshot is built atomically by buildYearSnapshot (lib/ranking-service.ts).
 // The table also stores TV rows (see the schema). For TV, `year` holds the
 // decade start (1980 = "1980s") and the only sort is rating: TMDB has no
 // revenue for series. Never touches UserMedia. The first run also ingests up to
-// ~900 TV titles into MediaItem (~2 TMDB calls per new title), so it is slow.
+// ~800 TV titles into MediaItem (~2 TMDB calls per new title), so it is slow.
 //
 // Usage:
 //   npx tsx scripts/backfill-tv-rankings.ts \
@@ -20,8 +20,6 @@ import { buildYearSnapshot } from '../lib/ranking-service';
 import { SUPPORTED_DECADES, isDecade, type Decade } from '../lib/decade';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
-
-// ─── CLI ──────────────────────────────────────────────────────────────────────
 
 interface CliArgs {
   decades: readonly Decade[]; // resolved selection (single or all)
@@ -69,8 +67,6 @@ function parseArgs(argv: string[]): CliArgs {
   return out;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -83,7 +79,7 @@ function getThrottleMs(): number {
 }
 
 // Resume check: does any TV snapshot row already exist for this decade?
-// Fast: hits the @@unique([year, sort, rank]) index, narrowed by mediaType.
+// Fast: hits the @@unique([year, sort, rank, mediaType]) index.
 async function snapshotExists(decade: Decade): Promise<boolean> {
   const found = await prisma.topMovieRanking.findFirst({
     where:  { year: decade, sort: 'rating', mediaType: 'tv' },
@@ -91,8 +87,6 @@ async function snapshotExists(decade: Decade): Promise<boolean> {
   });
   return found != null;
 }
-
-// ─── Main loop ────────────────────────────────────────────────────────────────
 
 interface Stats {
   attempted: number;
@@ -123,7 +117,6 @@ async function processDecade(
     }
   }
 
-  // Dry-run — print upper-bound estimate without TMDB calls or DB writes.
   if (args.dryRun) {
     console.log(`[DRY RUN] ${decade}s → would fetch up to 5 pages (~100 candidates)`);
     stats.attempted++;
@@ -140,8 +133,8 @@ async function processDecade(
     if (result.skipped) {
       // TMDB returned zero candidates. buildYearSnapshot intentionally does
       // not write in this case (avoids wiping a previously-good snapshot
-      // during a TMDB outage). For sparse early decades (1940s, 1950s) the
-      // empty result is the legitimate truth.
+      // during a TMDB outage). For a sparse early decade the empty result is the
+      // legitimate truth.
       console.log(`  ${decade}s → empty dataset`);
       stats.empty++;
     } else {

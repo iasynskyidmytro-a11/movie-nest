@@ -323,8 +323,9 @@ export type CollectionRefreshResult =
   | { kind: 'not_found'; outcome: 'no_row_404' };
 
 export interface GetCollectionWithRefreshOptions {
-  // Bypass TTL check — re-fetch TMDb even if the cached row is fresh.
-  // Backfill uses this; route + lazy-fetch don't.
+  // Bypass the TTL check: re-fetch TMDb even if the cached row is fresh. Used
+  // by the backfill and by the posters route for a row whose postersJson was
+  // never filled; the collection route and the lazy fetch don't.
   forceRefresh?:         boolean;
   // Return soft-deleted rows as `{ kind: 'soft_deleted' }`. The default
   // (false) collapses them into `{ kind: 'not_found' }`: the route answers
@@ -376,7 +377,6 @@ export async function getCollectionWithRefresh(
     return { kind: 'live', row: existing, outcome: 'cached_fresh' };
   }
 
-  // Stale (or forced) → fetch TMDb.
   let mappedRow: MappedCollectionRow;
   try {
     const tmdb = await getCollection(collectionId);

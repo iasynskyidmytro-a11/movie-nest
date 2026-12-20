@@ -35,7 +35,6 @@ export function BackgroundCanvas() {
             if (el) heroRectRef.current = el.getBoundingClientRect();
         };
 
-        // Initialize canvas size and particles on first run only
         if (particlesRef.current.length === 0) {
             canvas.width  = window.innerWidth;
             canvas.height = window.innerHeight;

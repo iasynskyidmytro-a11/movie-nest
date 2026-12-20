@@ -27,7 +27,6 @@ export default async function SettingsPage() {
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
                 </div>
 
-                {/* ── Account ─────────────────────────────────────────────── */}
                 <section className="mb-8">
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
                         Account
@@ -46,7 +45,6 @@ export default async function SettingsPage() {
                     </div>
                 </section>
 
-                {/* ── Security ────────────────────────────────────────────── */}
                 <section className="mb-8">
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
                         Security
@@ -54,7 +52,6 @@ export default async function SettingsPage() {
                     <ActiveSessions />
                 </section>
 
-                {/* ── Danger Zone ─────────────────────────────────────────── */}
                 <section className="mb-8">
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-red-500 dark:text-red-400 mb-3">
                         Danger Zone

@@ -16,7 +16,7 @@ setUpMailStand();
 describe("the same conversation as the mail library's own transport", () => {
     type LibraryError = Error & Record<string, unknown>;
 
-    /** MESSAGE through the library's OWN SMTP transport - what lib/mailer.ts used before it drove the connection itself. */
+    /** MESSAGE through the library's OWN SMTP transport. */
     async function libraryOwn(port: number): Promise<LibraryError | null> {
         const transporter = nodemailer.createTransport({
             host: "127.0.0.1", port, secure: false,
@@ -103,7 +103,6 @@ describe("the same conversation as the mail library's own transport - when TLS i
         const theirs = await startSmtp(script);
         const ours   = await startSmtp(script);
 
-        // At the same moment: each has a mail server of its own, and a silent one is waited for once.
         const [libraryError, { err }] = await Promise.all([libraryOwn(theirs.port), failure(ours.port)]);
 
         expect(libraryError).not.toBeNull();

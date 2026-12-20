@@ -94,9 +94,6 @@ export function DeepDiveRankingContent({ entry, data }: DeepDiveRankingContentPr
   );
 }
 
-// Per-card store binding: one subscription per card, so only this card
-// re-renders on a status event for its (mediaType, tmdbId). Same pattern
-// as CollectionPartCard.
 function RankingCard({
   item,
   rank,
@@ -108,9 +105,6 @@ function RankingCard({
   sort:   SortKey;
   onPush: (entry: TDeepDiveEntry) => void;
 }) {
-  // effectiveItem = item with the store's current status overlaid;
-  // publishChange = card wire-diff (optimistic + rollback) → store.setStatus.
-  // performLibraryAction stays owned by TopMovieCard — not duplicated.
   const { effectiveItem, publishChange } = useTopMovieStoreStatus(item);
 
   return (

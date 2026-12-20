@@ -75,8 +75,6 @@ afterEach(() => {
     errorLog.mockRestore();
 });
 
-// ── the agreed numbers ───────────────────────────────────────────────────────
-
 describe("limits", () => {
     it("are the agreed ones", () => {
         expect(SESSION_ABSOLUTE_MS).toBe(30 * DAY);
@@ -85,8 +83,6 @@ describe("limits", () => {
         expect(SESSION_STORE_TIMEOUT_MS).toBe(3000);
     });
 });
-
-// ── creating ─────────────────────────────────────────────────────────────────
 
 describe("createSession", () => {
     it("stores the owner, two short device words and three times - and nothing else", async () => {
@@ -148,8 +144,6 @@ describe("createSession", () => {
         expect((error as Error).message).not.toContain("127.0.0.1");
     });
 });
-
-// ── checking ─────────────────────────────────────────────────────────────────
 
 describe("checkSession - outcomes", () => {
     it("a row of this user, inside both limits: valid", async () => {
@@ -394,8 +388,6 @@ describe("checkSession - the database does not answer", () => {
     });
 });
 
-// ── ending ───────────────────────────────────────────────────────────────────
-
 describe("revokeSession", () => {
     it("deletes the row, scoped by its owner: true when it was there", async () => {
         db.deleteMany.mockResolvedValue({ count: 1 });
@@ -445,8 +437,6 @@ describe("revokeAllSessions", () => {
         await expect(revokeAllSessions("user_1")).rejects.toBeInstanceOf(SessionStoreUnavailableError);
     });
 });
-
-// ── listing and counting ─────────────────────────────────────────────────────
 
 describe("listActiveSessions / countActiveSessions", () => {
     const stored = [
@@ -506,8 +496,6 @@ describe("listActiveSessions / countActiveSessions", () => {
         await expect(countActiveSessions("user_1", NOW)).rejects.toBeInstanceOf(SessionStoreUnavailableError);
     });
 });
-
-// ── cleaning up ──────────────────────────────────────────────────────────────
 
 describe("cleanupExpiredSessions", () => {
     it("deletes rows past the 30 days or past the 14 days, of any user, and reports how many", async () => {
@@ -620,8 +608,6 @@ describe("cleanupExpiredSessionsIfDue", () => {
         expect(db.deleteMany).toHaveBeenCalledTimes(2);
     });
 });
-
-// ── the module's boundary ────────────────────────────────────────────────────
 
 describe("the registry module stands on its own", () => {
     it("imports nothing from the sign-in library or from the framework - only the database client and the device label", async () => {

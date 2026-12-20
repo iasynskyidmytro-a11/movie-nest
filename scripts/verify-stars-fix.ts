@@ -47,7 +47,6 @@ async function inspect(label: string, where: { tmdbId: number; mediaType: string
   const people = await fetchPeopleForMedia(m.tmdbId, m.mediaType);
   console.log(`  people.directors: ${people.directors.length}  writers: ${people.writers.length}  cast: ${people.cast.length}  creators: ${people.creators.length}`);
 
-  // Stars row simulation
   const castLookup = buildLookup(people.cast);
   const starsRender = previewRender(m.actors, castLookup);
   console.log('  Stars render:');
@@ -57,7 +56,6 @@ async function inspect(label: string, where: { tmdbId: number; mediaType: string
   const linkedCount = starsRender.filter((s) => s.linked != null).length;
   console.log(`  → ${linkedCount}/${starsRender.length} stars are clickable`);
 
-  // Director/Creator row simulation
   const isTV = m.mediaType === 'tv';
   if (m.director) {
     const lookup = buildLookup(isTV ? people.creators : people.directors);

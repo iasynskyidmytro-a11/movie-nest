@@ -63,7 +63,6 @@ describe('createMediaStatusStore — no-op suppression and version counter', () 
     expect(store.getVersion()).toBe(1);
     expect(listener).toHaveBeenCalledTimes(1);
 
-    // Second write with identical value — must be silently suppressed.
     store.setStatus({ tmdbId: 603, mediaType: 'movie', status });
     expect(store.getVersion()).toBe(1);
     expect(listener).toHaveBeenCalledTimes(1);
@@ -273,7 +272,6 @@ describe('createMediaStatusStore — listener set snapshotting during iteration'
     const events: string[] = [];
     let unsubA: () => void = () => {};
 
-    // A unsubscribes itself; B should still fire on the SAME setStatus.
     const a = () => {
       events.push('a');
       unsubA();
@@ -287,7 +285,6 @@ describe('createMediaStatusStore — listener set snapshotting during iteration'
 
     expect(events).toEqual(['a', 'b']);
 
-    // Second setStatus — A is gone, only B fires.
     events.length = 0;
     store.setStatus({ tmdbId: 603, mediaType: 'movie', status: IN_PLANNED });
     expect(events).toEqual(['b']);
@@ -348,12 +345,9 @@ describe('createMediaStatusStore — event payload correctness', () => {
 });
 
 describe('createMediaStatusStore — subscription lifecycle (StrictMode mount/unmount/mount)', () => {
-  // React 18 StrictMode in dev mounts effects, unmounts (cleanup),
-  // then mounts again. These tests verify the store's subscribe /
-  // unsubscribe contract does not accumulate listeners across such a
-  // cycle — the actual StrictMode behavior is exercised at the React
-  // layer, but the store-level guarantee (cleanup fully removes the
-  // listener; re-subscribe restores it) is what makes it safe.
+  // React StrictMode in dev mounts effects, unmounts (cleanup), then mounts
+  // again. The store must not accumulate listeners across such a cycle: a
+  // cleanup fully removes the listener, a re-subscribe restores it.
 
   it('repeated mount/unmount cycles do not accumulate subscribeAll listeners', () => {
     const store = createMediaStatusStore();

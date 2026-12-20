@@ -147,15 +147,12 @@ export async function searchWithFallback(args: {
   const needle = query.trim();
   if (!needle) return { source: 'db', results: [] };
 
-  // Stage 1: local
   const localHits = await searchLocalMedia({ query: needle, year, mediaType, limit: DESIRED_TOTAL });
 
   if (localHits.length >= SUFFICIENT_LOCAL_HITS) {
     return { source: 'db', results: localHits.slice(0, DESIRED_TOTAL) };
   }
 
-  // Stage 2: TMDB fallback. Wrap in try/catch — if TMDB is down, prefer
-  // returning whatever local hits we have over a 502.
   let tmdbHits: MediaSearchHit[] = [];
   try {
     const tmdbResponse = await multiSearch(needle);

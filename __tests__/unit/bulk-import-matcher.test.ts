@@ -133,8 +133,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ── Pass 1 ───────────────────────────────────────────────────────────────────
-
 describe('findTmdbMovieMatch - Pass 1, the search with the year', () => {
   it('takes the film with the same title and asks TMDb only once', async () => {
     tmdbFinds({
@@ -301,8 +299,6 @@ describe('findTmdbMovieMatch - Pass 1, the search with the year', () => {
   });
 });
 
-// ── Pass 2 ───────────────────────────────────────────────────────────────────
-
 describe('findTmdbMovieMatch - Pass 2, the search without the year', () => {
   it('finds a film released one year off: medium confidence (The Life of Chuck)', async () => {
     // The file says 2024, TMDb has the film under 2025.
@@ -452,8 +448,6 @@ describe('findTmdbMovieMatch - Pass 2, the search without the year', () => {
   });
 });
 
-// ── Pass 3 ───────────────────────────────────────────────────────────────────
-
 describe('findTmdbMovieMatch - Pass 3, the TV fallback', () => {
   it('finds a series when no film matched and marks it as a TV fallback (The Langoliers)', async () => {
     tmdbFinds({
@@ -516,8 +510,6 @@ describe('findTmdbMovieMatch - Pass 3, the TV fallback', () => {
     expect(await findTmdbMovieMatch(title, year)).toBeNull();
   });
 });
-
-// ── Search cache ─────────────────────────────────────────────────────────────
 
 describe('findTmdbMovieMatch - the search cache', () => {
   const cacheKey = 'movie:inception:2010';
@@ -694,8 +686,6 @@ describe('findTmdbMovieMatch - the search cache', () => {
   });
 });
 
-// ── TMDb fails ───────────────────────────────────────────────────────────────
-
 describe('findTmdbMovieMatch - TMDb fails', () => {
   it('passes the TMDb error on unchanged and stores nothing when the first search fails', async () => {
     // What the TMDb client throws when it is still refused after its retries.
@@ -717,8 +707,6 @@ describe('findTmdbMovieMatch - TMDb fails', () => {
     expect(prisma.tmdbSearchCache.upsert).not.toHaveBeenCalled();
   });
 });
-
-// ── The local catalog ────────────────────────────────────────────────────────
 
 describe('findMovieByTitleYear - the local catalog', () => {
   // The query (films only, the three years around the one asked for) is the

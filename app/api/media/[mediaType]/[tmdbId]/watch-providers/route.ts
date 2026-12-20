@@ -18,7 +18,7 @@ import { noStore } from '@/lib/no-store';
 // unreleased there); the UI then hides the row entirely.
 //
 // Region: User.region (ISO-3166-1 alpha-2, default 'UA'), one indexed lookup
-// per request; it could move into the JWT session callback if this gets hot.
+// per request.
 //
 // `no-store`: the answer is cut to the account's region, a personal setting,
 // so a browser-cached copy would show the old region after a change. The DB

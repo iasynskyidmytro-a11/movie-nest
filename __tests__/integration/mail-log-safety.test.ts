@@ -3,9 +3,8 @@ import { codeOf as code } from "../helpers/source-code";
 
 // What the code that sends mail may hand to the console. Read from the
 // source, so that a new log line cannot quietly bring an address, a code or
-// a mail server's answer into the log again. (Originally two of these files
-// logged the message of a mail error, and one the whole error object - with
-// the recipient's address in it. Found on a stand on 2026-12-05.)
+// a mail server's answer into the log. (The message of a mail error, and the
+// error object, can hold the recipient's address.)
 
 const FILES = [
     "lib/mailer.ts",

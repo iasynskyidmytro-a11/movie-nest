@@ -91,8 +91,6 @@ beforeEach(() => {
     db.userMovieCollection.deleteMany.mockResolvedValue({ count: 0 });
 });
 
-// ── a single library item: /api/movies/[id] ─────────────────────────────────
-
 describe("another user's library item (/api/movies/[id])", () => {
     const ID = "tmdb-movie-603";
 
@@ -166,8 +164,6 @@ describe("another user's library item (/api/movies/[id])", () => {
     });
 });
 
-// ── bulk operations on the library ──────────────────────────────────────────
-
 describe("another user's library in bulk operations", () => {
     it("mark watched / unwatched (/api/movies/watchlist): only the session user's rows are in the filter", async () => {
         signedInAs(MALLORY);
@@ -216,8 +212,6 @@ describe("another user's library in bulk operations", () => {
     });
 });
 
-// ── account settings ────────────────────────────────────────────────────────
-
 describe("another user's settings", () => {
     it("nickname: the row updated is the session user's, whatever id the body names", async () => {
         signedInAs(MALLORY);
@@ -265,8 +259,6 @@ describe("another user's settings", () => {
         expect(db.userMovieCollection.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: MALLORY, collectionId: 10 } });
     });
 });
-
-// ── another user's sessions ──────────────────────────────────────────────────
 
 describe("another user's sessions (/api/account/sessions)", () => {
     // Alice is signed in on two browsers, Mallory on one.

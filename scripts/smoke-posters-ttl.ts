@@ -81,7 +81,6 @@ async function main() {
   console.log(`Test row: [${mediaType}] tmdbId=${tmdbId} "${title}"`);
   console.log('─'.repeat(60));
 
-  // ── Scenario A — fresh row, expect DB HIT
   console.log('\n▶ Scenario A — Fresh row should be DB HIT (no postersSyncedAt change)');
   const beforeA = await captureState(tmdbId, mediaType);
   console.log(`  Before: postersSyncedAt = ${beforeA?.postersSyncedAt?.toISOString() ?? 'NULL'}`);
@@ -96,7 +95,6 @@ async function main() {
   console.log(`  Elapsed: ${elapsedA}ms`);
   console.log(`  → ${sameA ? '✅ DB HIT' : '❌ REFETCHED (unexpected)'}`);
 
-  // ── Scenario B — backdate to past-TTL, expect REFETCH
   console.log(`\n▶ Scenario B — Stale row (${STALE_AGE_DAYS}d old) should REFETCH from TMDb`);
   const staleDate = new Date(Date.now() - STALE_AGE_DAYS * 24 * 60 * 60 * 1000);
   await setSyncedAt(tmdbId, mediaType, staleDate);
@@ -115,7 +113,6 @@ async function main() {
     afterB.postersSyncedAt.getTime() > beforeB.postersSyncedAt.getTime();
   console.log(`  → ${refreshedB ? '✅ REFETCHED' : '❌ DB HIT (unexpected)'}`);
 
-  // ── Scenario C — immediately after refresh, expect DB HIT again
   console.log('\n▶ Scenario C — Immediately after refresh, next call should be DB HIT');
   const beforeC = await captureState(tmdbId, mediaType);
   const startC = Date.now();

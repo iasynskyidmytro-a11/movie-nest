@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Module mocks (hoisted) ────────────────────────────────────────────────────
-
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(),
@@ -20,8 +18,6 @@ import type { TmdbListItem } from '@/types/tmdb';
 beforeEach(() => {
   vi.clearAllMocks();
 });
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 // A row as the catalog query returns it. Its similarity is above
 // WORD_SIMILARITY_THRESHOLD (0.7), so the row "passes" the JS post-filter
@@ -50,8 +46,6 @@ function makeTmdbItem(item: {
 }) {
   return { media_type: 'movie', overview: 'overview', poster_path: '/p.jpg', vote_average: 7.5, ...item };
 }
-
-// ─── searchLocalMedia ─────────────────────────────────────────────────────────
 
 describe('searchLocalMedia', () => {
   it('returns [] for empty query without hitting the DB', async () => {
@@ -95,8 +89,6 @@ describe('searchLocalMedia', () => {
   });
 });
 
-// ─── searchWithFallback ───────────────────────────────────────────────────────
-
 describe('searchWithFallback', () => {
   it('empty query → returns empty db response without any calls', async () => {
     const result = await searchWithFallback({ query: '' });
@@ -134,13 +126,11 @@ describe('searchWithFallback', () => {
   });
 
   it('local 3 hits + TMDB returns more → source=mixed, dedup applied', async () => {
-    // Local has Matrix 1,2,3
     vi.mocked(prisma.$queryRaw).mockResolvedValue([
       makeLocalRow({ tmdbId: 603, title: 'The Matrix' }),
       makeLocalRow({ tmdbId: 604, title: 'The Matrix Reloaded' }),
       makeLocalRow({ tmdbId: 605, title: 'The Matrix Revolutions' }),
     ]);
-    // TMDB returns same 3 PLUS Resurrections (4th) and a Sarah Connor TV
     vi.mocked(multiSearch).mockResolvedValue({
       results: [
         makeTmdbItem({ id: 603, title: 'The Matrix' }),                          // dup
@@ -163,11 +153,9 @@ describe('searchWithFallback', () => {
   });
 
   it('dedup respects mediaType — same tmdbId different mediaType not collapsed', async () => {
-    // Local has movie id=42
     vi.mocked(prisma.$queryRaw).mockResolvedValue([
       makeLocalRow({ tmdbId: 42, title: 'Movie 42', mediaType: 'movie' }),
     ]);
-    // TMDB returns movie id=42 (dup) AND tv id=42 (NOT dup — different mediaType)
     vi.mocked(multiSearch).mockResolvedValue({
       results: [
         makeTmdbItem({ id: 42, title: 'Movie 42', media_type: 'movie' }),    // dup → dropped
@@ -239,7 +227,6 @@ describe('searchWithFallback', () => {
     const localRows = Array.from({ length: 9 }, (_, i) =>
       makeLocalRow({ tmdbId: i + 1, title: `Local ${i}` }),
     );
-    // TMDB returns 30 more (different ids)
     const tmdbItems = Array.from({ length: 30 }, (_, i) =>
       makeTmdbItem({ id: 1000 + i, title: `Tmdb ${i}` }),
     );

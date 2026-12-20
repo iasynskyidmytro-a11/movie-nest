@@ -9,7 +9,6 @@ import { formatRevenue } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
-// ─── Top 10 mosaic ───────────────────────────────────────────────────────────
 // Ten tiles filling one screen at full width (lg+), bigger for a higher place:
 // #1 a 6-column frame with overview and buttons always shown, #2 a tall
 // poster, #3 / #4 stacked frames, #5-#10 posters in the bottom row. That row
@@ -53,7 +52,6 @@ const RING_SIZE: Record<TileSize, string> = {
   wide:   'h-9 w-9 text-[1.0625rem] lg:h-11 lg:w-11 lg:text-xl',
   poster: 'h-9 w-9 text-[1.0625rem]',
 };
-// Leaf fill and edge per podium place.
 const WREATH_COLOR: Record<1 | 2 | 3, { leaf: string; edge: string }> = {
   1: { leaf: '#f6c945', edge: '#9a6a0c' },
   2: { leaf: '#dfe3e7', edge: '#6b737a' },
@@ -177,8 +175,7 @@ function MosaicTile({
   const planned = effectiveItem.inWishList;
   const size: TileSize = rank === 1 ? 'hero' : rank === 2 ? 'tall' : rank <= 4 ? 'wide' : 'poster';
 
-  // Optimistic publish to the store, rollback on `{ ok: false }` - as the
-  // Top 100 rows do.
+  // Optimistic publish to the store, rollback on `{ ok: false }`.
   async function addToLibrary(toWishlist: boolean) {
     if (busy) return;
     setBusy(toWishlist ? 'wishlist' : 'nest');
@@ -221,7 +218,7 @@ function MosaicTile({
   return (
     <li className={`relative ${PLACEMENT[rank] ?? POSTER_PLACEMENT}`}>
       {/* A clickable region rather than a <button>: the buttons inside would
-          be invalid in a <button> (same as the Top 100 rows). */}
+          be invalid in a <button>. */}
       <div
         role="button"
         tabIndex={0}

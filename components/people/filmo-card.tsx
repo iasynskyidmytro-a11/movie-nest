@@ -84,9 +84,8 @@ export function FilmoCard({
   async function addToNest()     { await addToLibrary(false); }
   async function addToWishlist() { await addToLibrary(true);  }
 
-  // Preview is backed by /api/media/{mediaType}/{tmdbId} (works for any
-  // title). Every card opens the read-only DeepDive modal; library
-  // mutations happen via the Nest / Planned buttons of the hover overlay.
+  // Opens the title in the DeepDive window, backed by
+  // /api/media/{mediaType}/{tmdbId} (works for any title).
   function openDetails() {
     // Pass the effective status as the DeepDive fallback; the push
     // handler resolves it against the store (so it stays correct even

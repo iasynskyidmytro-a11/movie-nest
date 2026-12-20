@@ -21,20 +21,16 @@ describe('parseFilename — single year, trailing', () => {
 
 describe('parseFilename — multi-year ambiguity', () => {
   it.each([
-    // The user's reported case: two trailing years, no middle year. Convention
-    // is to pick the earlier as release and drop the later from title.
+    // Two trailing years: the earlier one is taken as the release, the later
+    // one is dropped from the title. The original release year is more often
+    // what TMDB indexes; the later one is usually a re-release, restoration,
+    // DVD-press or encoder year. Marked medium so the user reviews it.
     ['the_primal_vision_1990_2001 (the user-reported case)',     'the_primal_vision_1990_2001',      'The Primal Vision', 1990, 'medium'],
     ['two trailing years with extension',                        'show_name_1985_1991.mkv',          'Show Name',         1985, 'medium'],
     ['three trailing years — picks earliest, medium confidence', 'thing 1990 1995 2000.mp4',         'Thing',             1990, 'medium'],
-    // Two trailing in-range years (the common ambiguous shape, similar to
-    // the_primal_vision case above). Picks earliest as release, drops the
-    // later from title, marks medium so the user reviews. Reasoning: original
-    // release year is more often what TMDB indexes; later year is usually
-    // re-release / restoration / DVD-press / encoder year that the user
-    // doesn't want as the canonical record.
     ['two trailing in-range years collapses to earliest',        'Some Doc 1985 (2010).mp4',         'Some Doc',          1985, 'medium'],
-    // 2049 is past YEAR_MAX (currentYear + 1), so it's not a year candidate
-    // and naturally stays in the title. The trailing 2017 is the release.
+    // 2049 is past the upper year bound (current year + 1), so it's not a year
+    // candidate and stays in the title. The trailing 2017 is the release.
     ['out-of-range year stays in title (Blade Runner 2049 case)', 'Blade.Runner.2049.2017.1080p.mkv', 'Blade Runner 2049', 2017, 'high'],
   ])('%s', (_shape, filename, title, year, confidence) => {
     expect(parseFilename(filename)).toEqual({ title, year, confidence });
@@ -42,10 +38,10 @@ describe('parseFilename — multi-year ambiguity', () => {
 });
 
 describe('parseFilename — single in-range year with trailing noise', () => {
-  // Real-world filenames the parser failed on in early dogfood. The year is a
-  // strong signal even when it sits in the middle of the name, surrounded by
-  // release tags we can't strip; convention is to take the prefix as title,
-  // the year as release, and mark medium so the UI flags it.
+  // Real-world filenames. The year is a strong signal even when it sits in the
+  // middle of the name, surrounded by release tags we can't strip; convention
+  // is to take the prefix as title, the year as release, and mark medium so
+  // the UI flags it.
   it.each([
     ['Coyote Ugly 2000 Web Dlrip 265 (real failure case)', 'Coyote Ugly 2000 Web Dlrip 265', 'Coyote Ugly', 2000, 'medium'],
     // Same name without the trailing "265" — trailing tags fully stripped
@@ -123,8 +119,6 @@ describe('parseFilename — release-group / tech-tag stripping', () => {
 
 describe('analyzeDirectory — dedup', () => {
   it('removes duplicate movies on (title, year)', () => {
-    // Two filename shapes for the same movie — both parse to (Inception,
-    // 2010) — dedup collapses to one row.
     const entries: FileEntry[] = [
       { relativePath: 'Films/Inception (2010).mkv' },
       { relativePath: 'Films/Inception.2010.1080p.mkv' },
@@ -137,7 +131,6 @@ describe('analyzeDirectory — dedup', () => {
   });
 
   it('does not collapse same-title-different-year entries', () => {
-    // Two different remakes of the same movie — must stay distinct.
     const entries: FileEntry[] = [
       { relativePath: 'Films/The Thing (1982).mkv' },
       { relativePath: 'Films/The Thing (2011).mkv' },
@@ -168,11 +161,9 @@ describe('analyzeDirectory — items + skip diagnostics', () => {
   });
 
   it('drops no-year movie files into the skipped bucket (no longer in items)', () => {
-    // Folder dumps frequently include random video assets without years —
-    // app helpers, screen recordings, mod files. They land in the skipped
-    // report so the preview list stays focused on real candidates. The
-    // user can still find the source path under the "no-year" reason and
-    // rename if a legitimate file got filtered.
+    // Folder dumps hold stray videos without a year (app helpers, screen
+    // recordings, mod files). They land in the skipped report, so the preview
+    // list stays focused on real candidates.
     const entries: FileEntry[] = [
       { relativePath: 'Lib/Random Movie Without Year.mkv' },
       { relativePath: 'Lib/Main Menu Video Tmp.mp4' },
@@ -201,28 +192,22 @@ describe('analyzeDirectory — items + skip diagnostics', () => {
   });
 
   it('series-shaped folder with title+year and episode-style files produces NO candidate', () => {
-    // Real-world bug: `The Real Peaky Blinders (2022) [1080p] WEB-DLRip/`
-    // with two episode files inside used to leak into the preview list
-    // when the file stems happened to match GENERIC_STEMS (movie/video/...).
-    // After the fix, folder-name fallback is reserved for BDMV/VIDEO_TS
-    // structures only — a regular folder with episode-shaped files
-    // produces ZERO movie candidates.
+    // The folder-name fallback is reserved for BDMV/VIDEO_TS structures: a
+    // regular folder with a title and a year never becomes a movie row through
+    // its name, whatever files it holds.
     const entries: FileEntry[] = [
       { relativePath: 'The Real Peaky Blinders (2022) [1080p] WEB-DLRip/episode1.mkv' },
       { relativePath: 'The Real Peaky Blinders (2022) [1080p] WEB-DLRip/episode2.mkv' },
     ];
     const { items, skipped } = analyzeDirectory(entries);
     expect(items).toHaveLength(0);
-    // Both files produce 'no-year' skips; the folder name is never
-    // promoted to a candidate.
     expect(skipped.every((s) => s.reason === 'no-year')).toBe(true);
     expect(skipped).toHaveLength(2);
   });
 
   it('generic-stem files (movie.mkv / video.mkv) inside title-bearing folder produce NO candidate', () => {
-    // Folder-name fallback for generic-stemmed files used to bypass the
-    // movie-only "video file with title + year" rule. Now the file's own
-    // name is the source — and a generic stem has no parseable year.
+    // The file's own name is the source, and a generic stem has no parseable
+    // year.
     const entries: FileEntry[] = [
       { relativePath: 'Films/The Dark Knight (2008)/movie.mkv' },
       { relativePath: 'Films/Inception (2010)/video.mp4' },
@@ -318,9 +303,8 @@ describe('analyzeDirectory — items + skip diagnostics', () => {
   });
 
   it('treats year-range disc folder as a movie row (no TV signal anymore)', () => {
-    // `Folder 2008-2013/BDMV/...` — under the old parser this was a TV
-    // signal. Movie-only: it parses as multi-year (earliest wins for the
-    // year), emits a movie row at 2008.
+    // A year range in the folder name is no TV signal: it parses as multi-year
+    // (the earliest wins) and emits a movie row at 2008.
     const entries: FileEntry[] = [
       { relativePath: 'Some Title 2008-2013/BDMV/STREAM/00000.m2ts' },
       { relativePath: 'Some Title 2008-2013/BDMV/STREAM/00001.m2ts' },
@@ -335,9 +319,9 @@ describe('analyzeDirectory — items + skip diagnostics', () => {
   });
 
   it('multi-disc folders no longer consolidate (one row per disc-root)', () => {
-    // Movie-only contract: the box-set parent rollup is gone. Each disc-
-    // root that has a parseable year produces its own movie row; per-disc
-    // folders without a year (`Disc 1`) land in skipped as 'no-year'.
+    // There is no box-set rollup to the parent folder: each disc root with a
+    // parseable year gives its own movie row, and a per-disc folder without a
+    // year (`Disc 1`) lands in skipped as 'no-year'.
     const entries: FileEntry[] = [
       { relativePath: 'Box (2008)/Disc 1/BDMV/STREAM/00000.m2ts' },
       { relativePath: 'Box (2008)/Disc 2/BDMV/STREAM/00000.m2ts' },
@@ -406,7 +390,6 @@ describe('isEpisodeLikeFilename — episode-marker rejection', () => {
   });
 
   it('does NOT match movie sequels with year-like numbers', () => {
-    // Real movies with numeric titles or sequels — must stay parseable.
     expect(isEpisodeLikeFilename('Blade Runner 2049 (2017).mkv')).toBe(false);
     expect(isEpisodeLikeFilename('2001 A Space Odyssey (1968).mkv')).toBe(false);
     expect(isEpisodeLikeFilename('The Matrix (1999).mkv')).toBe(false);
@@ -416,8 +399,6 @@ describe('isEpisodeLikeFilename — episode-marker rejection', () => {
   });
 
   it('does NOT match track-number-prefixed movie filenames', () => {
-    // "01. Captain America - The First Avenger (2011)" — leading "01."
-    // is a track number, not an episode marker.
     expect(
       isEpisodeLikeFilename(
         '01. Captain America - The First Avenger (2011) [1080p] BDRip.mkv',
@@ -428,10 +409,8 @@ describe('isEpisodeLikeFilename — episode-marker rejection', () => {
 
 describe('analyzeDirectory — episode-marker rejection', () => {
   it('skips the user-reported S01E01 file (Real Peaky Blinders) as series-episode', () => {
-    // Direct regression for the bug: a file that carries title+year AND an
-    // episode marker used to slip through movie parsing because the title
-    // and year were extractable. Now rejected up-front, never reaches the
-    // matcher.
+    // The title and the year are extractable from this name, so only the episode
+    // marker keeps it out: the file is rejected before it reaches the matcher.
     const entries: FileEntry[] = [
       { relativePath: 'The_Real_Peaky_Blinders_2022_S01E01_iP_WEB-DL_rus_eng.mkv' },
     ];
@@ -506,9 +485,8 @@ describe('analyzeDirectory — episode-marker rejection', () => {
 
 describe('movie-only contract (sanity)', () => {
   it('analyzeDirectory never emits a non-movie mediaType', () => {
-    // Sweep through a mix of inputs that used to produce tv rows: episode
-    // names, year-range disc folders, multi-disc parents. None should leak
-    // a 'tv' mediaType now.
+    // Inputs that look like TV: episode names, year-range disc folders,
+    // multi-disc parents.
     const entries: FileEntry[] = [
       { relativePath: 'Films/The Dark Knight (2008).mkv' },
       { relativePath: 'Lib/Show (2008)/Season 1/S01E01.mkv' },

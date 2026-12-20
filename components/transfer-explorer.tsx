@@ -37,7 +37,6 @@ export function TransferExplorer() {
           </p>
         </header>
 
-        {/* Direction toggle (Import / Export) — primary level */}
         <div className="shrink-0 mb-5 inline-flex w-fit rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1 shadow-sm">
           <DirectionTab
             active={direction === 'import'}
@@ -68,8 +67,6 @@ export function TransferExplorer() {
   );
 }
 
-// ── Direction toggle (Import / Export) ───────────────────────────────────────
-
 function DirectionTab({
   active,
   onClick,
@@ -98,8 +95,6 @@ function DirectionTab({
   );
 }
 
-// ── Import panel ─────────────────────────────────────────────────────────────
-
 function ImportPanel({
   source,
   onSourceChange,
@@ -109,7 +104,6 @@ function ImportPanel({
 }) {
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Sub-tabs (Folder / CSV / JSON) */}
       <nav className="shrink-0 px-6 pt-5 pb-3 border-b border-gray-200 dark:border-zinc-800 flex gap-1 flex-wrap">
         <SubTab
           active={source === 'folder'}
@@ -180,8 +174,6 @@ function SubTab({
   );
 }
 
-// ── Coming-soon shared placeholder ───────────────────────────────────────────
-
 function ComingSoonPanel({
   icon,
   title,
@@ -229,8 +221,6 @@ function ComingSoonPanel({
     </div>
   );
 }
-
-// ── Export panel (placeholder) ───────────────────────────────────────────────
 
 function ExportPanel() {
   return (

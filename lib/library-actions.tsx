@@ -156,7 +156,6 @@ export function _resetInFlightForTests(): void {
 export async function performLibraryAction(args: LibraryActionArgs): Promise<LibraryActionResult> {
   const libraryId = buildLibraryId(args.tmdbId, args.mediaType);
 
-  // A request for this title is already in flight: share its outcome.
   const inFlightPromise = inFlight.get(libraryId);
   if (inFlightPromise) return inFlightPromise;
 
@@ -180,8 +179,6 @@ export async function performLibraryAction(args: LibraryActionArgs): Promise<Lib
           body:    JSON.stringify({
             id:         libraryId,
             mediaType:  args.mediaType,
-            // Legacy field that POST /api/movies still accepts; kept so
-            // every add path sends the same body.
             type:      args.mediaType === 'tv' ? 'series' : 'movie',
             inWishList: args.toWishlist,
           }),

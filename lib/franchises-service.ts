@@ -145,7 +145,6 @@ export async function listFranchisesForSidebar(
     throw new Error(`listFranchisesForSidebar: invalid sort key "${sort}"`);
   }
 
-  // Resolve limit semantics — undefined means "no LIMIT, return all".
   const paginated = typeof rawLimit === 'number' && rawLimit > 0;
   const limit       = paginated ? Math.floor(rawLimit)    : 0;  // unused when !paginated
   const fetchLimit  = paginated ? limit + 1               : 0;
@@ -165,8 +164,7 @@ export async function listFranchisesForSidebar(
     if (decoded) {
       cursorClause = Prisma.sql`WHERE ${buildCursorPredicate(sortColSql, decoded.s, decoded.id)}`;
     }
-    // Malformed cursor → silently treat as first page (same robustness as
-    // /nest's createdAt cursor; surface UI never sends garbage anyway).
+    // A malformed cursor is silently treated as the first page.
   }
 
   const orderBy = Prisma.sql`ORDER BY ${Prisma.raw(sortColSql)} DESC NULLS LAST, "collectionId" ASC`;
@@ -293,7 +291,6 @@ export async function listFranchisesForSidebar(
     ${limitClause}
   `;
 
-  // No-limit mode: every row is part of the page, cursor pagination N/A.
   if (!paginated) {
     return { items: rows, nextCursor: null };
   }
@@ -305,9 +302,6 @@ export async function listFranchisesForSidebar(
   let nextCursor: string | null = null;
   if (hasMore && items.length > 0) {
     const last = items[items.length - 1];
-    // Pull the sort-column value off the last item for cursor encoding.
-    // Type stays parallel to the column: rating/percent → number|null,
-    // releaseDate → string|null.
     const sortVal =
       sort === 'weightedRating' ? last.weightedRating
       : sort === 'ownedPercent' ? last.ownedPercent

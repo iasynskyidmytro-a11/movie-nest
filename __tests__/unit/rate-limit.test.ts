@@ -535,8 +535,6 @@ describe("rate limit - the periodic cleanup", () => {
     });
 });
 
-// ── giving a counted request back ───────────────────────────
-
 describe("rate limit - giving a counted request back", () => {
     let limiter: Limiter;
     beforeEach(async () => { limiter = await load(); });

@@ -1,8 +1,8 @@
 // Builds movie TopMovieRanking snapshots for every (year, sort) from 1870 to
 // the current year, one lib/ranking-service.ts buildYearSnapshot call each.
-// Years before 1900 are mostly empty on TMDB; empty snapshots are recorded so
-// the read path can tell "built, sparse" from "never built". Never touches
-// UserMedia. Idempotent; --resume skips built pairs, --rebuild forces all.
+// Years before 1900 are mostly empty on TMDB; an empty answer writes nothing.
+// Never touches UserMedia. Idempotent; --resume skips built pairs, --rebuild
+// forces all.
 //
 // Usage:
 //   npx tsx scripts/backfill-top-movie-rankings.ts \
@@ -20,8 +20,6 @@ import {
 } from '../lib/ranking-service';
 
 const prisma = new PrismaClient({ log: ['warn', 'error'] });
-
-// ─── CLI ──────────────────────────────────────────────────────────────────────
 
 interface CliArgs {
   start:    number;
@@ -81,8 +79,6 @@ function parseArgs(argv: string[]): CliArgs {
   return out;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -95,7 +91,7 @@ function getThrottleMs(): number {
 }
 
 // Resume check: does any snapshot row already exist for (year, sort)?
-// Fast: hits the @@unique([year, sort, rank]) index.
+// Fast: hits the @@unique([year, sort, rank, mediaType]) index.
 async function snapshotExists(year: number, sort: RankingSort): Promise<boolean> {
   const found = await prisma.topMovieRanking.findFirst({
     where: { year, sort },
@@ -109,12 +105,10 @@ function expandSorts(sort: CliArgs['sort']): RankingSort[] {
   return [sort];
 }
 
-// ─── Main loop ────────────────────────────────────────────────────────────────
-
 interface Stats {
   attempted: number;
   inserted:  number;
-  skipped:   number; // resume-skipped OR empty snapshots
+  skipped:   number; // resume-skipped (snapshot already existed)
   empty:     number;
   failed:    number;
 }
@@ -133,7 +127,6 @@ async function processSnapshot(
 ): Promise<void> {
   console.log(`Processing ${index} / ${total} snapshots → ${year} ${sort}`);
 
-  // Resume — skip if snapshot already exists, unless --rebuild forces it.
   if (args.resume && !args.rebuild) {
     if (await snapshotExists(year, sort)) {
       console.log(`  [SKIP]  ${year} ${sort} → snapshot exists (use --rebuild to force)`);
@@ -142,7 +135,6 @@ async function processSnapshot(
     }
   }
 
-  // Dry-run — print upper-bound estimate without TMDB calls or DB writes.
   if (args.dryRun) {
     console.log(`[DRY RUN] ${year} ${sort} → would fetch up to 5 pages (~100 candidates)`);
     stats.attempted++;

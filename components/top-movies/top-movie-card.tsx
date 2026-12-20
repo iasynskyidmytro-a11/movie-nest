@@ -116,8 +116,6 @@ export function TopMovieCard({
     setBusy(null);
   }
 
-  // Medal palette for the podium; plain white for ranks 4–10. The drop
-  // shadow keeps the number legible against any poster.
   const rankColor =
     rank === 1
       ? 'text-amber-300'
@@ -149,8 +147,6 @@ export function TopMovieCard({
       {/* Bottom gradient — title block stays legible */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
 
-      {/* Rank — top-left, only when caller supplied one. Unranked grids
-          (e.g. chronological franchise) leave the corner empty. */}
       {rank != null && (
         <span
           className={`absolute top-1.5 left-2.5 z-10 font-black text-[2rem] leading-none tabular-nums drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)] ${rankColor}`}
@@ -167,7 +163,6 @@ export function TopMovieCard({
         </span>
       )}
 
-      {/* Top-right — status badge (only when item is already in library) */}
       {(showBadgeNest || showBadgeWishlist) && (
         <div className="absolute top-1.5 right-1.5 z-10 flex flex-col items-end gap-1">
           {showBadgeNest    && <LibraryBadge state="in-nest"     variant="corner" />}
@@ -180,16 +175,11 @@ export function TopMovieCard({
           labels when the corresponding action has already been taken
           (e.g. "Planned" replaces the wishlist button after add). */}
       <div className="absolute inset-0 z-20 flex items-center justify-center opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-200">
-        {/* Darkening backdrop for contrast */}
         <div className="absolute inset-0 bg-black/45 backdrop-blur-[1px]" />
-        {/* Title pinned to the top on hover, as in MovieCard's overlay. */}
         <h3 className="absolute top-2 inset-x-0 px-3 text-center text-base font-bold text-white tracking-tight leading-tight line-clamp-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
           {item.title}
         </h3>
-        {/* Action stack */}
         <div className="relative flex flex-col gap-2 w-[80%] max-w-[13.75rem]">
-          {/* Primary slot - the "In Nest" status label, or the Move/Add
-              to Nest button. */}
           {showBadgeNest ? (
             <LibraryBadge state="in-nest" variant="overlay" />
           ) : upcoming ? null : (
@@ -213,8 +203,6 @@ export function TopMovieCard({
             </button>
           )}
 
-          {/* Secondary slot — only when not yet in Nest. Either the
-              "Planned" label (state B) or Add to Planned (state A). */}
           {!showBadgeNest &&
             (showBadgeWishlist ? (
               <LibraryBadge state="in-wishlist" variant="overlay" />
@@ -239,7 +227,6 @@ export function TopMovieCard({
               </button>
             ))}
 
-          {/* Tertiary slot — always-visible View Details */}
           <button
             type="button"
             onClick={(e) => {
@@ -256,7 +243,6 @@ export function TopMovieCard({
         </div>
       </div>
 
-      {/* Bottom info — title + year + rating, always visible */}
       <div className="absolute inset-x-0 bottom-0 z-10 px-3 pb-2.5 pt-6">
         <h3 className="text-sm font-bold text-white tracking-tight leading-tight line-clamp-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
           {item.title}

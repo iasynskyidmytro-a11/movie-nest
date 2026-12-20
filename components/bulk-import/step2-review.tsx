@@ -21,8 +21,6 @@ import { HARD_CAP, SOFT_WARNING_THRESHOLD, SKIP_REASON_LABEL } from '@/component
 import type { EditableItem, PreviewResult } from '@/components/bulk-import/bulk-import-types';
 import { Step2Row } from '@/components/bulk-import/step2-row';
 
-// ── Step 2: Review ───────────────────────────────────────────────────────────
-
 export function Step2Review({
   items,
   setItems,
@@ -88,8 +86,6 @@ export function Step2Review({
     });
   }, [items, matchFilter, previewByRowId]);
 
-  // Skip-reason counts for the collapsed report — one count per reason in
-  // the movie-only union (not-video / hidden / series-episode / no-year).
   const skippedCounts = useMemo(() => {
     const counts: Record<SkippedFile['reason'], number> = {
       'not-video': 0,
@@ -188,9 +184,6 @@ export function Step2Review({
         </div>
       )}
 
-      {/* Overflow-y switches based on mode: `auto` for the table (rows can
-          spill, scroll is expected) vs `hidden` for the progress block
-          (content is sized to fit, no scroll should ever appear). */}
       <div className={`flex-1 min-h-0 ${previewLoading ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         {previewLoading ? (
           // No table while the preview streams: half-badged rows are
@@ -301,9 +294,6 @@ export function Step2Review({
   );
 }
 
-// ── Preview progress block (shown while the dry-run streams) ─────────────────
-// Replaces the table during the preview (see Step2Review). `done` is the
-// parent's `previewByRowId.size`, which grows with each streamed result.
 function PreviewProgress({ done, total }: { done: number; total: number }) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (

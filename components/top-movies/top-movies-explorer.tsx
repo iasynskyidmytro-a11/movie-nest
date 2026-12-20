@@ -203,7 +203,6 @@ function TopMoviesExplorerContent() {
     });
   }
 
-  // ─── Persistence ────────────────────────────────────────────────────────
   // With no query params on first mount, restore the URL from
   // sessionStorage; explicit URL params (shared links) always win.
   const [hasHydrated, setHasHydrated] = useState(false);
@@ -286,7 +285,6 @@ function TopMoviesExplorerContent() {
     }
   }, [hasHydrated, mediaType, mode, year, decade, sort, size]);
 
-  // ─── Sub-views ───────────────────────────────────────────────────────────
   const isMovie = mediaType === 'movie';
   const showYearPicker   = isMovie && mode === 'year';
   const showDecadePicker = !isMovie && mode === 'decade';
@@ -297,8 +295,6 @@ function TopMoviesExplorerContent() {
           Top 10 may be higher than the window, and the page scrolls; the Top
           100 is as high as the room there is (min-h-0), its panes scroll. */}
       <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 100 ? 'min-h-0' : ''}`}>
-        {/* Toolbar: one bar that wraps on narrow screens; the year / decade
-            picker shows only in its mode. */}
         <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0 [@media(max-height:1080px)]:mb-2">
           <h1 className="flex items-center gap-2 mr-1 text-2xl font-bold text-gray-900 dark:text-white select-none">
             <Trophy className="w-7 h-7 text-indigo-700 dark:text-amber-400" />
@@ -341,7 +337,6 @@ function TopMoviesExplorerContent() {
           </div>
         </div>
 
-        {/* Content */}
         <div className="flex-1 min-h-0 flex flex-col">
           {error ? (
             <ErrorView
@@ -369,8 +364,6 @@ function TopMoviesExplorerContent() {
               onOpenDetail={openDetail}
             />
           ) : (
-            // The Top 100 as /nest: the list on the left, the open title's
-            // details on the right - the same columns as the Dashboard.
             <div
               aria-busy={loading}
               className={`${TOP_PANE_HEIGHT} ${LIST_COLUMNS} transition-opacity duration-200 ${
@@ -396,9 +389,6 @@ function TopMoviesExplorerContent() {
   );
 }
 
-// ─── Mode toggle (mediaType-aware) ───────────────────────────────────────
-// Movies: All-Time | Year
-// TV:     All-Time | Decade
 function ModeToggle({
   mediaType,
   mode,
@@ -430,7 +420,6 @@ function ModeToggle({
   );
 }
 
-// ─── Size toggle (10 / 100) ──────────────────────────────────────────────
 function SizeToggle({
   size,
   onChange,
@@ -456,7 +445,6 @@ function SizeToggle({
   );
 }
 
-// Visual primitive shared by ModeToggle and SizeToggle.
 function ToggleButton({
   active,
   onClick,
@@ -485,7 +473,6 @@ function ToggleButton({
   );
 }
 
-// ─── Year picker (movies) ─────────────────────────────────────────────────
 function YearPicker({
   year,
   min,
@@ -564,8 +551,6 @@ function YearPicker({
     </div>
   );
 }
-
-// ─── Misc sub-views ──────────────────────────────────────────────────────
 
 function CenteredLoader() {
   return (

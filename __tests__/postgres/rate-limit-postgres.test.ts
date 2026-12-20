@@ -183,8 +183,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
         warns.mockRestore();
     });
 
-    // ── the migration ────────────────────────────────────────────────────────
-
     describe("the migration", () => {
         it("applies cleanly, and the database then matches the schema exactly", () => {
             expect(db.migrate.status).toBe(0);
@@ -216,8 +214,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(constraints).toEqual([{ conname: "RateLimitCounter_pkey", contype: "p" }]);
         });
     });
-
-    // ── one key ──────────────────────────────────────────────────────────────
 
     describe("one key", () => {
         it("lets `limit` requests through and refuses the next - the count stops at the limit", async () => {
@@ -308,8 +304,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── the edge of a window ─────────────────────────────────────────────────
-
     describe("the edge of a fixed window", () => {
         it("waiting exactly as long as the refusal said is enough - and a new window begins there", async () => {
             const key = keyOf(newScope(), "k");
@@ -371,8 +365,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect((await stored(key))!.count).toBeLessThanOrEqual(LIMIT);
         });
     });
-
-    // ── many requests at once ────────────────────────────────────────────────
 
     describe("requests at the same time, from two instances", () => {
         it("sixty at once for one key through two connection pools: exactly `limit` get through, the count is exactly `limit`", async () => {
@@ -436,8 +428,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(verdict.retryAfterMs).toBeGreaterThan(HOUR - 10_000);
         });
     });
-
-    // ── the lost race, and time after a lock wait ────────────────────────────
 
     describe("the race for the last free place", () => {
         it("the loser gets no row, reads the time left with ONE more statement, is refused - and wrote nothing", async () => {
@@ -509,8 +499,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(row!.left_ms).toBeGreaterThan(MIN - 700);
         });
     });
-
-    // ── cleanup ──────────────────────────────────────────────────────────────
 
     describe("cleanup", () => {
         const bulk = (scope: string, rows: number, endsInSeconds: number) => raw.$executeRaw`
@@ -604,10 +592,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(await stored(running)).not.toBeNull();
         });
     });
-
-    // ── what is stored, and what is logged ───────────────────────────────────
-
-    // ── giving a counted request back ───────────────────────
 
     describe("giving a counted request back", () => {
         let boxes = 0;
@@ -976,8 +960,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(rows).toEqual([{ bytes: 32 }]);
         });
     });
-
-    // ── the database does not answer ─────────────────────────────────────────
 
     describe("the database cannot be asked", () => {
         it("nothing listens at its address: every call fails as 'cannot be checked' - within seconds, never a verdict", async () => {
@@ -1402,8 +1384,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
     });
 
-    // ── a send that fails, and the limit of the address ─────
-    //
     // Nothing is replaced here but the mail server: the limiter counts in
     // PostgreSQL, the code is issued into the database, the mail library is
     // the real one - and talks to a few lines of SMTP on a local port.
@@ -1714,8 +1694,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             }
         });
 
-        // ── the confirmation email of an account deletion ────────────────────
-
         describe("POST /api/account/delete/request", () => {
             const USER_SCOPE = "delete-request:user", MAILADDRESS_SCOPE = "delete-request:email";
             let DELETE_REQUEST: (request: NextRequest) => Promise<Response>;
@@ -1791,8 +1769,6 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             });
         });
     });
-
-    // ── nothing personal in the log ──────────────────────────────────────────
 
     describe("what was logged by all of the above", () => {
         it("no address of a caller, no email address, no key, no address or password of the database", () => {

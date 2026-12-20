@@ -23,7 +23,6 @@ import {
 
 export type RankingSort = 'rating' | 'revenue';
 
-// ─── (mediaType, sort) compatibility ──────────────────────────────────────────
 // TV supports 'rating' only - TMDB has no revenue data for series. Checked at
 // every public entry point, so a bad combination throws instead of returning
 // a confusing empty result.
@@ -295,9 +294,7 @@ export async function buildYearSnapshot(args: {
     };
   }
 
-  // Ensure MediaItem rows exist for every candidate. Sequential — concurrent
-  // upserts would still be correct (composite unique handles races), but
-  // sequential keeps TMDB call rate predictable.
+  // Sequential, to keep the TMDB call rate predictable.
   const usableTmdbIds: number[] = [];
   let catalogFailures = 0;
   for (const tmdbId of tmdbIds) {
@@ -443,10 +440,9 @@ export async function getTopMoviesByYear(args: {
 }
 
 // ─── All-time ranking (derived from MediaItem) ────────────────────────────────
-// No snapshot: a SELECT on MediaItem, fine at the current catalog size;
-// revisit past ~100k titles or when latency shows. Rank is the position in
-// the sort, so every ordering needs a deterministic tiebreaker, or equal
-// titles would shuffle between requests.
+// No snapshot: a SELECT on MediaItem, fine at the current catalog size. Rank
+// is the position in the sort, so every ordering needs a deterministic
+// tiebreaker, or equal titles would shuffle between requests.
 
 // Vote-count floors for the all-time rating, against 10/10-from-few-votes
 // noise. TV's pool is ~16× smaller (decades, not years), so it gets 1000.

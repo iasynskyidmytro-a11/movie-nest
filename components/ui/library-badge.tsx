@@ -13,9 +13,9 @@ type LibraryBadgeState = "in-nest" | "in-wishlist";
 //   - overlay:        movie-card / top-movie-card hover overlay (on a darkened poster: stronger tint, white words)
 //   - overlayCompact: the same in movie-card's dense grid card (`compact`, the /people filmography)
 //   - inline:         movie-card list-view right action area; bulk-import locked row
-//   - row:            full-width slot of a vertical action stack (no render site at the moment)
+//   - row:            full-width slot of a vertical action stack
 //   - modal:          media-details preview-action row (half of it)
-//   - card:           compact label (no render site at the moment)
+//   - card:           compact label
 type LibraryBadgeVariant = "corner" | "overlay" | "overlayCompact" | "inline" | "row" | "modal" | "card";
 
 const CORNER = {

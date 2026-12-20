@@ -50,7 +50,6 @@ async function main() {
   const pass = (m: string) => { console.log(`  PASS — ${m}`); ok++; };
   const bad  = (m: string) => { console.log(`  FAIL — ${m}`); fail++; };
 
-  // Always start clean
   await cleanup();
 
   console.log('=== 1. Seed a MediaItem (no UserMedia) ===');

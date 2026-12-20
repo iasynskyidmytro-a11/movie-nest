@@ -17,8 +17,8 @@ const DEPT_FOR_SOURCE: Record<SourceKind, string> = {
   writer: 'Writing',
 };
 
-// Tuned to stay under TMDB's 40 req / 10s limit.
-// Parallel within batch, sequential between batches.
+// Pace of the name searches: parallel within batch, sequential between
+// batches. lib/tmdb.ts caps the parallel requests on its own.
 const BATCH_SIZE = 25;
 const DELAY_BETWEEN_BATCHES_MS = 7000;
 

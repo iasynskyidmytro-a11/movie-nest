@@ -8,7 +8,6 @@ import { formatRevenueBillions } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
-// ─── Top 100 sidebar ─────────────────────────────────────────────────────────
 // The left column of the Top 100 view (size=100): the /nest list's pane and
 // rows (lib/list-styles), with all 100 places in one scrolling list - no
 // pages, search or bulk edit. A click opens the title in TopMovieDetailsPane;

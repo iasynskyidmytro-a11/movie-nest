@@ -10,9 +10,8 @@ import { getPostersForMediaItem, type MediaTypeKey } from '@/lib/media-item-serv
 // when a MediaItem row exists (contract: getPostersForMediaItem in
 // lib/media-item-service.ts).
 //
-// No TTL on read: stale posters are acceptable, and refreshMediaItem
-// overwrites postersJson when a title is refreshed. So one TMDb call per
-// title, not one per first open per Next process.
+// A stored list is served up to a 150-day TTL, so a title costs one TMDb call
+// in that time, not one per first open per Next process.
 //
 // Each poster carries a fingerprint (hash, rgb), computed on the title's first
 // open (a second or two for hundreds of posters); the picker hides re-uploads

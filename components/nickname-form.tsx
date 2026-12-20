@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 
-// Backend mirror: same regex and length cap as `app/api/account/nickname/route.ts`.
+// Backend mirror: same regex and length cap as `lib/nickname.ts`.
 // Kept in sync intentionally — if they drift, the user gets a confusing 400 from
 // a value the UI just told them was fine.
 const NICKNAME_RE  = /^[\p{L}\p{N} ._-]+$/u;
@@ -52,8 +52,7 @@ export function NicknameForm({ initialNickname }: { initialNickname: string | nu
         }
         savedNickname = data?.nickname ?? null;
       } catch {
-        // Transport-level failure BEFORE the server saw the PATCH.
-        // Safe to claim the save did not happen.
+        // Transport-level failure: no answer came back.
         const msg = 'Network error. Please try again.';
         setError(msg);
         toast({ variant: 'destructive', title: 'Could not update nickname', description: msg });

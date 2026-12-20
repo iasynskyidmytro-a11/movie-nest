@@ -55,8 +55,6 @@ beforeEach(() => {
     vi.mocked(revokeAllSessions).mockResolvedValue(3);
 });
 
-// ── GET /api/account/sessions ────────────────────────────────────────────────
-
 describe("GET /api/account/sessions", () => {
     type SessionList = { count: number; sessions: { id: string; isCurrent: boolean }[] };
 
@@ -151,8 +149,6 @@ describe("GET /api/account/sessions", () => {
         }
     });
 });
-
-// ── DELETE /api/account/sessions/[id] ────────────────────────────────────────
 
 describe("DELETE /api/account/sessions/[id]", () => {
     it("another session of the caller: ended, 200", async () => {
@@ -256,8 +252,6 @@ describe("DELETE /api/account/sessions/[id]", () => {
         expect(Object.keys(single).sort()).toEqual(["DELETE"]);
     });
 });
-
-// ── DELETE /api/account/sessions ─────────────────────────────────────────────
 
 describe("DELETE /api/account/sessions - sign out from all devices", () => {
     it("ends every session of the caller - and of nobody else - then 200", async () => {

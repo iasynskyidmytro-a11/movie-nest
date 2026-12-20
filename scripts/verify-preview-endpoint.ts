@@ -71,7 +71,6 @@ async function main() {
     ? pass(`legacy type field correct (${formatted.type})`)
     : bad(`type="${formatted.type}"`);
 
-  // poster URL prefix
   if (seed.posterPath) {
     formatted.poster?.startsWith('https://image.tmdb.org/t/p/w500')
       ? pass('poster URL has TMDb image base prefix')
