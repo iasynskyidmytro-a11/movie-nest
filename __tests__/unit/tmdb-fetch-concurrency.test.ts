@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getMovieDetails, TMDB_MAX_CONCURRENCY } from '@/lib/tmdb';
+import { getMovieDetails, TMDB_MAX_CONCURRENCY, TmdbHttpError } from '@/lib/tmdb';
 
 // The p-limit semaphore wrapping `tmdbFetch` is a module-level singleton.
 // We verify the cap by intercepting `fetch` with a manually-resolvable
@@ -143,5 +144,35 @@ describe('tmdbFetch concurrency cap', () => {
     expect(maxInFlight).toBeLessThanOrEqual(TMDB_MAX_CONCURRENCY);
     expect(maxInFlight).toBeGreaterThan(0);
     expect(fetchCount).toBe(TOTAL);
+  });
+
+  it('a failed call gives its slot back: the ones that wait still run, and so does a later one', async () => {
+    const TOTAL = TMDB_MAX_CONCURRENCY * 3;
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => new Response(null, { status: 404 }));
+
+    const results = await Promise.allSettled(Array.from({ length: TOTAL }, (_, i) => getMovieDetails(i)));
+
+    expect(results.map((r) => r.status === 'rejected' && r.reason instanceof TmdbHttpError && r.reason.status)).toEqual(Array(TOTAL).fill(404));
+    expect(fetchSpy).toHaveBeenCalledTimes(TOTAL);
+
+    fetchSpy.mockResolvedValue(okResponse());
+    await expect(getMovieDetails(1)).resolves.toEqual(OK_BODY);
+  });
+
+  // Next.js keeps what belongs to a request - the settings of its `fetch`
+  // cache among it - in an AsyncLocalStorage. A call that waited must not run
+  // with those of the call whose slot it got.
+  it('a call that waited in the queue runs in the async context of its own caller', async () => {
+    const caller = new AsyncLocalStorage<number>();
+    const seen: Array<{ requested: number; caller: number | undefined }> = [];
+    vi.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      seen.push({ requested: Number(/\/movie\/(\d+)\?/.exec(String(url))?.[1]), caller: caller.getStore() });
+      return okResponse();
+    });
+
+    const ids = Array.from({ length: TMDB_MAX_CONCURRENCY * 3 }, (_, i) => i);
+    await Promise.all(ids.map((id) => caller.run(id, () => getMovieDetails(id))));
+
+    expect(seen).toEqual(ids.map((id) => ({ requested: id, caller: id })));
   });
 });

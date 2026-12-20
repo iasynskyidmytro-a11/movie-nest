@@ -52,6 +52,7 @@ describe("the same conversation as the mail library's own transport", () => {
         ["the sender refused, envelope in one packet",      { mailFrom: "550 5.4.5 Daily user sending limit exceeded", pipelining: true }],
         ["the recipient refused",                           { rcpt: `550 5.1.1 <${RECIPIENT}>: User unknown` }],
         ["the recipient refused, envelope in one packet",   { rcpt: `550 5.1.1 <${RECIPIENT}>: User unknown`, pipelining: true }],
+        ["the recipient refused and the connection closed, envelope in one packet", { rcpt: `550 5.1.1 <${RECIPIENT}>: User unknown`, data: "drop", pipelining: true }],
         ["DATA refused",                                    { data: "554 5.7.1 Not now" }],
         ["the message refused",                             { final: "554 5.7.1 Message refused as spam" }],
         ["silence after the message",                       { final: "silence" }],
