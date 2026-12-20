@@ -14,7 +14,9 @@ version: "3.9"
 # database - that takes ALTER ROLE.
 services:
   postgres:
-    image: postgres:16
+    # Why the tag names the minor version and the Debian suite, and where else it
+    # stands: docs/agent-operations/INVARIANTS_AND_GOTCHAS.md, "Tooling".
+    image: postgres:16.16-trixie
     container_name: homemovienest-postgres
     restart: unless-stopped
     environment:

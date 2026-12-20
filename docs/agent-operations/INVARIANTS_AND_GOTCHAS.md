@@ -242,6 +242,15 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   line of Node.js and change together**, the `README.md` with them. The
   types decide which functions of Node.js the type check lets through, and
   a host may read `engines` before `.nvmrc`. → `package.json`
+- **The PostgreSQL image is named by its minor version and its Debian
+  suite, in three places that change together**: `docker-compose.yml`,
+  `.github/workflows/ci.yml` and the command in `TESTING_STRATEGY.md`. A
+  plain `postgres:16` stays at what a computer once downloaded, while CI
+  takes the newest, and it moves to another Debian without notice. Another
+  suite brings another version of the collations, and then the indexes on
+  text have to be rebuilt. Nothing here reports a new minor version. Before
+  an update its release notes are read for what asks for a REINDEX.
+  → `docker-compose.yml`
 - **A package that announces an install script needs a decision in
   `package.json`** (`allowScripts`, strict through `.npmrc`) - without
   one the install is refused. When `npm install <package>`, `npm update`

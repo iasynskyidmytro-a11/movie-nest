@@ -122,7 +122,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.16-trixie
         env:
           POSTGRES_PASSWORD: ci-throwaway
           POSTGRES_DB: movienest_test
