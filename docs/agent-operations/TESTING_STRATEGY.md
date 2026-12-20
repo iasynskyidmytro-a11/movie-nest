@@ -442,10 +442,16 @@ show that a session ended on the server is refused.
 ## Browser tests
 
 `npm run test:e2e` builds the app, starts it through `server.js` as in
-production and opens it in Chromium, the one browser a pull request is
-checked in; Firefox and WebKit are not tested yet. On a developer's desktop it
-takes about half a minute, six to ten seconds of it before the first test. Which
-change asks for a run by hand: `AGENTS.md`, "Checks".
+production and opens it in Chromium, the one browser of CI. On a developer's
+desktop it takes about half a minute, six to ten seconds of it before the first
+test. `npm run test:e2e:cross-browser` opens the same app in Firefox and WebKit,
+by hand only, about a minute and a half. It runs the tests marked
+`inEveryBrowser` (`test.ts`): those of what the engine of a browser can change -
+the pages, the list and its layout, the windows, the journey through the library.
+The sign-in, the sessions, the deletion of an account and browser Back are left to
+Chromium: they test the server, the cookies and the router of Next.js, and the
+sign-in emails of a run are limited. When a run is asked for: `AGENTS.md`,
+"Checks".
 
 **A browser test is written only when** it covers a substantial risk, no
 cheaper level can show the failure, and the reason why it takes a browser can
@@ -454,8 +460,9 @@ prove. What a component, a route or a PostgreSQL test can show is tested
 there: refusals and late answers, the single combinations of filters, whatever
 needs an answer of TMDb.
 
-**Before the first run:** `npx playwright install chromium` (once, and after
-every update of Playwright; the browser is kept outside the repository), and
+**Before the first run:** `npx playwright install chromium`, for the other run
+`npx playwright install firefox webkit` (once, and after every update of
+Playwright; the browsers are kept outside the repository), and
 the throwaway PostgreSQL with `TEST_DATABASE_URL` as for the postgres group
 ("Tests against a real PostgreSQL" above). Ports 3100 and 3101 have to be
 free: a server that is already there is never used, the run ends. A
@@ -490,8 +497,9 @@ is no way round the sign-in and no token made by hand. The secret that signs the
 cookies is new in each run, and the saved file is removed at the end. A test
 of the sign-in itself, or one that ends sessions or deletes the account, makes an
 account of its own (`account.spec.ts`). Sign-in emails are limited, to ten an hour
-for all the tests of a run together, and a run uses six: `--repeat-each` works
-for a part of the suite only. A test that opens a browser context of its own
+for all the tests of a run together. A run in Chromium uses six, so `--repeat-each`
+works for a part of it only; the run in Firefox and WebKit uses one, the session
+that the sign-in in Chromium saved. A test that opens a browser context of its own
 closes it to the outside with `keepInside`.
 
 **The library** of the main account is put back before each test
@@ -504,9 +512,12 @@ test may change it, and the order of the tests does not matter.
   test or of the app, and the reason is looked for.
 - An element is found by what a person sees: its role and name, its label,
   its text. A test waits with `await expect(...)`, never for a time.
-- The app shows a change of the library before the server has confirmed it. A
-  test that reloads the page after one waits for the answer first
-  (`library.spec.ts`).
+- The app shows a change of the library before the server has confirmed it, and
+  then asks for the page again. A test that reloads the page after one waits for
+  both (`saved` in `library.spec.ts`): Firefox aborts a reload that cuts the
+  second request short.
+- A test types into a field only once the page's own script has drawn something:
+  a text typed before the hydration is lost (seen in WebKit, `library.spec.ts`).
 - A test ends on a page that has loaded. Playwright takes its screenshot then,
   also when the test has passed, and can wait five seconds for a page on its way.
 - `test` and `expect` are imported from `./test`, not from Playwright.
@@ -524,7 +535,7 @@ test may change it, and the order of the tests does not matter.
 cookies and requests of the run and is not handed on. With the variable `CI`
 set neither is made. Screenshots are not compared with earlier ones, and none
 is kept in the repository. One test:
-`npx playwright test -g "<a part of its name>"`; with a window to follow it:
+`npx playwright test --project=chromium -g "<a part of its name>"`; with a window to follow it:
 `npx playwright test --ui`.
 
 ## Browser checks

@@ -10,6 +10,12 @@ export async function keepInside(context: BrowserContext): Promise<void> {
     await context.route(`${APP_URL}/api/trending`, (route) => route.fulfill({ json: { fetchedAt: Date.now(), items: [] } }));
 }
 
+/**
+ * Marks a test of what the engine of a browser can change: the layout, the focus,
+ * scripts and storage. It runs in Firefox and WebKit as well (playwright.config.mts).
+ */
+export const inEveryBrowser = { tag: "@every-browser" };
+
 /** Every browser test takes `test` from here. */
 export const test = base.extend({
     context: async ({ context }, provide) => {

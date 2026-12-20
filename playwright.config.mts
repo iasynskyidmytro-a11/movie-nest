@@ -37,5 +37,9 @@ export default defineConfig({
     projects: [
         { name: "sign-in", testMatch: "sign-in.setup.ts" },
         { name: "chromium", testMatch: "*.spec.ts", dependencies: ["sign-in"], use: { storageState: SESSION_FILE } },
+        // Run by hand, not in CI, with the session that the sign-in in Chromium saved.
+        // The tag is `inEveryBrowser` in __tests__/e2e/test.ts.
+        { name: "firefox", testMatch: "*.spec.ts", grep: /@every-browser/, dependencies: ["sign-in"], use: { ...devices["Desktop Firefox"], storageState: SESSION_FILE } },
+        { name: "webkit",  testMatch: "*.spec.ts", grep: /@every-browser/, dependencies: ["sign-in"], use: { ...devices["Desktop Safari"],  storageState: SESSION_FILE } },
     ],
 });

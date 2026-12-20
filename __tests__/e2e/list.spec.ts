@@ -1,5 +1,5 @@
 import { resetLibrary } from "./catalogue";
-import { expect, test, type Page } from "./test";
+import { expect, inEveryBrowser, test, type Page } from "./test";
 
 const rows = (page: Page) => page.getByRole("listitem").filter({ hasText: /^Voyage \d\d/ });
 const row = (page: Page, title: string) => page.getByRole("listitem").filter({ hasText: title });
@@ -9,7 +9,7 @@ const pageNumber = (page: Page, number: number) => page.getByPlaceholder(String(
 
 test.beforeEach(resetLibrary);
 
-test("the list filtered by type and genre takes a click at once, turns its page, and is the same after a reload", async ({ page }) => {
+test("the list filtered by type and genre takes a click at once, turns its page, and is the same after a reload", inEveryBrowser, async ({ page }) => {
     await page.goto("/nest");
     await expect(rows(page).first()).toBeVisible();
 
@@ -39,7 +39,7 @@ test("the list filtered by type and genre takes a click at once, turns its page,
     await expect(page.getByRole("combobox").filter({ hasText: "Drama" })).toBeVisible();
 });
 
-test.describe("the rows and the page buttons fit the window", () => {
+test.describe("the rows and the page buttons fit the window", inEveryBrowser, () => {
     test.use({ reducedMotion: "reduce" });
 
     // On both sides of the height at which the layout becomes compact (app/globals.css).

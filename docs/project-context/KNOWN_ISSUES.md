@@ -367,7 +367,8 @@ Plan/history: `docs/plans/FAILURE_PATH_FIXES_REGION_AND_PERSON.md`.
   rows they are shown only by two scripts run by hand,
   `scripts/verify-google-link.ts` and the Google part of
   `scripts/verify-email-signin.ts`, which no check includes.
-- The browser tests cover the main journeys only, in Chromium. Other UI
+- The browser tests cover the main journeys only, in Chromium, and part of them
+  in Firefox and WebKit by hand. Other UI
   changes, and the look of every page, rely on manual verification. Both:
   `docs/agent-operations/TESTING_STRATEGY.md → Browser tests, Browser
   checks`.
