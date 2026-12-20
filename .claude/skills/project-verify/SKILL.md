@@ -8,7 +8,7 @@ disable-model-invocation: true
 Run the checks that the change of the current task needs and report what
 passed, what failed and what was not run. Change nothing: no fix, no
 formatting, no staging, no commit, no push. What a check writes into an
-ignored folder (`.next/`, `coverage/`) is not a change.
+ignored folder (`.next/`, `coverage/`, `test-results/`) is not a change.
 
 ## The mode
 
@@ -101,11 +101,12 @@ ran side by side, have ended. Then compare:
   workflows. Whether a test, a script or a tool reads the file is looked up,
   not assumed.
 - **Any other file differs:** the standard set runs again as a whole. The
-  build, the infrastructure group and the PostgreSQL group run again, each of
-  them, when the difference reaches it by the table of `AGENTS.md`.
+  build, the infrastructure group, the PostgreSQL group and the browser tests
+  run again, each of them, when the difference reaches it by "Checks" in
+  `AGENTS.md`.
 - **The base, a dependency, a configuration file (of TypeScript, ESLint,
-  Vitest, Next.js, Knip, Tailwind), a helper of the tests, an environment
-  file or the version of Node.js differs:** no result holds.
+  Vitest, Playwright, Next.js, Knip, Tailwind), a helper of the tests, an
+  environment file or the version of Node.js differs:** no result holds.
 - **Never reused**, wherever the change asks for them: `npm audit`, the
   secret scan and the tests of the hooks. Their answer depends on more than
   this state shows.
@@ -146,7 +147,7 @@ the report says why.
 - **Nothing is installed** - no tool, no browser, no package -, and a dev
   server that is running is not stopped.
 
-The PostgreSQL group runs on a throwaway database only:
+The PostgreSQL group and the browser tests run on a throwaway database only:
 
 - It runs when `TEST_DATABASE_URL` is already set. `lib/test-database-guard.ts`
   decides whether that database may be used. Never change the guard, never
@@ -155,9 +156,12 @@ The PostgreSQL group runs on a throwaway database only:
 - When the variable is not set, do not start Docker or any other service on
   your own. Ask the owner, once in a run, whether to start the throwaway
   database that `docs/agent-operations/TESTING_STRATEGY.md` describes - and
-  only when the group or a file of it is among the checks of this run, as it
-  always is in full verification. With a yes, start it as written there, run the tests
-  and remove the container afterwards. Without a yes, report them as not run.
+  only when the group, a file of it or the browser tests are among the checks of
+  this run, as they always are in full verification. With a yes, start it as
+  written there, run the tests and remove the container afterwards. Without a
+  yes, report them as not run.
+- The browser tests also need the Chromium of the installed Playwright. When it
+  is missing they say so at once: report them as not run.
 
 ## Secrets
 

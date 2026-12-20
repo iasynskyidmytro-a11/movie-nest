@@ -1,7 +1,8 @@
 # Testing strategy
 
 > Expectations for any tests an agent writes or modifies. Default test
-> framework: Vitest + Testing Library (see `vitest.config.mts`).
+> framework: Vitest + Testing Library (see `vitest.config.mts`); what only a
+> browser can show is tested with Playwright ("Browser tests" below).
 
 ## Principles
 
@@ -58,16 +59,18 @@
 
 ## Groups and commands
 
-The tests are in three groups. A test belongs to the group of its folder
-(`vitest.config.mts`, one Vitest project per group):
+The tests are in four groups. A test belongs to the group of its folder.
+Vitest runs the first three (`vitest.config.mts`, one project per group),
+Playwright the fourth (`playwright.config.mts`):
 
 | Group | Folders | Command | What is in it |
 |---|---|---|---|
 | fast | `__tests__/unit`, `__tests__/integration`, `__tests__/components` | `npm test` | unit, component and route tests with replaced dependencies |
 | infrastructure | `__tests__/infrastructure` | `npm run test:infra` | real sockets, SMTP, TLS, child processes |
 | postgres | `__tests__/postgres` | `npm run test:postgres` | a real PostgreSQL (below) |
+| browser | `__tests__/e2e` | `npm run test:e2e` | the built app in a real browser ("Browser tests" below) |
 
-`npm run test:all` runs the three together, `npm run test:coverage` does
+`npm run test:all` runs the three of Vitest together, `npm run test:coverage` does
 the same and measures what they execute ("Coverage" below), and
 `npm run test:watch` watches the fast group. One file:
 `npx vitest run <path>`.
@@ -89,7 +92,7 @@ real socket, starts a process or waits out a real time limit belongs to
 
 ## Coverage
 
-`npm run test:coverage` runs the three groups once, together, and reports
+`npm run test:coverage` runs the three groups of Vitest once, together, and reports
 which code they executed. It needs the throwaway database like
 `npm run test:all` and takes about as long. No other command measures
 coverage, and it is not one of the checks of `AGENTS.md`.
@@ -121,8 +124,8 @@ make a number better; no test is written for the number alone.
   executed.
 - A rule that a test checks over the source as text (every page calls
   `requireUserId()` first) executes nothing.
-- A page or a component that is looked at in a browser only is shown as
-  not executed.
+- A page or a component that only a browser opens, by a browser test or by
+  hand, is shown as not executed.
 
 ## CI
 
@@ -132,11 +135,11 @@ What has to be known outside it:
 
 - **`ci-ok` is the result of a run.** GitHub shows a job under its `name`,
   this one as "CI Quality Gate"; the workflow and this document use the ids.
-  It passes only when every check that the event needs has passed. Two things
-  may be skipped: the type checks, lint, Knip, the tests and the build when
-  only documentation has changed, and the review of dependencies outside a
-  pull request. A run started by hand checks the code whatever was changed
-  last. A new job is added to `ci-ok` as well, or nothing notices that it
+  It passes only when every check that the event needs has passed. Three things
+  may be skipped: the type checks, lint, Knip, the tests, the build and the
+  browser tests when only documentation has changed, the review of
+  dependencies outside a pull request, and the browser tests on a push to
+  `main`. A run started by hand checks the code whatever was changed last. A new job is added to `ci-ok` as well, or nothing notices that it
   failed.
 - **What a merge into `main` needs** is set on GitHub, in the ruleset
   "Protect main": a pull request, "CI Quality Gate" passed, a branch that is
@@ -147,6 +150,14 @@ What has to be known outside it:
   `main` cannot be force-pushed or deleted. The gate is found by its `name`:
   renamed in the workflow alone, it blocks every merge. A run started by hand
   does not count for a merge.
+- **The browser tests are not repeated on `main`**, because the merge above
+  lets only content in that has passed them: the branch is up to date with
+  `main`, and the squash has the same files. When the ruleset no longer asks for
+  an up-to-date branch or for the gate, the job `e2e` has to run on `main` too.
+- **The browser tests report as text only.** In CI they make no screenshot and no
+  trace, and nothing of `test-results/` is uploaded: the repository is public,
+  and the folder holds the session of the run. A failure is looked into on a
+  developer's computer ("Browser tests" below).
 - **A branch that `main` has left behind** is updated with "Update branch" in
   the pull request and checked anew; the local branch then follows with
   `git pull --ff-only`. "Re-run" is not enough: it repeats the run on the old
@@ -171,8 +182,10 @@ What has to be known outside it:
 
 Vitest with `@vitest/coverage-v8` (released together - keep the two on
 the same version), jsdom for the component tests, React Testing Library
-with `@testing-library/dom` (a peer it requires to be installed).
-Deliberately absent:
+with `@testing-library/dom` (a peer it requires to be installed),
+Playwright for the browser tests. `@playwright/test` is pinned to one exact
+version, because each version works with its own build of the browser: after
+an update the browser is installed again. Deliberately absent:
 
 - **No React plugin for Vite.** Vite compiles TSX by itself, with the
   JSX runtime that `tsconfig.json` names. The plugin changed nothing in
@@ -245,7 +258,7 @@ passes. So:
 | what a person sees and does in one component or hook: filtering, optimistic updates, Undo, form validation | component test (jsdom) | `__tests__/components`, `__tests__/unit` |
 | a constraint, a transaction, a cascade, concurrent requests, a migration, a session ended on the server | real PostgreSQL | `__tests__/postgres` |
 | real sockets, SMTP, TLS, a child process, a real time limit | infrastructure | `__tests__/infrastructure` |
-| a journey across pages, layout, focus, what only a browser does | a browser check ("Browser checks" below); there is no committed suite yet | - |
+| a journey through the interface, the API and the database at once; layout, focus, the history and the cache of the router | browser test, when the rule under "Browser tests" lets it in | `__tests__/e2e` |
 
 Patterns to copy: `__tests__/integration/delete-account.test.ts` (a
 route), `__tests__/unit/bulk-import-matcher.test.ts` (logic tested
@@ -426,9 +439,92 @@ A route in these newer files is called with a real session:
 test replaces `getServerSession` - which is why only this group can
 show that a session ended on the server is refused.
 
+## Browser tests
+
+`npm run test:e2e` builds the app, starts it through `server.js` as in
+production and opens it in Chromium, the one browser a pull request is
+checked in; Firefox and WebKit are not tested yet. On a developer's desktop it
+takes about 25 seconds, six to ten of them before the first test. Which change
+asks for a run by hand: `AGENTS.md`, "Checks".
+
+**A browser test is written only when** it covers a substantial risk, no
+cheaper level can show the failure, and the reason why it takes a browser can
+be named. It adds to the other groups and proves nothing again that they
+prove. What a component, a route or a PostgreSQL test can show is tested
+there: refusals and late answers, the single combinations of filters, whatever
+needs an answer of TMDb.
+
+**Before the first run:** `npx playwright install chromium` (once, and after
+every update of Playwright; the browser is kept outside the repository), and
+the throwaway PostgreSQL with `TEST_DATABASE_URL` as for the postgres group
+("Tests against a real PostgreSQL" above). Ports 3100 and 3101 have to be
+free: a server that is already there is never used, the run ends. A
+development server on port 3000 may go on running.
+
+**What a run consists of** (`__tests__/e2e/stand.ts`, started by
+Playwright):
+
+- *A database of its own*, `movienest_e2e_test`, made new for each run on the
+  throwaway server and dropped at the end, also after a failed test.
+  `lib/test-database-guard.ts` decides first whether that server may be used.
+  It is not the database of the postgres group, because the guard refuses one
+  that holds a catalogue.
+- *A catalogue of its own* (`catalogue.ts`): 64 made-up titles, a franchise and a
+  director. The app of the stand cannot ask TMDb, so whatever an opened page
+  would ask for has to be there. No title has a picture, and so no page asks
+  for one. A test that needs more adds it there.
+- *An environment of its own.* Every variable that a local `.env` file names
+  is replaced or emptied, so no key, address or password of the developer
+  reaches the app. Without a TMDb token `lib/tmdb.ts` sends nothing; the pages
+  themselves are let through to this app only, and the list of trending titles
+  is answered as an empty one (`test.ts`).
+- *Its own build*, in `.next/e2e`: the usual one stays. The next `npm run
+  build` removes it, which costs nothing.
+- *Mail* goes to `smtp-tls-stub.ts`. The stand hands the letters out at port
+  3101, on this computer only; nothing is delivered.
+
+**The session.** `sign-in.setup.ts` signs the one main account in, once a
+run, through the form and the emailed code. The other tests start with the
+cookies it saved (`storageState`), each in a browser context of its own. There
+is no way round the sign-in and no token made by hand. The secret that signs the
+cookies is new in each run, and the saved file is removed at the end. A test
+of the sign-in itself, or one that ends sessions or deletes the account, makes an
+account of its own (`signIn`). Sign-in emails are limited, to ten an hour for all
+the tests of a run together.
+
+**The library** of the main account is put back before each test
+(`test.beforeEach(resetLibrary)`): sixty titles in Nest, none in Planned. So a
+test may change it, and the order of the tests does not matter.
+
+**Rules:**
+
+- One worker, no retries. A test that fails now and then is a defect of the
+  test or of the app, and the reason is looked for.
+- An element is found by what a person sees: its role and name, its label,
+  its text. A test waits with `await expect(...)`, never for a time.
+- The app shows a change of the library before the server has confirmed it. A
+  test that reloads the page after one waits for the answer first
+  (`library.spec.ts`).
+- A test ends on a page that has loaded. Playwright takes its screenshot then,
+  also when the test has passed, and can wait five seconds for a page on its way.
+- `test` and `expect` are imported from `./test`, not from Playwright.
+- A code or a link with a token is never handed to `fill` or `goto`: a step that
+  fails prints its value, and the log of CI is public. A code is typed with the
+  keyboard (`sign-in.ts`).
+- No page objects and no base classes; a helper when the same steps are
+  really repeated.
+
+**When a test fails** on a developer's computer, a screenshot and the trace are in
+`test-results/` (`npx playwright show-trace <file>`). The trace holds the
+cookies and requests of the run and is not handed on. With the variable `CI`
+set neither is made. Screenshots are not compared with earlier ones, and none
+is kept in the repository. One test:
+`npx playwright test -g "<a part of its name>"`; with a window to follow it:
+`npx playwright test --ui`.
+
 ## Browser checks
 
-There is no committed end-to-end suite. When a change is checked in a
+For what the browser tests do not cover. When a change is checked in a
 browser, by script or by hand:
 
 - **Browser checks run on a throwaway account only** - created for the
@@ -518,7 +614,7 @@ a stand-in again:
 | `bulk-import-stream.ts` | reading the event stream of the bulk-import routes; a TMDb search result |
 | `media-fixtures.ts` | a card of the Top lists, a part of a collection, the three library statuses |
 | `fetch-replies.ts` | scripted answers of `fetch` and the list of requests that were sent |
-| `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above) |
+| `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above); the browser tests use `smtp-tls-stub.ts` |
 | `test-database.ts`, `signed-in-request.ts` | the guarded start of a PostgreSQL test and a route called with a real session ("Tests against a real PostgreSQL" above) |
 
 Two scripts fill a library for checks by hand of the bulk operations:

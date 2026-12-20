@@ -120,7 +120,8 @@ jobs:
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    services:
+    # The job `e2e` has a server like this one, of its own.
+    services: &throwaway-postgres
       postgres:
         image: postgres:16.16-trixie
         env:
@@ -136,7 +137,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
+    env: &throwaway-address
       TEST_DATABASE_URL: postgresql://postgres:ci-throwaway@127.0.0.1:55432/movienest_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,7 +155,8 @@ jobs:
         run: npm ci
       # lib/test-database-guard.ts accepts only a database with this comment.
       # This one was created by this job and is gone with it.
-      - name: Mark the test database as disposable
+      - &mark-as-disposable
+        name: Mark the test database as disposable
         env:
           CONTAINER: ${{ job.services.postgres.id }}
         run: |
@@ -251,6 +253,39 @@ jobs:
           FROM_EMAIL: ci@example.invalid
         run: npm run build
 
+  e2e:
+    name: Browser Tests — Playwright
+    needs: changes
+    # Not on a push to main. What gets there has been checked in its pull request
+    # with the same content: docs/agent-operations/TESTING_STRATEGY.md, "CI".
+    if: needs.changes.outputs.code != 'false' && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services: *throwaway-postgres
+    env: *throwaway-address
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install npm
+        run: |
+          npm install --global "npm@$NPM_VERSION"
+          npm --version
+      - name: Install dependencies
+        run: npm ci
+      - *mark-as-disposable
+      # The version of the browser is the one that the pinned @playwright/test names.
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      # Builds the app itself, with an address and an environment of its own.
+      # Nothing of it is uploaded: test-results/ holds the session of the run.
+      - name: Browser tests
+        run: npm run test:e2e
+
   secrets:
     name: Security — Secret Scanning
     runs-on: ubuntu-24.04
@@ -334,7 +369,7 @@ jobs:
   # counts a skipped required check as a passed one.
   ci-ok:
     name: CI Quality Gate
-    needs: [changes, static, tests, build, secrets, workflow-lint, dependency-review]
+    needs: [changes, static, tests, build, e2e, secrets, workflow-lint, dependency-review]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -348,6 +383,7 @@ jobs:
           STATIC: ${{ needs.static.result }}
           TESTS: ${{ needs.tests.result }}
           BUILD: ${{ needs.build.result }}
+          E2E: ${{ needs.e2e.result }}
           SECRETS: ${{ needs.secrets.result }}
           WORKFLOW_LINT: ${{ needs.workflow-lint.result }}
           DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
@@ -369,6 +405,8 @@ jobs:
             false) code_checks=may-skip ;;
             *) echo "::error::changes did not say what has changed"; failed=1 ;;
           esac
+          browser=$code_checks
+          if [ "$EVENT" = push ]; then browser=may-skip; fi
           review=may-skip
           if [ "$EVENT" = pull_request ]; then review=required; fi
 
@@ -376,6 +414,7 @@ jobs:
           expect static "$STATIC" "$code_checks"
           expect tests "$TESTS" "$code_checks"
           expect build "$BUILD" "$code_checks"
+          expect e2e "$E2E" "$browser"
           expect secrets "$SECRETS" required
           expect workflow-lint "$WORKFLOW_LINT" required
           expect dependency-review "$DEPENDENCY_REVIEW" "$review"

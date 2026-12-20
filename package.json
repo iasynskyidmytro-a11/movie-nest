@@ -34,6 +34,7 @@
     "test:watch": "vitest --project fast",
     "test:infra": "vitest run --project infrastructure",
     "test:postgres": "vitest run --project postgres",
+    "test:e2e": "playwright test",
     "test:all": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -91,6 +92,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@next/env": "^16.5.3",
+    "@playwright/test": "1.66.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@vitest/coverage-v8": "^5.1.2",
