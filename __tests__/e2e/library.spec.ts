@@ -51,3 +51,25 @@ test("a title is found, added to Nest, moved to Planned and back with Undo, move
     await page.reload();
     await expect(page.getByRole("heading", { name: "Your Planned list is empty" })).toBeVisible();
 });
+
+// The page comes back from the router's cache, without a request: it is as new
+// as the last time the app asked for it.
+test("a title taken off the Watchlist is still off it after another page and browser Back", async ({ page }) => {
+    const title = page.getByRole("listitem").filter({ hasText: "Voyage 05" });
+    await page.goto("/nest");
+    await title.click();
+    await expect(page.getByRole("heading", { name: "Voyage 05" })).toBeVisible();
+    await saved(page, "PATCH", () => page.getByRole("button", { name: "In Watchlist" }).click());
+
+    // The titles that are not in the Watchlist: the same word, struck through.
+    await page.getByRole("combobox").filter({ hasText: "All" }).click();
+    await page.getByRole("option", { name: /^Watchlist\s*1$/ }).click();
+    await expect(page.getByText("1 / 60 in Nest")).toBeVisible();
+
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Ada Testwood" })).toBeVisible();
+    await page.goBack();
+
+    await expect(page.getByText("1 / 60 in Nest")).toBeVisible();
+    await expect(title).toBeVisible();
+});

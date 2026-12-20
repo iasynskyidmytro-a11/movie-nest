@@ -444,8 +444,8 @@ show that a session ended on the server is refused.
 `npm run test:e2e` builds the app, starts it through `server.js` as in
 production and opens it in Chromium, the one browser a pull request is
 checked in; Firefox and WebKit are not tested yet. On a developer's desktop it
-takes about 25 seconds, six to ten of them before the first test. Which change
-asks for a run by hand: `AGENTS.md`, "Checks".
+takes about half a minute, six to ten seconds of it before the first test. Which
+change asks for a run by hand: `AGENTS.md`, "Checks".
 
 **A browser test is written only when** it covers a substantial risk, no
 cheaper level can show the failure, and the reason why it takes a browser can
@@ -489,8 +489,10 @@ cookies it saved (`storageState`), each in a browser context of its own. There
 is no way round the sign-in and no token made by hand. The secret that signs the
 cookies is new in each run, and the saved file is removed at the end. A test
 of the sign-in itself, or one that ends sessions or deletes the account, makes an
-account of its own (`signIn`). Sign-in emails are limited, to ten an hour for all
-the tests of a run together.
+account of its own (`account.spec.ts`). Sign-in emails are limited, to ten an hour
+for all the tests of a run together, and a run uses six: `--repeat-each` works
+for a part of the suite only. A test that opens a browser context of its own
+closes it to the outside with `keepInside`.
 
 **The library** of the main account is put back before each test
 (`test.beforeEach(resetLibrary)`): sixty titles in Nest, none in Planned. So a
@@ -508,9 +510,12 @@ test may change it, and the order of the tests does not matter.
 - A test ends on a page that has loaded. Playwright takes its screenshot then,
   also when the test has passed, and can wait five seconds for a page on its way.
 - `test` and `expect` are imported from `./test`, not from Playwright.
-- A code or a link with a token is never handed to `fill` or `goto`: a step that
-  fails prints its value, and the log of CI is public. A code is typed with the
-  keyboard (`sign-in.ts`).
+- The log of CI is public, and a step that fails prints two things: the value or
+  the address it was given, and the address of a page that was still on its way
+  when the step began. So a code is typed with the keyboard and not by `fill`
+  (`sign-in.ts`). A link with a token is opened by a script of the page and not
+  by `goto` or a click, and the next step waits for `domcontentloaded`
+  (`account.spec.ts`).
 - No page objects and no base classes; a helper when the same steps are
   really repeated.
 

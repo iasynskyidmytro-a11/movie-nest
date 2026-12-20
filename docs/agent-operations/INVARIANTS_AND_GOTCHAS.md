@@ -101,14 +101,18 @@
   from the user. → `FEATURES.md` § 5a
 - **Every path that saves the Watchlist mark on `/nest` or `/wishlist`
   calls `router.refresh()` after a successful answer** - the toggle of
-  one title, the save of Edit Watchlist, Random Pick. Otherwise browser
-  Back restores the page from the router's cache with the old mark, and
-  the row drops out of a filter until a hard reload. A move, a bulk
+  one title, the save of Edit Watchlist, Random Pick. Browser Back
+  restores the page from the router's cache, as old as its last refresh.
+  The page also refreshes itself when it is opened (`dashboard.tsx`), so
+  without the first the old list only flashes; without both the row drops
+  out of a filter until a hard reload. A move, a bulk
   move and a delete call it as well, for the cached lists of the two
   pages. `revalidatePath` does not help (Back issues no request), and
   an override kept in `sessionStorage` made the mark and the filter
   disagree after a move.
-  No automated test can show it. → `media-status-architecture.md` § 2
+  Tested by `__tests__/e2e/library.spec.ts` (Back) and by
+  `dashboard-list-position.test.tsx` (the refresh after the save of Edit
+  Watchlist and of Random Pick). → `media-status-architecture.md` § 2
 - **A new cursor keyword has to be mapped** - the cursors are the app's
   own pictures, mapped in the last section of `app/globals.css` (light
   and `.dark`); keep that section last.
