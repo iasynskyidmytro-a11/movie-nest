@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Footer } from "@/components/footer";
-import { BackgroundCanvas } from "@/components/background-canvas";
 import { HeroTitle } from "@/components/hero-title";
 import { Container } from "@/components/ui/container";
 import { HowItWorks } from "@/components/how-it-works";
 import { PublicNav } from "@/components/public-nav";
+import { PageSky } from "@/components/starry-sky";
 import { ForceDark } from "@/components/force-dark";
 import { HomeNotifications } from "@/components/home-notifications";
 import { Suspense } from "react";
@@ -38,17 +38,17 @@ export default async function HomePage() {
 
             <ForceDark />
             <Suspense fallback={null}><HomeNotifications /></Suspense>
-            <BackgroundCanvas />
 
             {/* All page content, above the background. A column at least as
                 tall as the window: when "How it works" is left out, the footer
                 stays at the bottom instead of floating up under the last section. */}
             <div className="relative z-10 flex min-h-full flex-col">
 
+            <PageSky />
             <PublicNav />
 
             <section className="relative flex flex-col items-center pt-24 pb-20">
-                <div id="hero-content" className="relative z-10 px-4 flex flex-col items-center text-center">
+                <div data-sky-clear className="relative z-10 px-4 flex flex-col items-center text-center">
                     <p className="mb-3 text-xs font-semibold tracking-[0.2em] uppercase text-amber-400/80">
                         A home for every film you love
                     </p>
@@ -91,7 +91,7 @@ export default async function HomePage() {
             </section>
 
             <div className="px-4 pb-8">
-            <div className="max-w-7xl mx-auto rounded-3xl bg-white/[0.02] backdrop-blur-sm border border-white/[0.06] overflow-hidden">
+            <div data-sky-clear className="max-w-7xl mx-auto rounded-3xl bg-white/[0.02] backdrop-blur-sm border border-white/[0.06] overflow-hidden">
 
             {preview && (
             <section className="py-6 px-4">

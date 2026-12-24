@@ -1,0 +1,94 @@
+import { rise, skyLeftAt, type Veil } from "@/lib/sky-veil";
+
+// The galaxy behind the stars: a band across the whole background. It never moves,
+// so it is painted once for a size of the window.
+
+type Rgb = readonly [red: number, green: number, blue: number];
+
+export interface NebulaColors {
+    /** The edges of the band, its clouds, and the light in its middle. */
+    edge: Rgb;
+    cloud: Rgb;
+    heart: Rgb;
+    opacity: number;
+}
+
+/** The size of the largest clouds, in CSS pixels. */
+const CLOUD_SIZE = 230;
+
+/**
+ * RGBA pixels of the galaxy from `left` on, in a field of `width` by `height`. One
+ * pixel stands for `scale` CSS pixels: clouds are soft, and a full-size picture
+ * would take many times longer.
+ */
+export function paintNebula(
+    pixels: Uint8ClampedArray,
+    columns: number,
+    scale: number,
+    left: number,
+    { width, height, veil }: { width: number; height: number; veil: Veil },
+    colors: NebulaColors,
+) {
+    for (let index = 0; index < pixels.length / 4; index++) {
+        const x = left + (index % columns) * scale;
+        const y = Math.floor(index / columns) * scale;
+        const shown = skyLeftAt(veil, x, y);
+        if (shown === 0) continue;
+
+        const u = x / CLOUD_SIZE;
+        const v = y / CLOUD_SIZE;
+        // Noise bent by other noise gives wisps instead of round spots.
+        const bendX = clouds(u, v);
+        const bendY = clouds(u + 5.2, v + 1.3);
+        const cloud = rise(0.33, 0.66, clouds(u + 1.6 * bendX, v + 1.6 * bendY));
+        const detail = clouds(u * 1.9 + 1.4 * bendY + 9, v * 1.9 + 1.4 * bendX);
+
+        // The band climbs from the lower left to the upper right.
+        const middle = height * (0.74 - (0.48 * x) / width);
+        const distance = (y - middle) / (height * 0.27) + (bendX - 0.5) * 1.3;
+        const band = Math.exp(-1.5 * distance * distance);
+        const heart = Math.exp(-8 * distance * distance);
+        // Dark dust lies before the light: threads along the band, spots in its middle.
+        const threads = (1 - rise(0, 0.11, Math.abs(detail - 0.5))) * band * 0.4;
+        const spots = rise(0.5, 0.66, detail) * heart * 0.5;
+
+        const light = (band * (0.26 + 0.74 * cloud) + 0.35 * heart + 0.1 * cloud) * (1 - threads) * (1 - spots);
+        const tint = rise(0.4, 0.6, clouds(u * 0.9 + 30, v * 0.9 + 12));
+        const warmth = heart * (0.35 + 0.5 * cloud);
+        for (const channel of [0, 1, 2] as const) {
+            const outer = colors.edge[channel] + (colors.cloud[channel] - colors.edge[channel]) * tint;
+            pixels[index * 4 + channel] = outer + (colors.heart[channel] - outer) * warmth;
+        }
+        pixels[index * 4 + 3] = Math.min(1, light) * shown * colors.opacity * 255;
+    }
+}
+
+/** Five layers of noise, each finer and weaker than the one before: 0 to 1. */
+function clouds(x: number, y: number) {
+    let sum = 0;
+    let weight = 0.5;
+    for (let layer = 0; layer < 5; layer++) {
+        sum += noise(x, y) * weight;
+        x = x * 2.03 + 17.1;
+        y = y * 2.03 + 31.7;
+        weight /= 2;
+    }
+    return sum / 0.96875;
+}
+
+function noise(x: number, y: number) {
+    const column = Math.floor(x);
+    const row = Math.floor(y);
+    const across = rise(0, 1, x - column);
+    const down = rise(0, 1, y - row);
+    const upper = randomAt(column, row) * (1 - across) + randomAt(column + 1, row) * across;
+    const lower = randomAt(column, row + 1) * (1 - across) + randomAt(column + 1, row + 1) * across;
+    return upper * (1 - down) + lower * down;
+}
+
+/** The same number, 0 to 1, for the same point of the grid. */
+function randomAt(column: number, row: number) {
+    let hash = Math.imul(column, 374761393) + Math.imul(row, 668265263);
+    hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+    return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
+}

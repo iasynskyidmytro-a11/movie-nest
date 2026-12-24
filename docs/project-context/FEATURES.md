@@ -710,8 +710,20 @@ What the user sees:
   can switch animations off for the whole app. Both toggles are in the
   header.
 - **One toast at a time**: a new toast replaces the one on screen.
-- **Background canvases and the VHS overlay** are pure visual layers
-  with no state of the app.
+- **The background and the VHS overlay** are pure visual layers with no
+  state of the app.
+- **The background is a galaxy**: a nebula that never moves, and white,
+  blue, yellow and red stars before it. After sign-in it
+  lies on both sides of the panels and goes on under them, where the nebula
+  fades out and the stars get fewer; those stars never move. On the home page and on `/login`
+  it lies behind the whole page and scrolls with it; the stars go around
+  the texts, the buttons and the form, and the nebula fades out behind
+  them. The stars stand still. A passing mouse pushes the bright ones; they
+  flare up, slow down and stay where they stopped, until the page is loaded
+  again or the window changes its size. With the animations switched off,
+  or with reduced motion asked for by the system, they do not react to the
+  mouse. After sign-in a window with no room beside the panels shows the
+  plain colour.
 - **The lists look alike on four pages** - `/nest`, `/wishlist`,
   `/franchises` and the Top 100: the pane, the search field with the
   count ("214 in Nest", or "150 / 214 in Nest" when trimmed), icon
