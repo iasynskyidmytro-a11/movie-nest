@@ -41,6 +41,9 @@ yarn-error.log*
 # db migration export (may contain user data)
 /data-export/
 
+# The change of a task for a review outside (/task-diff)
+/.task-diffs/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

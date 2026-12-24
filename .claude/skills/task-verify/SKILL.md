@@ -1,5 +1,5 @@
 ---
-name: project-verify
+name: task-verify
 description: The final check of the change of the current task - chooses the checks by the kind and the risk of the change, or runs all of them with `full`, and reports the result of each. Changes nothing.
 argument-hint: "[full]"
 disable-model-invocation: true
@@ -18,31 +18,37 @@ An argument arrives at the end of this text, in a line that starts with
 - No such line: the checks are chosen by the change. When the table asks for
   full verification, it is the same as `full`.
 - `full`: full verification, whatever the change is and whatever ran before.
+- `/task-review`, also with `full`: the owner called both, and Claude Code loaded
+  this text alone. Read `.claude/skills/task-review/SKILL.md` and follow it as
+  well; `full` is meant for this one.
 - Anything else: run nothing and review nothing. Say that there is no such
-  mode, name the forms - `/project-review`, `/project-verify`,
-  `/project-verify full`, `/project-review /project-verify`, the last also
+  mode, name the forms - `/task-review`, `/task-verify`,
+  `/task-verify full`, `/task-review /task-verify`, the last also
   with `full` - and stop.
 
-## Together with `/project-review`
+## Together with `/task-review`
 
-When both were called in one message, the texts of both skills stand in it.
-The order is then the same whichever was typed first:
+Called alone, this check runs whatever a review has said and also when there
+was none. Its status then says nothing of the review.
 
-1. The review, as its own text says, to its end.
-2. A finding that blocks the commit or the merge ends the run: start no
-   check, and name the checks the change needs as not started because of it.
-   The change will be another one after the fix.
-3. Without such a finding, the checks.
-4. Before the report, whether the review still speaks of the present change.
-   Print the state (below) before the review as well and compare it with the
-   last one; for `internal/`, which the state does not show, look at its diff
-   again. When a file of the task differs, review what changed and what it
-   reaches once more and correct the findings - a finding that blocks now
-   counts like one found at first. When that is not done, the report calls the
-   review out of date, and the verdict is not "ready".
-5. One report in the form below, not two.
+When both were called in one message, the order is the same whichever was typed
+first:
 
-The argument reaches both texts; `full` is meant for this one.
+1. Print the state (below). Then the review, as its own text says, to its end.
+2. Print the state again. The checks start only when the review was done, no
+   file of the task has changed since the first print, and no finding blocks.
+   Otherwise start none of them: the status is NOT STARTED, with the reason and
+   the checks that the change needs.
+3. The checks.
+4. Compare the last state with the first one; for `internal/`, which the state
+   does not show, write its diff once more and compare it with the one in the
+   folder of the review. When a file of the task differs, the review is out of
+   date, whatever the status of the checks: say that it takes a new
+   `/task-review`. Review nothing yourself, change no finding and fix nothing.
+   Then delete that folder, also when no check was started.
+5. The report: that of the review without its part "Ready or not", in the form
+   its own text asks for; then the one below; at the very end that part, which
+   stays with the review.
 
 ## Which checks
 
@@ -55,17 +61,29 @@ from a list you remember.
    mode is `full`.
 2. Name the kinds it belongs to and take the checks of the column "The final
    check" for all of them, with what the last column adds to it. Each command
-   once. With `full`, take full verification.
+   once. With `full`, take full verification and what the last column adds. A
+   check that the table asks for is never left out to save time.
 3. Where the table asks for the PostgreSQL files that cover the change and
    not for the whole group, "Tests against a real PostgreSQL" in
    `docs/agent-operations/TESTING_STRATEGY.md` names them.
-4. For instructions of the agents and for skills no command gives an answer:
-   compare the texts that state or use the changed rule, see that every
-   command, file and section they name exists, and go through the cases the
-   rule decides. Report this as read, not as run.
-5. The checks see the working folder. When a file is staged in another form
-   than it has there, or the folder holds the owner's own work beside the
-   task, say that what was checked is not exactly what would be committed.
+4. Where the table asks whether what the instructions name exists, look up every
+   command, file and section that a changed text names. `claude plugin validate`,
+   where the table asks for it, finds a header that cannot be read and a missing
+   description, but no misspelt field and no model or effort that does not exist.
+   What the texts mean - a contradiction, a case without an answer - is not judged
+   here: `/task-review` reads that, and the report says that such a change needs
+   it.
+5. The checks see the working folder, not the index and not a commit. Say in the
+   report what the results speak for:
+   - The folder holds a commit and nothing else: for that commit.
+   - A file of the task is not committed, or staged in another form than it has
+     there: for the content in the folder. Name what has to be staged as it lies
+     there, or the commit will not be what was checked.
+   - The folder also holds work that is not of the task: when it cannot reach a
+     check of this run, say why, and it changes nothing. Otherwise the results
+     speak for the mixture alone, and the status is INCOMPLETE. Name the files.
+     The owner takes the two apart and the checks run again; or the commit goes
+     to CI, which checks it without them.
 
 ## Results that still hold
 
@@ -73,11 +91,12 @@ This is for the checks that are chosen one by one. Full verification - asked
 for with `full` or by the table - takes nothing from an earlier run: it runs
 every check anew.
 
-A check that has passed earlier in this conversation is not run again while
-its result holds. For that its output and the state it ran on both have to
-stand in the conversation. This prints the state, in the top folder of the
-repository; nothing is written to a file. It knows the public repository
-only:
+A check that has passed earlier in this conversation, also during the work, is
+not run again while its result holds. For that the command, its output and the
+same state before and after it have to stand in the conversation itself; what a
+summary of the conversation says of them is no proof. This prints the state, in
+the top folder of the repository; nothing is written to a file. It knows the
+public repository only:
 
 ```bash
 base=$(git merge-base HEAD origin/main) || echo "no base: no result can be reused"
@@ -95,26 +114,28 @@ ran side by side, have ended. Then compare:
 
 - **Nothing differs, or only `HEAD` or the index does:** the results hold.
   The checks of the code read the working folder, and a commit of the same
-  content changes nothing for them.
-- **Only documentation, instructions of the agents or a workflow of CI
-  differ:** the checks that do not read the file hold. Knip reads the
-  workflows. Whether a test, a script or a tool reads the file is looked up,
-  not assumed.
-- **Any other file differs:** the standard set runs again as a whole. The
-  build, the infrastructure group, the PostgreSQL group and the browser tests
-  run again, each of them, when the difference reaches it by "Checks" in
-  `AGENTS.md`.
-- **The base, a dependency, a configuration file (of TypeScript, ESLint,
-  Vitest, Playwright, Next.js, Knip, Tailwind), a helper of the tests, an
-  environment file or the version of Node.js differs:** no result holds.
+  content changes nothing for them. What they speak for is seen anew (point 5
+  above): a commit of a part of the folder is not what was checked.
+- **Only documentation, instructions of the agents, a workflow of CI or the
+  configuration of a tool that the build does not read differ:** the checks that
+  do not read the file hold. Knip reads the workflows and `.gitignore`. Whether
+  a test, a script or a tool reads the file is looked up, not assumed.
+- **Any other file differs:** what the table in `AGENTS.md` names for such a
+  change runs again; where it names the standard set, the whole set. The build,
+  the infrastructure group, the PostgreSQL group and the browser tests run
+  again, each of them, when the difference reaches it.
+- **The base, a dependency, a configuration file that the build reads (of
+  TypeScript, Next.js, Tailwind), a helper of the tests, an environment file or
+  the version of Node.js differs:** no result holds.
 - **Never reused**, wherever the change asks for them: `npm audit`, the
   secret scan and the tests of the hooks. Their answer depends on more than
   this state shows.
 
 The state does not show everything a check reads. When it is known that since
 then packages were installed, the Prisma client or other generated files were
-made anew, or the environment was changed, the results that depend on it do
-not hold. What a check of the same run writes does not count.
+made anew, the server of the test database got another version, or the
+environment was changed, the results that depend on it do not hold. What a check
+of the same run writes does not count.
 
 Only a pass can be reused: not a check that failed, was skipped, was blocked
 or was cut off. Without a printed state, or where it cannot be shown that the
@@ -125,8 +146,8 @@ run. When it changed while a check was running, the result of that check
 belongs to neither state. Let what has started end, read the changed files
 again - the choice of the checks may be another one now -, apply the list to
 the results of this run, and run once more what does not hold. When a result
-is lost this way a second time, stop: the change is not fully checked, and
-the report says why.
+is lost this way a second time, stop: the status is INCOMPLETE, and the report
+says why.
 
 ## Running them
 
@@ -136,14 +157,15 @@ the report says why.
 - **Go on after a failure,** so that one failed check does not hide the
   others. Skip a check only when an earlier failure leaves it nothing to say,
   and say that you skipped it.
-- **Dependencies:** `npm audit`. A finding fails the check; give the number
-  of findings by severity. It asks the npm registry, so without a network it
-  is not run.
+- **Dependencies:** `npm audit`, and where the table asks for them
+  `npm audit --omit=dev` and `npm ls --all`, which has to end without an error.
+  The audit asks the npm registry, so without a network it is not run. What a
+  finding means: "A vulnerability" below.
 - **The Prisma client** that the checks read is the one generated last. When
-  `prisma/schema.prisma` changed and the conversation does not show that
-  `prisma generate` ran after it, the type checks, the tests and the build ran
-  against the old client. Their pass does not confirm the change of the
-  schema, and the verdict says so.
+  `prisma/schema.prisma` changed in more than its comments and the conversation
+  does not show that `prisma generate` ran after it, the type checks, the tests
+  and the build ran against the old client. Their pass does not confirm the
+  change of the schema, and the status is INCOMPLETE.
 - **Nothing is installed** - no tool, no browser, no package -, and a dev
   server that is running is not stopped.
 
@@ -163,6 +185,39 @@ The PostgreSQL group and the browser tests run on a throwaway database only:
 - The browser tests also need the browsers of the installed Playwright:
   Chromium, and Firefox and WebKit for the run in those. When one is missing the
   run says so at once: report it as not run.
+
+## A vulnerability
+
+When the task changes the dependencies, any finding fails the check, also one
+that was there before: "Changing dependencies" in
+`internal/docs/project-context/DATABASE_LOCAL.md` asks both audits for 0. The
+rest of this section is for every other task.
+
+`npm audit` can find something new although no package has changed. So look at
+each finding before it gets a meaning: the package and its version, the
+severity, the advisory, whether the running application uses the affected code
+or only a tool does, and whether input from outside reaches it. Say what you
+could not find out. Then:
+
+- **It belongs to the change** when the change starts to use the affected code
+  or opens a way to it - a new route or input, a guard that was removed. Where
+  the change may have done that and you cannot show that it has not, it counts as
+  well. The check has failed.
+- **It was there before the change** otherwise. It is no defect of the task, and
+  the check has not failed because of it. It is not accepted either: report it
+  under "Risks", with what it means for this task and, apart from that, for the
+  project - whether a row of the register, the launch checklist or a decision of
+  the owner covers it, or that a row is owed.
+- **It needs the owner's decision** when it was there before, nothing of that
+  covers it, and it is high or critical in what the running application uses, or
+  input from outside reaches it whatever its severity. Ask the owner whether it
+  is fixed first or the risk is accepted, and until the answer the status is
+  INCOMPLETE. The answer to fix it is not the fix: the status stays INCOMPLETE
+  until the vulnerability is gone and the checks that the fix needs have passed.
+  A risk that the owner accepts is covered by that decision, which is also the
+  word for its row in the register: write the row when the run is over, by the
+  rules of the register. Never accept a risk in the owner's place, and never call
+  a severity low because the task does not touch it.
 
 ## Secrets
 
@@ -226,34 +281,42 @@ a tool has to be quoted: put `[redacted]` where the value stands.
 
 ## The report
 
-Short, in this order. A part with nothing in it is left out, the verdict
+Short, in this order. A part with nothing in it is left out, the first one
 never.
 
-1. **The verdict** and what decides it, beside it the mode and the kinds of
-   the change. **Not ready:** a check failed or a finding blocks. **Not fully
-   checked:** one of the points below is missing; name it here. **Ready** only
-   when all of them are true:
-   - every required check has passed, or its result holds;
-   - the review, when it was a part of the run, speaks of the present change;
-   - the owner has looked at the present state, where the table asks for it,
-     and the conversation shows it;
-   - the checks did not run against a Prisma client older than the schema.
+1. **The status**, what decides it, the mode, the kinds of the change and what
+   the results speak for (point 5 of "Which checks"):
+   - **FAILED:** a check that ran has failed. It stays so when something is
+     missing as well, and when the failure was there before the change; then say
+     how that was shown.
+   - **INCOMPLETE:** nothing has failed and something is missing. Name it: a
+     required check that did not run or was cut off; the owner's look at the
+     present state, where the table asks for it and the conversation does not
+     show it; results that speak for a mixture; a Prisma client older than the
+     schema; a vulnerability that waits for the owner's decision or for its fix.
+   - **PASSED:** every required check has passed or its result holds, and
+     nothing of the above is missing.
+   - **NOT STARTED:** no check was started, because of the review in the same
+     message or because there is no change.
 
-   Without a review say that the verdict is about the checks alone.
-2. **Findings of the review**, when there was one: what blocks, then the
-   rest, in the form its text asks for.
-3. **Checks that ran**: a table with the check, passed or failed, and the
+   It is the status of the checks alone. Do not write that the task is ready,
+   finished or may be committed or merged. Without a review in this run say so
+   in a line: "Review: not a part of this run", and there, too, that a change of
+   instructions still needs one: a review is no check that is missing here.
+2. **Checks that ran**: a table with the command, passed or failed, and the
    numbers the tool printed. For a failure the file, the line and the message
    as the tool printed it; do not guess a cause that the output does not show.
-4. **Results that were reused**: the check, when it ran, and why it still
-   holds.
-5. **Left to CI**: the checks that this change did not need here and that CI
-   runs, in a line. A check that was needed and is missing never stands here.
-   With documentation or instructions alone CI leaves the checks of the code
-   out too: say that nobody runs them, and that this change does not need them.
-6. **Required and not run**: the check and the reason - no database, no
-   gitleaks, no network, a blocking finding. With anything here the change is
-   not called verified.
+3. **Results that were reused**: the check, when it ran, and what shows that it
+   still holds.
+4. **Not run**, each with its reason:
+   - required and missing: no database, no gitleaks, no network, or stopped by
+     the review of the same message;
+   - left to CI, in a line: what this change did not need here and CI runs. With
+     documentation or instructions alone CI leaves the checks of the code out
+     too: say that nobody runs them;
+   - not needed, in a line, with what in the change gives the reason.
+5. **Risks and limits**: the vulnerabilities, a doubt that added a check, what a
+   check could not see.
 
 The public and the internal repository are reported apart when both were
 changed.
