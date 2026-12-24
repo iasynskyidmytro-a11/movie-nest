@@ -87,11 +87,11 @@ row in the register and no plan file.
      the message of the commit on `main`: "This repository is public" holds
      for them as well;
    - the owner merges it by hand, as a squash, once CI is green;
-   - after the merge the agent, on the owner's word, brings the local `main` up
-     by fast-forward, compares its tree with the tree of the branch - a squash
-     hides the merge from Git -, sees that the branch is gone on GitHub,
-     deletes the local branch once the two trees are the same, and looks at CI
-     on `main`. Only then a row of the register is closed.
+   - after the merge the owner starts `/task-close`, which is the word for all that
+     it does: it confirms the merge and CI on `main`, brings the local `main` up,
+     deletes the merged branch and commits what the task changed in `internal/`.
+     No row of the register is closed before that; whether one is closed then is
+     decided by its own criteria and by the owner.
 
    `internal/` has no remote: its commits go to its own `main`.
 5. "Done" means, as far as the change calls for each:
