@@ -14,7 +14,7 @@ vi.mock("@/lib/home-preview", () => ({ getHomePreview: vi.fn() }));
 vi.mock("next/link", () => ({
     default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }));
-vi.mock("@/components/background-canvas", () => ({ BackgroundCanvas: () => null }));
+vi.mock("@/components/starry-sky", () => ({ PageSky: () => null }));
 vi.mock("@/components/hero-title", () => ({ HeroTitle: () => <h1>Movie Nest</h1> }));
 vi.mock("@/components/public-nav", () => ({ PublicNav: () => <nav data-testid="public-nav" /> }));
 vi.mock("@/components/footer", () => ({ Footer: () => <footer data-testid="footer" /> }));

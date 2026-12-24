@@ -6,8 +6,8 @@ import { motion } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
 import { LandingInfo } from "@/components/landing-info";
-import { AuthCanvas } from "@/components/auth-canvas";
 import { PublicNav } from "@/components/public-nav";
+import { PageSky } from "@/components/starry-sky";
 import { Footer } from "@/components/footer";
 import { GoogleAuthButton } from "@/components/ui/google-auth-button";
 import { SeparatorWithText } from "@/components/ui/separator-with-text";
@@ -60,11 +60,11 @@ function LoginContent() {
 
     return (
         <div className="min-h-screen bg-black flex flex-col">
-            <AuthCanvas />
             <div className="relative z-10 flex flex-col min-h-screen">
+                <PageSky />
                 <PublicNav hideAuthLinks />
                 <main className="flex-1 flex flex-col items-center justify-center px-4 py-12">
-                    <div id="auth-content" className="flex flex-col items-center w-full">
+                    <div data-sky-clear className="flex flex-col items-center w-full">
                         <LandingInfo />
                         <motion.div
                             key="login-container"
