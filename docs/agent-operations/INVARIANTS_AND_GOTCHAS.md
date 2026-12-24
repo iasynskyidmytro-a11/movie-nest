@@ -115,7 +115,8 @@
   Watchlist and of Random Pick). → `media-status-architecture.md` § 2
 - **A new cursor keyword has to be mapped** - the cursors are the app's
   own pictures, mapped in the last section of `app/globals.css` (light
-  and `.dark`); keep that section last.
+  and `.dark`), outside every cascade layer: inside one, the `cursor-*`
+  class of Tailwind wins.
   → `FEATURES.md → UI conveniences worth knowing`
 
 ## Sessions

@@ -172,7 +172,7 @@ export function InformationTab({
                     type="button"
                     aria-label={`Open ${m.title} details`}
                     onClick={() => onPreview(m.tmdbId, m.mediaType, wireToStatus(m.libraryStatus))}
-                    className="group block w-full aspect-[2/3] rounded-lg overflow-hidden bg-gray-100 dark:bg-zinc-950 ring-1 ring-gray-200 dark:ring-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400"
+                    className="group block w-full aspect-[2/3] rounded-lg overflow-hidden bg-gray-100 dark:bg-zinc-950 ring-1 ring-gray-200 dark:ring-zinc-800/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400"
                   >
                     {m.posterPath ? (
                       // w185 on a 1x screen (tiles are about 130-190 CSS px),

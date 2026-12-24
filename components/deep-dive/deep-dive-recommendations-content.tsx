@@ -54,7 +54,7 @@ export function DeepDiveRecommendationsContent({
   return (
     <div className="h-full flex flex-col">
       <div className="px-6 pt-6 pb-4 border-b border-gray-200 dark:border-zinc-800">
-        <h2 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent">
+        <h2 className="text-2xl font-bold bg-linear-to-r/srgb from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent">
           {data.sourceTitle ? `More like ${data.sourceTitle}` : 'More like this'}
         </h2>
       </div>

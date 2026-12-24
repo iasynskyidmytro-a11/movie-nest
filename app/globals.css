@@ -1,6 +1,17 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "../styles/theme.css";
+
+/* Where Tailwind looks for class names. A class written in any other folder
+   gets no CSS and silently does nothing in the browser. */
+@source "../app";
+@source "../components";
+@source "../lib";
+
+/* Tailwind keeps its classes in a cascade layer, and a rule outside every layer
+   beats all of them, whatever its selector and its place. So a default that a
+   class may change goes into `@layer base` or `@layer components`; the rules
+   below that stand outside a layer are meant to win. */
 
 /* The height of the details pane in a large window, for the width of the poster
    (lib/details-poster.ts): a width cannot ask how high its pane is. The panes
@@ -145,18 +156,21 @@
   body {
     @apply bg-background text-foreground;
   }
-}
-
-*,
-*::before,
-*::after {
-  transition:
-    background-color 0.5s ease,
-    border-color 0.5s ease,
-    color 0.4s ease,
-    fill 0.4s ease,
-    stroke 0.4s ease,
-    box-shadow 0.4s ease;
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+  *,
+  *::before,
+  *::after {
+    transition:
+      background-color 0.5s ease,
+      border-color 0.5s ease,
+      color 0.4s ease,
+      fill 0.4s ease,
+      stroke 0.4s ease,
+      box-shadow 0.4s ease;
+  }
 }
 
 [data-no-theme-transition],
@@ -173,18 +187,6 @@
 
 :root:not(.dark) .scrollbar-gutter-stable {
   scrollbar-color: #c0c0c0 transparent;
-}
-
-/* Toast colors — light theme only, bypass background-color transition */
-:root:not(.dark) [role="status"]:not(.destructive) {
-  background-color: theme('colors.indigo.100') !important;
-  color: black !important;
-  transition: none !important;
-}
-:root:not(.dark) [role="status"].destructive {
-  background-color: theme('colors.indigo.300') !important;
-  color: black !important;
-  transition: none !important;
 }
 
 .orb {
@@ -344,24 +346,16 @@
    picture; a browser that does not understand the second line keeps the
    first. The keyword at the end stands in while the picture loads.
 
-   A cursor keyword reaches an element of this app in three ways, and
-   all of them are mapped here, for both themes: the browser's and
-   Tailwind's base rules (links, buttons, disabled controls, labels) in
-   @layer base, so that a cursor-* utility on an element still wins over
-   them; and the Tailwind cursor-* utilities in use, after the utilities,
-   so that these win. Text fields keep the system text cursor (the
-   browser sets it on them), and so does `cursor-text`. Any other
-   keyword - cursor-grab, cursor-move and so on - shows the system cursor
-   until it is added below, in both themes.
-   Description: docs/project-context/FEATURES.md, "Cursors".
-
-   `@tailwind variants` decides where Tailwind writes its utilities with
-   variants (disabled:, hover:, md:, ...). Left out, they go to the very
-   end of the stylesheet - after these rules, and then
-   `disabled:cursor-not-allowed` would beat the mapping below. Here they
-   stay at the end of everything else, and only the cursor
-   rules follow them. Keep this section last in the file. */
-@tailwind variants;
+   A cursor keyword reaches an element of this app in two ways, and
+   both are mapped here, for both themes: the browser's own rules
+   (links, buttons, disabled controls, labels) in @layer base, so that
+   a cursor-* utility on an element still wins over them; and the
+   Tailwind cursor-* utilities in use, outside every layer, so that
+   these rules win over the utilities. Text fields keep the system text
+   cursor (the browser sets it on them), and so does `cursor-text`. Any
+   other keyword - cursor-grab, cursor-move and so on - shows the system
+   cursor until it is added below, in both themes.
+   Description: docs/project-context/FEATURES.md, "Cursors". */
 
 @layer base {
   html {

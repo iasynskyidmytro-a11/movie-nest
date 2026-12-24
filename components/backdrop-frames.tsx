@@ -250,7 +250,7 @@ export function FrameSwitcher({ frames, onToggleText, onToggleHidden, onSave, sa
     >
       <button
         type="button"
-        className={`${button} ${off ? '!text-indigo-700 dark:!text-amber-400 bg-indigo-100 dark:bg-zinc-700/70' : ''}`}
+        className={`${button} ${off ? 'text-indigo-700! dark:text-amber-400! bg-indigo-100 dark:bg-zinc-700/70' : ''}`}
         disabled={saving !== null}
         onClick={onToggleHidden}
         aria-pressed={off}
@@ -292,7 +292,7 @@ export function FrameSwitcher({ frames, onToggleText, onToggleHidden, onSave, sa
       </button>
       <button
         type="button"
-        className={`${button} !text-indigo-700 dark:!text-amber-400 ${showPin ? '' : 'invisible'}`}
+        className={`${button} text-indigo-700! dark:text-amber-400! ${showPin ? '' : 'invisible'}`}
         disabled={saving !== null || !showPin}
         aria-hidden={!showPin}
         tabIndex={showPin ? undefined : -1}

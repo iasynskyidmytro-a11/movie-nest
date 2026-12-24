@@ -18,7 +18,7 @@ are not part of this repository. Each brings its own licence.
   `input`, `popover`, `select`, `separator`, `toast`, `toaster` and `tooltip`
   in `components/ui/`; `hooks/use-toast.ts`; the function `cn` in
   `lib/utils.ts`; the theme variables in `app/globals.css` and their names in
-  `tailwind.config.ts`.
+  `styles/theme.css`.
 - Changes: adapted to this application - styles, sizes, behaviour; `toaster`
   the most. The other files in `components/ui/` are not from shadcn/ui.
 
@@ -26,6 +26,37 @@ are not part of this repository. Each brings its own licence.
 MIT License
 
 Copyright (c) 2023 shadcn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Tailwind CSS
+
+- Source: <https://tailwindcss.com>, <https://github.com/tailwindlabs/tailwindcss>
+- Licence: MIT
+- Where: the colour palette and the sizes of version 3 in `styles/theme.css`.
+- Changes: written as theme variables of version 4.
+
+```text
+MIT License
+
+Copyright (c) Tailwind Labs, Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

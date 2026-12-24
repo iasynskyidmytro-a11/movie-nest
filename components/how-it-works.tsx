@@ -299,7 +299,7 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
 
                 <div className="flex-1 min-w-0 bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm p-3 rounded-2xl border border-gray-200 dark:border-zinc-800/50">
 
-                    <h3 className="text-sm font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent leading-tight truncate mb-0.5">
+                    <h3 className="text-sm font-bold bg-linear-to-r/srgb from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent leading-tight truncate mb-0.5">
                         {movie.title}
                     </h3>
                     <p className="text-[0.5625rem] italic text-gray-500 dark:text-zinc-400 mb-2 truncate">
@@ -353,7 +353,7 @@ function NestPreview({ movies }: { movies: PreviewMovie[] }) {
                                         sizes="(min-resolution: 1.5dppx) 400px, 200px"
                                     />
                                 )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-gray-900/30 dark:from-zinc-900/50 to-transparent" />
+                                <div className="absolute inset-0 bg-linear-to-t/srgb from-gray-900/30 dark:from-zinc-900/50 to-transparent" />
                             </div>
                             <MiniBtn icon={BookmarkCheck} label="In Watchlist"     variant="filled" />
                             <MiniBtn icon={Heart}         label="Move to Planned" variant="sky" />
@@ -512,7 +512,7 @@ function TalentPreview({ films }: { films: TalentFilm[] }) {
                 </div>
 
                 <div className="flex items-center gap-3 bg-indigo-50/80 dark:bg-zinc-800/60 rounded-lg p-2.5 shrink-0">
-                    <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 via-purple-500 to-fuchsia-500 dark:from-amber-400 dark:via-orange-400 dark:to-rose-400 flex items-center justify-center text-sm font-bold text-white dark:text-black shrink-0 shadow-md">
+                    <div className="w-12 h-12 rounded-full bg-linear-to-br/srgb from-indigo-500 via-purple-500 to-fuchsia-500 dark:from-amber-400 dark:via-orange-400 dark:to-rose-400 flex items-center justify-center text-sm font-bold text-white dark:text-black shrink-0 shadow-md">
                         JC
                     </div>
                     <div className="flex flex-col min-w-0 flex-1">
@@ -772,7 +772,7 @@ export function HowItWorks({
                             <div className={`relative flex items-center justify-center w-12 h-12 rounded-xl shrink-0 transition-colors ${
                                 active === i
                                     ? "bg-indigo-100 dark:bg-amber-400/10 border border-indigo-300 dark:border-amber-400/30"
-                                    : "bg-zinc-100 dark:bg-zinc-800/60 border border-zinc-200 dark:border-white/8"
+                                    : "bg-zinc-100 dark:bg-zinc-800/60 border border-zinc-200"
                             }`}>
                                 <Icon className={`h-6 w-6 transition-colors ${active === i ? "text-indigo-600 dark:text-amber-400" : "text-zinc-500 dark:text-zinc-400"}`} />
                                 <span className={`absolute -top-1.5 -right-1.5 text-[0.5625rem] font-bold rounded-full w-4 h-4 flex items-center justify-center leading-none transition-colors ${

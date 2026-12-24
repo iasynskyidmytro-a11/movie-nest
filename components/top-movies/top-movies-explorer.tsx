@@ -536,7 +536,7 @@ function YearPicker({
         }}
         aria-label="Year"
         disabled={disabled}
-        className="w-20 text-center text-lg font-bold tabular-nums bg-transparent text-gray-900 dark:text-white border-0 focus:outline-none focus:ring-0 disabled:cursor-not-allowed"
+        className="w-20 text-center text-lg font-bold tabular-nums bg-transparent text-gray-900 dark:text-white border-0 focus:outline-hidden focus:ring-0 disabled:cursor-not-allowed"
       />
       <button
         type="button"

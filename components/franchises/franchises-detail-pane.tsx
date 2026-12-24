@@ -366,7 +366,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
             }}
           />
         ) : (
-          <div className="absolute inset-0 rounded-t-xl bg-gradient-to-b from-indigo-200/70 to-transparent dark:from-zinc-800/70" />
+          <div className="absolute inset-0 rounded-t-xl bg-linear-to-b/srgb from-indigo-200/70 to-transparent dark:from-zinc-800/70" />
         )}
 
         <button
