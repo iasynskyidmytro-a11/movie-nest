@@ -155,41 +155,38 @@ assumed - for every `try/catch`, external call and state flag: § 15 there.
 
 ## Checks
 
-Checks are chosen by risk: run what the change can break. This section is
-the one home of that choice; the skills and the other documents point here.
-There are three moments, and none takes the place of another:
+Checks are chosen by risk: run what the change can break. There are three
+moments, and none takes the place of another:
 
-- **During the work** the agent runs the targeted checks of the table before
-  it reports a change as done.
+- **During the work** the agent runs the targeted checks of the table below
+  before it reports a change as done. Their one home is this section.
 - **The final check** is started by the owner, before the commit; what was
-  committed or pushed without it is checked before the merge.
-  `/task-verify` looks at the whole change of the task.
+  committed or pushed without it is checked before the merge. `/task-verify`
+  looks at the whole change of the task. Which checks it takes and when an
+  earlier result still holds: `.claude/skills/task-verify/SKILL.md`.
 - **CI** runs the checks of the code on a clean Linux machine, in the pull
-  request and again on `main`; the browser tests in the pull request alone, and
-  in Chromium alone.
-  With documentation or instructions alone it leaves them out as well.
+  request and again on `main`: `docs/agent-operations/TESTING_STRATEGY.md`, "CI".
 
-| Change | During the work | The final check | Added to the final check when |
-|---|---|---|---|
-| Documentation: text that no code, test or build reads | nothing automated | no check of the code | - |
-| Instructions of the agents: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/` | the rule read against every text that states or uses it; the cases it decides gone through | what they name exists; their meaning is read by `/task-review`, which such a change needs | `.claude/skills`, `.claude/agents`: `claude plugin validate --strict .claude` |
-| Comments alone, in the code: the application, a test, a script, the schema, a migration, a configuration in TypeScript or JavaScript | type check, lint | the standard set | a comment that a tool acts on - a directive such as `eslint-disable` or `@vitest-environment`, a comment in a migration, which Prisma compares as a whole file: the checks it reaches |
-| Comments alone, in any other configuration file, such as `.gitignore` or `.gitleaks.toml` | nothing automated | no check of the code | a comment that a tool acts on: the checks it reaches |
-| Cosmetic UI, animation | type check, lint; the component tests when the behaviour changes; the owner's look, an animation also tried by hand | the standard set | - |
-| Local functionality: a component, business logic, state, a script, a test | targeted tests, type check, lint | the standard set | sockets, processes, time limits: the infrastructure group; a changed test of the infrastructure or the PostgreSQL group: its file |
-| API | the route tests, type check, lint | the standard set | a query, a transaction, rows of another person: the PostgreSQL files that cover it |
-| Database | the PostgreSQL files that cover it, type check, lint | the standard set, the PostgreSQL group | a migration: the production build |
-| Configuration of a tool that the build does not read: `.gitignore`, ESLint, Knip, Vitest, Playwright, gitleaks | the tool that reads it | every check whose tool reads it: `.gitignore`, Knip - Knip; ESLint - lint, Knip; gitleaks - the secret scan and the tests of the hooks, which take its rules over; Vitest - its groups, `typecheck:tests`, lint, Knip; Playwright - the browser tests, `typecheck:tests`, lint, Knip | - |
-| Infrastructure, dependencies, any other configuration | what the change touches; mail, TLS: the infrastructure tests that cover it | the standard set, the production build | a package: `npm audit --omit=dev`, `npm ls --all`; mail, TLS, `server.js`: the infrastructure group; Prisma, NextAuth: the PostgreSQL group |
-| Authentication and security | targeted tests, type check, lint | the standard set, the PostgreSQL group, the production build | mail, the caller's address: the infrastructure group |
-| A workflow of CI | nothing here | Knip, which reads the workflows; the rest is checked by CI | - |
-| Git hooks and their rules | the tests of the hooks: `internal/README.md`, "The guard" | the same | - |
-| Architecture, a release | what the change touches | full verification | - |
+| Change | During the work |
+|---|---|
+| Documentation: text that no code, test or build reads | nothing automated |
+| Instructions of the agents: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/` | the rule read against every text that states or uses it; the cases it decides gone through |
+| Comments alone, in the code: the application, a test, a script, the schema, a migration, a configuration in TypeScript or JavaScript | type check, lint |
+| Comments alone, in any other configuration file, such as `.gitignore` or `.gitleaks.toml` | nothing automated |
+| Cosmetic UI, animation | type check, lint; the component tests when the behaviour changes; the owner's look, an animation also tried by hand |
+| Local functionality: a component, business logic, state, a script, a test | targeted tests, type check, lint |
+| API | the route tests, type check, lint |
+| Database | the PostgreSQL files that cover it, type check, lint |
+| Configuration of a tool that the build does not read: `.gitignore`, ESLint, Knip, Vitest, Playwright, gitleaks | the tool that reads it |
+| Infrastructure, dependencies, any other configuration | what the change touches; mail, TLS: the infrastructure tests that cover it |
+| Authentication and security | targeted tests, type check, lint |
+| A workflow of CI | nothing here |
+| Git hooks and their rules | the tests of the hooks: `internal/README.md`, "The guard" |
+| Architecture, a release | what the change touches |
 
 How the table is read:
 
-- The second column is all that the work itself needs. The last column belongs
-  to the final check alone: it names what is added to the third one, and when.
+- The second column is all that the work itself needs.
 - A change of several kinds takes the checks of all of them, each command
   once.
 - The kind follows from what the change does, not from the names of its
@@ -203,13 +200,6 @@ How the table is read:
   the interface; the proxy, the session or the sign-in; the layout, the list or
   the windows that a browser test opens; a browser test or its stand. One of
   them is run by its name during the work. A smaller change leaves them to CI.
-- The browser tests in Firefox and WebKit are added to the final check before a
-  release, and with a substantial update of the interface: Next.js, React,
-  Radix, Tailwind or another library of the interface, the animations. CI never
-  runs them.
-- The final check always looks for secrets, also in documentation, and runs
-  `npm audit` with every change of the code or the packages of this
-  repository.
 
 What the words mean:
 
@@ -218,37 +208,15 @@ What the words mean:
   `npm run typecheck:tests` when a test, a test helper, a type that a
   fixture is built from or the configuration of Vitest or Playwright changed,
   and `npm run typecheck:scripts` when a script or something the scripts
-  import changed. Lint: `npm run lint`; a warning fails it.
-- The fast group: `npm test`. The infrastructure group:
-  `npm run test:infra`. The PostgreSQL group: `npm run test:postgres`, on
-  a throwaway database only. The production build: `npm run build`. The browser
-  tests: `npm run test:e2e`, with the same throwaway database server; in Firefox
-  and WebKit `npm run test:e2e:cross-browser`, the tests marked for them.
-- Unused files, exports and packages, undeclared packages and static import
-  cycles: `npm run knip`. Its exceptions and their reasons are in
-  `knip.jsonc`.
-- The standard set: `npm run check` - the three type checks, lint, Knip and
-  the fast group, one after another.
-- Full verification: the standard set, `npm audit`, the secret scan, the
-  infrastructure group, the PostgreSQL group, the production build and the
-  browser tests, also in Firefox and WebKit.
-- The secret scan: gitleaks over the Git history and its commit messages,
-  the uncommitted change and the new files, with the rules of the Git hooks -
-  or with the public `.gitleaks.toml` where those are not available.
+  import changed. Lint: `npm run lint`; a warning fails it. Knip:
+  `npm run knip`; its exceptions and their reasons are in `knip.jsonc`.
+- The groups of the tests, their commands and what they cost, and which
+  PostgreSQL file covers which code: `docs/agent-operations/TESTING_STRATEGY.md`,
+  "Groups and commands" and "Tests against a real PostgreSQL". The PostgreSQL
+  and the browser tests run on a throwaway database only.
 
-The groups, what they cost and which PostgreSQL file covers which code:
-`docs/agent-operations/TESTING_STRATEGY.md`, "Groups and commands" and
-"Tests against a real PostgreSQL".
+What holds for every check:
 
-- What the final check leaves to CI is named in the report. CI runs the
-  standard set, the infrastructure and the PostgreSQL group, the production
-  build, the browser tests in Chromium and a scan for secrets, that one with the
-  public rules only. It does not run `npm audit` or the browser tests in Firefox
-  and WebKit, and of the interface it sees what
-  the browser tests open, not how it looks. It answers before
-  the merge but after the push, and a push publishes: so secrets are looked
-  for here first. How the result of a run is read: `TESTING_STRATEGY.md`,
-  "CI".
 - Before a risky or large change (point 3 of "How the work goes") is pushed,
   the final check is required. Say in the report when a change needs it and
   has not had it.
@@ -257,18 +225,14 @@ The groups, what they cost and which PostgreSQL file covers which code:
   called fully verified. The owner's look is such a check where the table asks
   for it: until the owner has looked at the present state, the change is not
   called ready.
-- A result counts for the content it was obtained on. After a later edit only
-  what the edit can reach runs again: an edit of documentation, of
-  instructions of the agents, of a workflow of CI or of the configuration of a
-  tool that the build does not read reaches only a check that reads the file;
-  after any other edit the checks that the table names for it run again, and
-  where it names the standard set, the whole set. Where it cannot be shown that
-  a result still holds, the check runs again. So a whole group, the standard set
-  or the build that runs during the work gets the state printed before and after
-  it, with the command in `/task-verify`, "Results that still hold": without it
-  the final check runs it once more. Full verification, whether the owner typed
-  `full` or the table asks for it, reuses nothing: it runs every check anew. So
-  it is not asked for again, and neither is a review, without a substantial
+- A result counts for the content it was obtained on. During the work, after a
+  later edit, only the checks that the table names for that edit run again, and
+  those whose result cannot be shown to hold still. What runs again in the final
+  check is decided by `/task-verify`, "Results that still hold". A whole group,
+  the standard set (`npm run check`) or the build that runs during the work gets
+  the state printed before and after it, with the command that stands there:
+  without it the final check runs it once more.
+- Full verification and a review are not asked for again without a substantial
   change since the last one.
 - A check that fails is reported with what it printed. A test is not
   skipped, weakened or removed to get a pass. An `it.todo` that the owner
@@ -276,48 +240,9 @@ The groups, what they cost and which PostgreSQL file covers which code:
   avoid"), is not a skipped test. A failure that was there before the
   change is reported, not fixed along the way.
 
-### The change of a task
-
-A review and a final check look at the whole change of the task, not at its
-last commit and not at what came after the last push:
-
-- the commits of the working branch since it left `main`, together with what
-  is staged: `git diff --cached -M "$(git merge-base HEAD origin/main)"`;
-- what is not staged: `git diff -M`;
-- the new files that Git does not track yet, each read whole:
-  `git ls-files --others --exclude-standard`.
-
-`git status --short` shows what is deleted, renamed, or staged in one form
-and lies in the folder in another. Of such a file the form in the folder is
-reviewed and checked, and the report names the file. A deleted or renamed file
-belongs to the change, and so does what still points at it.
-
-`internal/` is a repository of its own, without a remote and without working
-branches. When the task wrote there, its change is what is not committed and
-the commits that the task made, as the conversation names them. The two
-repositories are looked at and reported apart.
-
-### The two skills
-
-Both are for the owner; an agent does not start them by itself, nor the
-reviewer of the first one. They change nothing: no fix, no commit, no push, no
-merge.
-
-- `/task-review` has the change read against the agreed task, this file and
-  the rules of the code it touches, and says whether it is ready. It runs no
-  checks. The reader is an independent reviewer,
-  `.claude/agents/task-reviewer.md`: it can only read, does not see the
-  conversation or the memory of the agent, and gets the agreed task and the
-  whole change without anybody's opinion on it. Its findings reach the owner
-  unedited, and after a fix a new reviewer starts.
-- `/task-verify` is the final check: it chooses the checks by the table
-  above, runs them and reports the result of each and one status: PASSED,
-  FAILED, INCOMPLETE or NOT STARTED. It speaks of the checks alone, never of
-  the task being ready. It can be started without a review and after any.
-  `/task-verify full` runs full verification, every check anew.
-- `/task-review /task-verify` in one message does both: the review
-  first, the checks only when it was done, is up to date and has no finding
-  that blocks.
+`/task-review`, the review by an independent agent, and `/task-verify` are for the
+owner: an agent starts neither of them by itself, nor the agent `task-reviewer`.
+They change nothing. What each does is in its file under `.claude/skills/`.
 
 ## Tests
 

@@ -10,6 +10,9 @@ passed, what failed and what was not run. Change nothing: no fix, no
 formatting, no staging, no commit, no push. What a check writes into an
 ignored folder (`.next/`, `coverage/`, `test-results/`) is not a change.
 
+When the conversation was summarized while this skill is still at work, read this
+file again before going on: only its beginning is kept then.
+
 ## The mode
 
 An argument arrives at the end of this text, in a line that starts with
@@ -52,13 +55,54 @@ first:
 
 ## Which checks
 
-Read "Checks" in `AGENTS.md` first: what belongs to the change of a task,
-which kind of change needs which checks, what the words mean. Do not work
-from a list you remember.
+Read "Checks" in `AGENTS.md` first: it describes the kinds of a change and says
+how the kind is found, when a doubt adds a check and when the browser tests are
+added. The table here is the one home of the final checks of each kind. Do not
+work from a list you remember.
 
-1. Read the whole change, its content and not only the names of its files.
-   Without a change in either repository, say so and run nothing, unless the
-   mode is `full`.
+| Kind of change | The final check | Added when |
+|---|---|---|
+| Documentation | no check of the code | - |
+| Instructions of the agents | what they name exists; their meaning is read by `/task-review`, which such a change needs | `.claude/skills`, `.claude/agents`: `claude plugin validate --strict .claude` |
+| Comments alone, in the code | the standard set | a comment that a tool acts on - a directive such as `eslint-disable` or `@vitest-environment`, a comment in a migration, which Prisma compares as a whole file: the checks it reaches |
+| Comments alone, in any other configuration file | no check of the code | a comment that a tool acts on: the checks it reaches |
+| Cosmetic UI, animation | the standard set | - |
+| Local functionality | the standard set | sockets, processes, time limits: the infrastructure group; a changed test of the infrastructure or the PostgreSQL group: its file |
+| API | the standard set | a query, a transaction, rows of another person: the PostgreSQL files that cover it |
+| Database | the standard set, the PostgreSQL group | a migration: the production build |
+| Configuration of a tool that the build does not read | every check whose tool reads it: `.gitignore`, Knip - Knip; ESLint - lint, Knip; gitleaks - the secret scan and the tests of the hooks, which take its rules over; Vitest - its groups, `typecheck:tests`, lint, Knip; Playwright - the browser tests, `typecheck:tests`, lint, Knip | - |
+| Infrastructure, dependencies, any other configuration | the standard set, the production build | a package: `npm audit --omit=dev`, `npm ls --all`; mail, TLS, `server.js`: the infrastructure group; Prisma, NextAuth: the PostgreSQL group |
+| Authentication and security | the standard set, the PostgreSQL group, the production build | mail, the caller's address: the infrastructure group |
+| A workflow of CI | Knip, which reads the workflows; the rest is checked by CI | - |
+| Git hooks and their rules | the tests of the hooks: `internal/README.md`, "The guard" | - |
+| Architecture, a release | full verification | - |
+
+- The standard set: the three type checks, lint, Knip and the fast group, one
+  after another ("Running them" below).
+- The production build: `npm run build`. The commands of the groups and of the
+  browser tests in Firefox and WebKit:
+  `docs/agent-operations/TESTING_STRATEGY.md`, "Groups and commands" and
+  "Browser tests".
+- Full verification: the standard set, `npm audit`, the secret scan, the
+  infrastructure group, the PostgreSQL group, the production build and the
+  browser tests, also in Firefox and WebKit.
+- The final check always looks for secrets, also in documentation, and runs
+  `npm audit` with every change of the code or the packages of this
+  repository.
+- The browser tests in Firefox and WebKit are added before a release, and with a
+  substantial update of the interface: Next.js, React, Radix, Tailwind or
+  another library of the interface, the animations.
+
+1. Read the whole change of the task, its content and not only the names of its
+   files: everything since the branch left `main` - committed, staged, not
+   staged and new -, not its last commit and not what came after the last push.
+   The state below lists the files, and `git status --short` shows one that is
+   staged in one form and lies in the folder in another: the form in the folder is
+   checked. A deleted or renamed file belongs to the change, and so does what
+   still points at it. In `internal/`, a repository of its own without a remote
+   and without working branches, the change is what is not committed and the
+   commits that the task made, as the conversation names them. Without a change in
+   either repository, say so and run nothing, unless the mode is `full`.
 2. Name the kinds it belongs to and take the checks of the column "The final
    check" for all of them, with what the last column adds to it. Each command
    once. With `full`, take full verification and what the last column adds. A
@@ -120,9 +164,9 @@ ran side by side, have ended. Then compare:
   configuration of a tool that the build does not read differ:** the checks that
   do not read the file hold. Knip reads the workflows and `.gitignore`. Whether
   a test, a script or a tool reads the file is looked up, not assumed.
-- **Any other file differs:** what the table in `AGENTS.md` names for such a
-  change runs again; where it names the standard set, the whole set. The build,
-  the infrastructure group, the PostgreSQL group and the browser tests run
+- **Any other file differs:** what the table above names for such a change runs
+  again; where it names the standard set, the whole set. The build, the
+  infrastructure group, the PostgreSQL group and the browser tests run
   again, each of them, when the difference reaches it.
 - **The base, a dependency, a configuration file that the build reads (of
   TypeScript, Next.js, Tailwind), a helper of the tests, an environment file or
@@ -291,9 +335,9 @@ never.
      how that was shown.
    - **INCOMPLETE:** nothing has failed and something is missing. Name it: a
      required check that did not run or was cut off; the owner's look at the
-     present state, where the table asks for it and the conversation does not
-     show it; results that speak for a mixture; a Prisma client older than the
-     schema; a vulnerability that waits for the owner's decision or for its fix.
+     present state, where the table of `AGENTS.md` asks for it and the
+     conversation does not show it; results that speak for a mixture; a Prisma
+     client older than the schema; a vulnerability that waits for the owner's decision or for its fix.
    - **PASSED:** every required check has passed or its result holds, and
      nothing of the above is missing.
    - **NOT STARTED:** no check was started, because of the review in the same
@@ -311,9 +355,10 @@ never.
 4. **Not run**, each with its reason:
    - required and missing: no database, no gitleaks, no network, or stopped by
      the review of the same message;
-   - left to CI, in a line: what this change did not need here and CI runs. With
-     documentation or instructions alone CI leaves the checks of the code out
-     too: say that nobody runs them;
+   - left to CI, in a line: what this change did not need here and CI runs
+     (`docs/agent-operations/TESTING_STRATEGY.md`, "CI"). With documentation or
+     instructions alone CI leaves the checks of the code out too: say that
+     nobody runs them;
    - not needed, in a line, with what in the change gives the reason.
 5. **Risks and limits**: the vulnerabilities, a doubt that added a check, what a
    check could not see.

@@ -5,10 +5,10 @@ disable-model-invocation: true
 ---
 
 Have the whole change of the current task reviewed by the agent `task-reviewer`
-(`.claude/agents/task-reviewer.md`). It has not seen this conversation and can
-only read; the directions of the review and the form of its findings stand in
-its file. You collect what it needs, start it and hand over what it found; you
-do not review the change yourself.
+(`.claude/agents/task-reviewer.md`). It has not seen this conversation or your
+memory and can only read; the directions of the review and the form of its
+findings stand in its file. You collect what it needs, start it and hand over
+what it found; you do not review the change yourself.
 
 This is a review only: do not edit, format, stage, commit or push anything, even
 when a fix is obvious. Do not run the tests, lint, the type checks or the build
@@ -110,7 +110,8 @@ It has these parts and no other. A part without content says "none".
 - **The change:** the branch, the base commit, the full path of the diff as the
   Read tool takes it, its number of lines, the files of the task, and those of
   them that are staged in another form than they have in the folder - the diff
-  holds the form in the folder; the same for `internal/`.
+  holds the form in the folder; the same for `internal/`, and with it that the two
+  repositories are looked at and reported apart.
 - **Not of the task:** the files that are left out.
 - **Language of the report:** the one the owner writes in.
 
@@ -162,7 +163,8 @@ Otherwise:
    and what stands in the way. It is no with a finding that blocks, also with
    one you disagree with, with a review that is out of date, and as long as the
    table of `AGENTS.md` asks for the owner's look and the conversation does not
-   show it. Name the checks the change needs by the same table, and whether this
+   show it. Name the checks the change needs by the table of
+   `.claude/skills/task-verify/SKILL.md`, "Which checks", and whether this
    conversation shows that they ran after the last edit. Before a commit name
    also what has to be staged as it lies in the folder, or the commit will not be
    what was reviewed.
@@ -175,6 +177,9 @@ Otherwise:
 The brief is not printed: the report says in a line that the owner can ask for it.
 Then give it word for word, as the reviewer got it; when the conversation does not
 hold it any more, say so and do not write it anew.
+
+The public and the internal repository are reported apart when both were
+changed.
 
 Nothing is fixed. Never copy a secret or a private value into the report or out
 of the brief.
