@@ -32,9 +32,9 @@ const PLACEMENT: Record<number, string> = {
 const POSTER_PLACEMENT = 'aspect-[2/3] lg:aspect-auto lg:col-span-2 lg:row-start-3';
 
 const TITLE_SIZE: Record<TileSize, string> = {
-  hero:   'text-2xl lg:text-4xl',
-  tall:   'text-xl lg:text-2xl',
-  wide:   'text-lg lg:text-xl',
+  hero:   'text-2xl lg:text-4xl lg:leading-10',
+  tall:   'text-xl lg:text-2xl lg:leading-8',
+  wide:   'text-lg lg:text-xl lg:leading-7',
   poster: 'text-base',
 };
 
@@ -49,7 +49,7 @@ const WREATH_SIZE: Record<TileSize, string> = {
 const RING_SIZE: Record<TileSize, string> = {
   hero:   'h-9 w-9 text-[1.0625rem]',
   tall:   'h-9 w-9 text-[1.0625rem]',
-  wide:   'h-9 w-9 text-[1.0625rem] lg:h-11 lg:w-11 lg:text-xl',
+  wide:   'h-9 w-9 text-[1.0625rem] lg:h-11 lg:w-11 lg:text-xl lg:leading-7',
   poster: 'h-9 w-9 text-[1.0625rem]',
 };
 const WREATH_COLOR: Record<1 | 2 | 3, { leaf: string; edge: string }> = {
@@ -231,7 +231,7 @@ function MosaicTile({
           }
         }}
         title={`View details for ${item.title}`}
-        className="group absolute inset-0 isolate overflow-hidden rounded-xl bg-gray-100 dark:bg-zinc-950 cursor-pointer ring-1 ring-gray-200 dark:ring-zinc-800/80 shadow-sm hover:shadow-xl hover:ring-2 hover:ring-indigo-400 dark:hover:ring-amber-400/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 transition-all duration-300"
+        className="group absolute inset-0 isolate overflow-hidden rounded-xl bg-gray-100 dark:bg-zinc-950 cursor-pointer ring-1 ring-gray-200 dark:ring-zinc-800/80 shadow-sm hover:shadow-xl hover:ring-2 hover:ring-indigo-400 dark:hover:ring-amber-400/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 transition-all duration-300"
       >
         {imgSrc ? (
           <picture>
@@ -253,8 +253,8 @@ function MosaicTile({
         )}
 
         {/* Contrast for the number and the badge on top, the text below. */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/90 via-black/50 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b/srgb from-black/60 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t/srgb from-black/90 via-black/50 to-transparent" />
 
         <RankMark rank={rank} size={size} />
 
@@ -282,7 +282,7 @@ function MosaicTile({
             {sort === 'rating' && votes && <span className="tabular-nums">{votes} votes</span>}
           </p>
           {size === 'hero' && item.overview && (
-            <p className="mt-2 hidden max-w-[72ch] text-sm leading-snug text-white/85 line-clamp-2 sm:block lg:text-base">
+            <p className="mt-2 hidden max-w-[72ch] text-sm leading-snug text-white/85 line-clamp-2 sm:block lg:text-base lg:leading-6">
               {item.overview}
             </p>
           )}

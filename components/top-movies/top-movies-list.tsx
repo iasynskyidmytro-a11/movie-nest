@@ -122,7 +122,7 @@ function TopMoviesListRow({
         onClick={() => onSelect(item)}
         aria-current={open ? 'true' : undefined}
         title={item.title}
-        className={`${LIST_ROW} w-full py-[calc(4.5*var(--design-px))] text-left text-gray-800 dark:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 ${
+        className={`${LIST_ROW} w-full py-[calc(4.5*var(--design-px))] text-left text-gray-800 dark:text-gray-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 ${
           open ? LIST_ROW_OPEN : inNest ? IN_NEST_TINT_STRONG : planned ? IN_WISHLIST_TINT_STRONG : LIST_ROW_HOVER
         }`}
       >

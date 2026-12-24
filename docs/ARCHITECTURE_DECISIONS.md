@@ -441,3 +441,27 @@ supports it in a stable release.
   (Oxc, in Vitest) and for the scripts (esbuild, in tsx) read it: from
   `ES2022` on they build class fields in another way than the production
   build, which looks only at `useDefineForClassFields`.
+
+## Tailwind CSS 4 with the look of version 3
+
+**Decision.** The styles are built by Tailwind CSS 4, and `styles/theme.css`
+pins the palette and the scales of version 3: colours in hex, line heights,
+the small shadow and blur, breakpoints in px. `hover:` also answers to a tap.
+
+**Why.**
+
+- **The design was drawn with version 3.** Version 4 gives another colour,
+  shadow or line height to the same class. The values are pinned in one place,
+  so the components keep their classes.
+- **A tap has to reach what hover shows.** The buttons over a poster appear on
+  hover, and version 4 gives `hover:` to a mouse only.
+
+**Implications.**
+
+- The oldest browsers that show the app correctly are Chrome and Edge 111,
+  Safari 16.4 and Firefox 128: version 4 relies on cascade layers,
+  `@property` and `color-mix()`.
+- A gradient names its colour space (`bg-linear-to-r/srgb`): without it
+  version 4 mixes the colours in another one, and the middle looks different.
+- A Tailwind class is weaker than any rule outside a cascade layer, whatever
+  the selector of that rule (`app/globals.css`).

@@ -27,7 +27,7 @@ export function undoToastAction(onUndo: () => void) {
     <ToastAction
       altText="Undo"
       onClick={onUndo}
-      className="border-transparent font-semibold bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-black dark:text-yellow-300 dark:hover:bg-zinc-800"
+      className="border-transparent font-semibold bg-indigo-700 text-white hover:bg-indigo-800 hover:text-white dark:bg-black dark:text-yellow-300 dark:hover:bg-zinc-800 dark:hover:text-yellow-300"
     >
       <Undo2 className="w-4 h-4 mr-1.5 shrink-0" />
       Undo

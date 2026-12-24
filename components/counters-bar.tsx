@@ -908,7 +908,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                 onClick={() => void handleRandomMovie()}
                                 disabled={pickerPool.length === 0}
                                 aria-disabled={isSelecting}
-                                className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease,transform_0.12s_ease-out,opacity_0.12s_ease-out_0.25s] active:scale-[0.96] active:translate-y-0.5 motion-reduce:active:transform-none aria-disabled:opacity-50 relative overflow-hidden group"
+                                className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease,scale_0.12s_ease-out,translate_0.12s_ease-out,opacity_0.12s_ease-out_0.25s] active:scale-[0.96] active:translate-y-0.5 motion-reduce:active:scale-none motion-reduce:active:translate-none aria-disabled:opacity-50 relative overflow-hidden group"
                             >
                                 <motion.div
                                     className="absolute inset-0 bg-indigo-600 dark:bg-amber-300 transform origin-left transition-none"

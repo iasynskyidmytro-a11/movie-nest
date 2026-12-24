@@ -143,9 +143,9 @@ export function TopMovieCard({
       )}
 
       {/* Top gradient — gives the rank/badges contrast over any poster */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/65 via-black/25 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b/srgb from-black/65 via-black/25 to-transparent" />
       {/* Bottom gradient — title block stays legible */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-linear-to-t/srgb from-black/95 via-black/65 to-transparent" />
 
       {rank != null && (
         <span
@@ -216,7 +216,7 @@ export function TopMovieCard({
                 disabled={busy != null}
                 title="Add to Planned"
                 aria-label={`Add ${item.title} to Planned`}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm [@media(max-height:1080px)]:text-xs font-bold uppercase tracking-wide bg-white/95 text-sky-600 hover:bg-sky-50 dark:bg-zinc-900/90 dark:text-sky-400 dark:hover:bg-[color-mix(in_srgb,theme(colors.sky.400)_10%,theme(colors.zinc.900))] border border-sky-500 dark:border-sky-400 backdrop-blur-sm active:scale-95 disabled:opacity-60 disabled:cursor-wait transition-all duration-150 shadow-lg"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm [@media(max-height:1080px)]:text-xs font-bold uppercase tracking-wide bg-white/95 text-sky-600 hover:bg-sky-50 dark:bg-zinc-900/90 dark:text-sky-400 dark:hover:bg-[color-mix(in_srgb,var(--color-sky-400)_10%,var(--color-zinc-900))] border border-sky-500 dark:border-sky-400 backdrop-blur-sm active:scale-95 disabled:opacity-60 disabled:cursor-wait transition-all duration-150 shadow-lg"
               >
                 {busy === 'wishlist' ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

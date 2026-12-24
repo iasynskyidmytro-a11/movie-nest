@@ -17,7 +17,7 @@ export const LIST_COLUMNS = 'list-and-details';
 export const LIST_SEARCH_FIELD =
   'flex-1 min-w-0 flex items-center gap-2 h-10 pl-2.5 pr-2 rounded-lg border border-indigo-200 dark:border-zinc-700/70 bg-white/80 dark:bg-zinc-950/55 focus-within:border-indigo-600 focus-within:ring-2 focus-within:ring-indigo-400/50 dark:focus-within:border-zinc-500 dark:focus-within:ring-0';
 export const LIST_SEARCH_INPUT =
-  'flex-1 min-w-0 h-full bg-transparent text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 outline-none';
+  'flex-1 min-w-0 h-full bg-transparent text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-zinc-500 outline-hidden';
 export const LIST_SEARCH_COUNT = 'shrink-0 text-xs tabular-nums whitespace-nowrap text-gray-500 dark:text-zinc-400';
 
 // The icon buttons beside the search, in the same frame as the field.

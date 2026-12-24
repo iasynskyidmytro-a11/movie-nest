@@ -25,19 +25,13 @@ export function Toaster({ position = 'top-right' }: ToasterProps) {
 
   return (
       <ToastProvider>
-        {toasts.map(({ id, title, description, action, variant, ...props }) => {
-          const isError = variant === 'destructive';
+        {toasts.map(({ id, title, description, action, ...props }) => {
           return (
               <Toast
                   key={id}
                   {...props}
                   onClick={() => dismiss(id)}
-                  className={`
-              cursor-pointer
-              ${isError
-                      ? 'bg-orange-500 border-orange-500 text-white'
-                      : 'bg-yellow-300 border-yellow-300 text-black'}
-            `}
+                  className="cursor-pointer"
               >
                 <div className="grid gap-2">
                   {title && (

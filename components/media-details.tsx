@@ -797,7 +797,7 @@ export function MediaDetails({
                   type={canPickPoster ? 'button' : undefined}
                   onClick={canPickPoster ? () => setPosterPickerOpen(true) : undefined}
                   aria-label={canPickPoster ? `Choose poster for ${item.title}` : undefined}
-                  className={`relative w-full aspect-[2/3] group ${canPickPoster ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 rounded-2xl' : ''}`}
+                  className={`relative w-full aspect-[2/3] group ${canPickPoster ? 'cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 rounded-2xl' : ''}`}
                 >
                   <div className="absolute inset-0 rounded-2xl overflow-hidden">
                     {displayPoster ? (
@@ -1098,7 +1098,7 @@ function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(var(--poster-w),42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
+        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(var(--poster-w),42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-linear-to-r/srgb from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
           {title}
         </h2>
         {aside}

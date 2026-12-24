@@ -57,7 +57,7 @@ const PILLS: Record<Exclude<LibraryBadgeVariant, "corner">, PillStyle> = {
     },
     modal: {
         slot:     "flex items-center justify-center min-h-10",
-        pill:     "rounded-full leading-none gap-1.5 px-3.5 py-2 text-sm [@media(max-height:1080px)]:text-xs",
+        pill:     "rounded-full leading-none gap-1.5 px-3.5 py-2 text-sm [@media(max-height:1080px)]:text-xs [@media(max-height:1080px)]:leading-4",
         icon:     "w-4 h-4",
         onPoster: false,
     },
