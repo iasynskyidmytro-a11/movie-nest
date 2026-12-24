@@ -80,7 +80,9 @@ row in the register and no plan file.
    from the current `main`, and reaches `main` by a pull request only:
    - the agent reports, the owner looks at the change, with `/task-diff` for a
      review outside, starts `/task-review` and `/task-verify`, and gives the word
-     for the commit, the push and the pull request;
+     for the commit and the push;
+   - the owner starts `/task-pr`, which is the word for the pull request: it opens
+     the pull request and gives its link;
    - the title and the description of a pull request are published and become
      the message of the commit on `main`: "This repository is public" holds
      for them as well;
