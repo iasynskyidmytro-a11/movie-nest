@@ -162,6 +162,8 @@ What has to be known outside it:
   the pull request and checked anew; the local branch then follows with
   `git pull --ff-only`. "Re-run" is not enough: it repeats the run on the old
   state of `main`.
+- **What CI does not show:** it does not run `npm audit`, and of the interface it
+  sees what the browser tests open, not how it looks.
 - **A green run of a change of documentation says nothing about the code.**
   The checks it skipped were not repeated: a failure that an earlier push
   left on `main` is still there.
@@ -451,7 +453,8 @@ the pages, the list and its layout, the windows, the journey through the library
 The sign-in, the sessions, the deletion of an account and browser Back are left to
 Chromium: they test the server, the cookies and the router of Next.js, and the
 sign-in emails of a run are limited. When a run is asked for: `AGENTS.md`,
-"Checks".
+"Checks"; in Firefox and WebKit: `.claude/skills/task-verify/SKILL.md`, "Which
+checks".
 
 **A browser test is written only when** it covers a substantial risk, no
 cheaper level can show the failure, and the reason why it takes a browser can
