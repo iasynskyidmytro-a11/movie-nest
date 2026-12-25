@@ -7,7 +7,6 @@ import { Container } from "@/components/ui/container";
 import { HowItWorks } from "@/components/how-it-works";
 import { PublicNav } from "@/components/public-nav";
 import { PageSky } from "@/components/starry-sky";
-import { ForceDark } from "@/components/force-dark";
 import { HomeNotifications } from "@/components/home-notifications";
 import { Suspense } from "react";
 import { getHomePreview } from "@/lib/home-preview";
@@ -36,7 +35,6 @@ export default async function HomePage() {
         <div className="flex-1 overflow-y-auto overflow-x-hidden bg-black text-white">
             <div className="grain-overlay" aria-hidden="true" />
 
-            <ForceDark />
             <Suspense fallback={null}><HomeNotifications /></Suspense>
 
             {/* All page content, above the background. A column at least as

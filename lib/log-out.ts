@@ -59,12 +59,7 @@ export function leaveThroughSessionExpired(): void {
     window.location.assign(new URL(SESSION_EXPIRED_PATH, window.location.origin).href);
 }
 
-/**
- * @param onSessionEnded runs after the server ended the session and before
- *        the browser leaves the page - for what must happen only on a real
- *        sign-out.
- */
-export async function logOut(callbackUrl: string, onSessionEnded?: () => void): Promise<LogOutResult> {
+export async function logOut(callbackUrl: string): Promise<LogOutResult> {
     let response: Response;
     try {
         response = await fetch(END_SESSION_URL, { method: "DELETE" });
@@ -78,8 +73,6 @@ export async function logOut(callbackUrl: string, onSessionEnded?: () => void): 
     if (!response.ok && response.status !== 401) {
         return { ok: false, reason: "unavailable" };
     }
-
-    onSessionEnded?.();
 
     try {
         await signOut({ callbackUrl });

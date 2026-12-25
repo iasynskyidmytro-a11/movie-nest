@@ -18,7 +18,6 @@ vi.mock("@/components/starry-sky", () => ({ PageSky: () => null }));
 vi.mock("@/components/hero-title", () => ({ HeroTitle: () => <h1>Movie Nest</h1> }));
 vi.mock("@/components/public-nav", () => ({ PublicNav: () => <nav data-testid="public-nav" /> }));
 vi.mock("@/components/footer", () => ({ Footer: () => <footer data-testid="footer" /> }));
-vi.mock("@/components/force-dark", () => ({ ForceDark: () => null }));
 vi.mock("@/components/home-notifications", () => ({ HomeNotifications: () => null }));
 
 import HomePage from "@/app/(public)/page";
