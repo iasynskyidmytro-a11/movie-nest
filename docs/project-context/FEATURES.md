@@ -185,7 +185,7 @@ only one of them can be on at a time.
    the mark) or **Filtered** (everything shown). The choice is
    remembered with the rest of the view (§ 5a).
 3. Press **Random Pick**. One title opens at once and the list goes to
-   its page. Nothing waits for the server or for an animation.
+   its page. Neither waits for the server or for an animation.
 4. In Watchlist mode the picked title loses its mark, so it does not
    come up again until it is marked again. In Filtered mode nothing is
    written.
@@ -202,10 +202,24 @@ Rules:
   open and the page, unless the user has changed them since, and a toast
   says so.
 - The button is disabled when there is nothing to pick from.
-- While the picked title opens, the VHS effect of the theme switch plays
-  over the details pane - only there, only for a pick, and only when
-  animations are on and the browser does not ask for reduced motion. A
-  pick made while it plays starts it over.
+- **The opening shot.** The picked title comes in with a frame of the film
+  over the details pane - the user's own background of the title, else its
+  backdrop, else the colours of its poster - and the title in its middle.
+  One light crosses all the lines of the title at once, a star flares up on
+  the last letter of the top line, then the title goes to its place and the
+  page comes up around it: about 2.5 seconds, and the page is covered for
+  1.4 of them. It plays only there, only for a pick, and only when animations
+  are on and the browser does not ask for reduced motion.
+  - The dark theme has a golden light and black bars above and below the
+    frame; the light theme a neon blue light and bars in the colour of the
+    page. The title is white in both, so the frame is dimmed behind it.
+  - The shot alone waits for the details of the title and for the picture,
+    but no longer than 1.2 seconds from the click; then it goes on without
+    them.
+  - A click on the shot ends it, and so does opening another title. A pick
+    made while it plays starts it over.
+  - Nothing in the pane shifts or changes its size meanwhile
+    (`components/opening-shot.tsx`).
 
 ## 5. Filters and search
 

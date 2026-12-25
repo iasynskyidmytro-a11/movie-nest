@@ -688,10 +688,13 @@ export function MediaDetails({
       >
         {/* Keyed on item.id: the old content fades out fully before the new
             fades in (`mode="wait"`), while the styled box above stays
-            mounted. 150ms feels quick but readable; longer drags. */}
+            mounted. 150ms feels quick but readable; longer drags.
+            The marks `data-shot-*` name the parts of the pane for the entrance of
+            a Random Pick (opening-shot.tsx). */}
         <AnimatePresence mode="wait">
         <motion.div
             key={item.id}
+            data-shot-content={item.id}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -705,11 +708,11 @@ export function MediaDetails({
             mt-4); the facts line and chips open the left column, so the
             poster starts level with the facts line and saves height. Both
             variants are in the DOM; one is hidden per viewport. */}
-        <div className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
+        <div data-shot-header className="mb-4 flex flex-col gap-2 [@media(max-height:1080px)]:hidden">
           {hero}
           {links}
         </div>
-        <div className="mb-6 [@media(min-height:1081px)]:hidden">
+        <div data-shot-header className="mb-6 [@media(min-height:1081px)]:hidden">
           {heroTitle}
         </div>
 
@@ -718,6 +721,7 @@ export function MediaDetails({
             640px. */}
         <div className={`flex flex-col gap-8 ${compact ? 'lg:flex-row' : 'sm:flex-row'}`}>
           <motion.div
+              data-shot-info
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               className="flex-1 min-w-0 flex flex-col gap-4"
@@ -785,6 +789,7 @@ export function MediaDetails({
               facts line, into the gap under the tagline (1.5rem - so 0.5rem
               stays to the frame switcher above it when there is no tagline). */}
           <motion.div
+              data-shot-poster
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
               className={`flex flex-col gap-4 ${compact
