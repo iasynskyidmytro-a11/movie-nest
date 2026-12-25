@@ -118,6 +118,17 @@
   and `.dark`), outside every cascade layer: inside one, the `cursor-*`
   class of Tailwind wins.
   → `FEATURES.md → UI conveniences worth knowing`
+- **A dialog is made with `components/ui/dialog.tsx` or
+  `alert-dialog.tsx`** - Radix gives Esc only to the layer opened last,
+  so a toast above a dialog hands the key over, and only to the dialogs
+  that these two register. A select, popover, menu or tooltip inside a
+  dialog is not registered: if a toast comes while one is open, the first
+  Esc closes the toast. → `components/ui/dialog-escape.tsx`
+- **The styles of a new theme are computed before the transitions are
+  back** - next-themes returns them after 1 ms; left to the next frame,
+  every element of the page can start to fade at once. Checked again
+  after an update of next-themes.
+  → `app/providers.tsx` (`StylesBeforeTransitions`)
 
 ## Sessions
 

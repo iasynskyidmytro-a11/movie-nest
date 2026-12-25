@@ -24,9 +24,12 @@ test("from a filmography through a franchise to another film: added there, marke
     await window.getByRole("button", { name: "Back" }).click();
     await expect(window.getByRole("heading", { name: "The First Harbour" })).toBeVisible();
 
-    // Not by Esc: while the message of the add is shown, the first Esc closes that message.
-    await window.getByRole("button", { name: "Close" }).click();
+    // Esc is for the window, though the message of the add came after it: that one stays, with its Undo.
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect(undo).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(window).toBeHidden();
+    await expect(undo).toBeVisible();
     await expect(page.getByRole("listitem").filter({ hasText: "The Second Harbour" }).getByText("In Nest").first()).toBeVisible();
 
     // The page takes clicks again, and the library has the film without a reload.

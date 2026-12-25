@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { Container } from "@/components/ui/container";
 import { useAnimation } from "@/contexts/animation-context";
-import { paintNebula, type NebulaColors } from "@/lib/nebula";
+import { createNebulaPainter, type NebulaColors } from "@/lib/nebula";
 import type { Box, Veil } from "@/lib/sky-veil";
 import {
     createStarField, isNearStar, moveBoxes, moveStars, stopStars,
@@ -88,15 +88,17 @@ function prepare({ canvas, left, width }: Pane, height: number) {
     return ctx;
 }
 
-function createNebula(pane: Pane, view: View, colors: NebulaColors) {
-    const { height, nebulaScale } = view;
+type PaintNebula = ReturnType<typeof createNebulaPainter>;
+
+function createNebula(pane: Pane, view: View, colors: NebulaColors, paintNebula: PaintNebula) {
+    const { width, height, veil, nebulaScale } = view;
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.ceil(pane.width / nebulaScale));
     canvas.height = Math.max(1, Math.ceil(height / nebulaScale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return canvas;
     const image = ctx.createImageData(canvas.width, canvas.height);
-    paintNebula(image.data, canvas.width, nebulaScale, pane.left, view, colors);
+    paintNebula(image.data, canvas.width, nebulaScale, { left: pane.left, width, height, veil }, colors);
     ctx.putImageData(image, 0, 0);
     return canvas;
 }
@@ -104,10 +106,10 @@ function createNebula(pane: Pane, view: View, colors: NebulaColors) {
 /** A star under a text is dimmed: a letter over a bright one could not be read. */
 const COVERED_OPACITY = 0.4;
 
-function drawBack(field: StarField, pane: Pane, view: View, sky: Sky) {
+function drawBack(field: StarField, pane: Pane, view: View, sky: Sky, paintNebula: PaintNebula) {
     const ctx = prepare(pane, field.height);
     if (!ctx) return;
-    const nebula = createNebula(pane, view, sky.nebula);
+    const nebula = createNebula(pane, view, sky.nebula, paintNebula);
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(nebula, pane.left, 0, nebula.width * view.nebulaScale, nebula.height * view.nebulaScale);
     for (const star of field.faintStars) {
@@ -167,6 +169,7 @@ function drawStar(ctx: CanvasRenderingContext2D, { x, y, radius, color, glow }: 
 function useSky(look: (root: HTMLElement) => View, sky: Sky) {
     const rootRef = useRef<HTMLDivElement>(null);
     const fieldRef = useRef<StarField | null>(null);
+    const [paintNebula] = useState(createNebulaPainter);
     const { animationsEnabled } = useAnimation();
 
     useEffect(() => {
@@ -184,7 +187,7 @@ function useSky(look: (root: HTMLElement) => View, sky: Sky) {
         };
         let field = fitField();
         fieldRef.current = field;
-        const drawAllBack = () => view.back.forEach((pane) => drawBack(field, pane, view, sky));
+        const drawAllBack = () => view.back.forEach((pane) => drawBack(field, pane, view, sky, paintNebula));
         const draw = () => view.front.forEach((pane) => drawStars(field, pane, sky));
         drawAllBack();
 
@@ -250,7 +253,7 @@ function useSky(look: (root: HTMLElement) => View, sky: Sky) {
             window.removeEventListener("pointermove", onPointerMove);
             document.documentElement.removeEventListener("pointerleave", onPointerLeave);
         };
-    }, [animationsEnabled, look, sky]);
+    }, [animationsEnabled, look, paintNebula, sky]);
 
     return rootRef;
 }

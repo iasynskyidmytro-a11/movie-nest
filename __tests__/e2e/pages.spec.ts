@@ -1,6 +1,6 @@
 import { resetLibrary } from "./catalogue";
 import { expect, inEveryBrowser, test, type Locator, type Page } from "./test";
-import { expectDarkAllAlong, framesOf, GUEST_WITH_LIGHT_THEME, noteFrames } from "./theme";
+import { expectDarkAllAlong, expectLightAllAlong, framesOf, GUEST_WITH_LIGHT_THEME, noteFrames } from "./theme";
 
 /** Exceptions and errors in the console: a failed hydration, a blocked script, a request that was refused. */
 function errorsOf(page: Page): string[] {
@@ -115,7 +115,7 @@ test.describe("a guest with the light theme saved", inEveryBrowser, () => {
         });
     }
 
-    test("links and Back: the home page and the sign-in page have no light frame, the terms and the privacy policy stay light", async ({ page }) => {
+    test("links and Back: the home page and the sign-in page have no light frame, the terms and the privacy policy no dark one", async ({ page }) => {
         const hydrated = page.waitForResponse("**/api/auth/session");
         await page.goto("/terms");
         await hydrated;
@@ -124,13 +124,20 @@ test.describe("a guest with the light theme saved", inEveryBrowser, () => {
         await page.getByRole("link", { name: "Back to Home" }).click();
         await expect(page.getByRole("link", { name: "Create your Nest" })).toBeVisible();
         await expectDarkAllAlong(page, "/");
+        await page.getByRole("contentinfo").getByRole("link", { name: "Terms of Service" }).click();
+        await expect(page.getByRole("heading", { name: "Terms of Service" }).first()).toBeVisible();
+        await expectLightAllAlong(page, "/terms");
+        await page.goBack();
+        await expect(page.getByRole("link", { name: "Create your Nest" })).toBeVisible();
+        await expectDarkAllAlong(page, "/");
+
         await page.getByRole("link", { name: "Create your Nest" }).click();
         await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
         await expectDarkAllAlong(page, "/login");
 
         await page.getByRole("contentinfo").getByRole("link", { name: "Privacy Policy" }).click();
         await expect(page.getByRole("heading", { name: "Privacy Policy" }).first()).toBeVisible();
-        await expect(page.locator("html")).toHaveClass("light");
+        await expectLightAllAlong(page, "/privacy");
         await page.goBack();
         await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
         await expectDarkAllAlong(page, "/login");

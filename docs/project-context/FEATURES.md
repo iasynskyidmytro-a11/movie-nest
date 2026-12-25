@@ -711,11 +711,18 @@ What the user sees:
   header. The home page, `/login` and the pages under it are always dark,
   from the first frame. That changes nothing about the theme the user has
   chosen: it stays saved and is back on every other page, `/terms` and
-  `/privacy` among them. An address under `/login/` that does not exist
-  shows the 404 page, which is black in both themes and becomes a dark
-  page only when its scripts run: with the light theme saved, the mouse
-  cursor is the light one until then.
+  `/privacy` among them, from the first frame as well. An address under
+  `/login/` that does not exist shows the 404 page, which is black in both
+  themes and becomes a dark page only when its scripts run: with the light
+  theme saved, the mouse cursor is the light one until then.
 - **One toast at a time**: a new toast replaces the one on screen.
+- **Esc is the dialog's**: while a dialog is open, Esc goes to it - also
+  when it refuses to close - and the toast stays with its Undo. A toast
+  that was on the screen at such a press stays until its time is over: Esc
+  does not close it later either, however the dialog was closed, so that a
+  second quick press does not take the Undo away. Only with the focus
+  inside the toast does Esc close it then. Any other toast is closed by
+  Esc when no dialog is open.
 - **The background and the VHS overlay** are pure visual layers with no
   state of the app.
 - **The background is a galaxy**: a nebula that never moves, and white,

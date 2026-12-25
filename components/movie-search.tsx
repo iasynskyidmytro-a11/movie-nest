@@ -251,12 +251,14 @@ export function MovieSearch() {
     <div className="flex items-center gap-1 bg-gray-100 dark:bg-zinc-800 rounded-lg p-1">
       <button
         onClick={() => setViewMode('list')}
+        aria-label="List view"
         className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white dark:bg-zinc-600 text-indigo-700 dark:text-yellow-300 shadow-sm' : 'text-gray-400 dark:text-zinc-500 hover:text-gray-600 dark:hover:text-zinc-300'}`}
       >
         <LayoutList className="w-4 h-4" />
       </button>
       <button
         onClick={() => setViewMode('grid')}
+        aria-label="Grid view"
         className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white dark:bg-zinc-600 text-indigo-700 dark:text-yellow-300 shadow-sm' : 'text-gray-400 dark:text-zinc-500 hover:text-gray-600 dark:hover:text-zinc-300'}`}
       >
         <LayoutGrid className="w-4 h-4" />
