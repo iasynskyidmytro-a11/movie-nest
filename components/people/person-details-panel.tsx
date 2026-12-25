@@ -38,7 +38,7 @@ export function PersonDetailsPanel({
           {person.name}
         </h2>
         {person.originalName && person.originalName !== person.name && (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-0.5">
             {person.originalName}
           </p>
         )}
@@ -93,10 +93,10 @@ function TabButton({
       onClick={onClick}
       aria-selected={active}
       role="tab"
-      className={`px-4 py-2 -mb-px text-sm font-semibold border-b-2 transition-colors ${
+      className={`px-4 py-2 -mb-px text-sm [@media(max-height:1080px)]:text-base font-semibold border-b-2 transition-colors ${
         active
           ? 'border-indigo-700 text-indigo-700 dark:border-amber-400 dark:text-amber-400'
-          : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white'
+          : 'border-transparent text-zinc-800 dark:text-zinc-200 hover:text-indigo-700 dark:hover:text-amber-400'
       }`}
     >
       {children}

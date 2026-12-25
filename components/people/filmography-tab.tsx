@@ -154,7 +154,7 @@ export function FilmographyTab({
   if (movies.length === 0 && series.length === 0) {
     return (
       <div className="h-full px-6 pt-5">
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
           No filmography available.
         </p>
       </div>
@@ -265,8 +265,8 @@ function FilmographyView({
             </SubTabButton>
           )}
         </nav>
-        <div className="self-center pb-2 flex items-center gap-2 text-xs flex-wrap">
-          <span className="text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">
+        <div className="self-center pb-2 flex items-center gap-2 text-xs [@media(max-height:1080px)]:text-sm flex-wrap">
+          <span className="text-zinc-800 dark:text-zinc-200 uppercase tracking-wider font-semibold">
             Sort:
           </span>
           <SortPill active={sortMode === 'newest'} onClick={() => onSortModeChange('newest')}>
@@ -286,7 +286,7 @@ function FilmographyView({
 
       <div className="flex-1 min-h-0 overflow-y-auto px-6 pt-4 pb-6 space-y-6 [scrollbar-gutter:stable]">
         {totalShown === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">{emptyText}</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">{emptyText}</p>
         ) : (
           <>
             {filteredMovies.length > 0 && (
@@ -345,10 +345,10 @@ function SubTabButton({
       onClick={onClick}
       aria-selected={active}
       role="tab"
-      className={`text-xs font-semibold uppercase tracking-wider pb-2 -mb-px border-b-2 transition-colors ${
+      className={`text-xs [@media(max-height:1080px)]:text-sm font-semibold uppercase tracking-wider pb-2 -mb-px border-b-2 transition-colors ${
         active
           ? 'border-indigo-700 text-indigo-700 dark:border-amber-400 dark:text-amber-400'
-          : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white'
+          : 'border-transparent text-zinc-800 dark:text-zinc-200 hover:text-indigo-700 dark:hover:text-amber-400'
       }`}
     >
       {children}
@@ -370,10 +370,10 @@ function SortPill({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`px-2 py-0.5 rounded-full text-xs transition-colors ${
+      className={`px-2 py-0.5 rounded-full font-medium transition-colors ${
         active
           ? 'bg-indigo-700 text-white dark:bg-amber-400 dark:text-black'
-          : 'text-zinc-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-white'
+          : 'text-zinc-800 dark:text-zinc-200 hover:text-indigo-700 dark:hover:text-amber-400'
       }`}
     >
       {children}

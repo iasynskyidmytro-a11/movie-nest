@@ -520,6 +520,10 @@ Rules:
 
 Rules:
 
+- **The person at the right stays until the user chooses another.**
+  Switching between the two tops, searching and emptying the search box
+  change only the list at the left. The first of the list opens by
+  itself only while nobody is chosen.
 - **Noise is left out of a filmography**: appearances as oneself, talk
   shows, award shows and "behind the scenes" entries; of the crew only
   authorship roles - Director, Creator, Writer, Screenplay, Story.
