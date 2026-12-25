@@ -15,15 +15,21 @@ export const POSTER_COLUMN_FIXED = 'w-[var(--poster-w)]';
 //   497px                  1.4 times the first area - the owner's choice by
 //                          eye;
 //   100% - 42rem           so that the text keeps 40rem, beside a 2rem gap;
-//   var(--pane-h) - 47rem  so that a larger poster scrolls nothing that did not
-//                          scroll before. It takes a pixel of width for each
-//                          pixel of height: it gets higher itself, and the
-//                          narrower text beside it gets longer.
+//   var(--pane-h) - 47rem  so that a pane which has no scroll beside a poster of
+//                          420px does not get one from a larger poster. It
+//                          takes a pixel of width for each pixel of height:
+//                          it gets higher itself, and the narrower text
+//                          beside it gets longer.
 // So it grows in a pane higher than 1172px, a window of about 1400px, and is
 // at its largest, 497px, some 80px later; on screens up to 1080px tall it
-// never grows. The 47rem is measured on a library of 421 titles: with less,
-// long descriptions begin to scroll. Measure again after changing what stands
-// above or under the poster, or in the cards.
+// never grows. The 47rem is measured with titles of 2 to 104 characters and
+// descriptions of up to 1000, in windows 1380 to 2160px tall. With it the larger
+// poster alone brings a scroll, beside one row of frames, only under a
+// description of more than 840 characters, or of 600 where every card is full as
+// well (a dozen actors, seven companies, a tagline of two lines); with less than
+// 47rem that begins sooner. Beside two rows: SECOND_ROW in backdrop-frames.tsx.
+// Measure again after changing what stands above or under the poster, or in the
+// cards.
 // Below 640px of window the poster stands under the text (media-details.tsx).
 export const POSTER_COLUMN =
   'w-[min(var(--poster-w),100%)] sm:w-[max(min(var(--poster-w),42%),min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';

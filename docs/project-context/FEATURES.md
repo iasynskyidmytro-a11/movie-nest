@@ -329,6 +329,10 @@ row back.
 The same details show on `/nest` and `/wishlist` (the right pane), in
 the Top 100 pane and in the DeepDive window.
 
+- **The title** is in the font of the system, 32px, and 27px on
+  screens up to 1080px tall. A long title gets smaller, by up to 3/8, to
+  keep to two lines where it can. On a phone the frame switcher stands
+  under it.
 - **Content**: a header with the title, the tagline and one line of
   facts (rating · year · type · runtime, or the number of seasons); a
   row of chips - Trailer, IMDb, Top 10, Franchise, More like this; then
@@ -352,8 +356,8 @@ the Top 100 pane and in the DeepDive window.
   shown as moved again and the page is refreshed from the server.
 - **The poster** is 420px wide and grows on `/nest`, `/wishlist` and the
   Top 100 where the pane has room to spare: up to 497px, with at least
-  40rem left for the text beside it, and only as far as nothing begins
-  to scroll (`lib/details-poster.ts`). Screens up to 1080px tall and the
+  40rem left for the text beside it, and only as far as it brings no
+  scroll to a pane, very long texts aside (`lib/details-poster.ts`). Screens up to 1080px tall and the
   DeepDive window keep 420px. The loading state follows the same rule.
 - **The background** of the pane is the title's TMDb backdrop
   (`lib/backdrop-background.ts`): it covers the surface, stays put while

@@ -110,6 +110,12 @@ const ACTION_ICON = 'w-4 h-4 mr-2 [@media(max-height:1080px)]:mr-1.5 shrink-0';
 const DRILL_DOWN_CHIP =
   'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold dark:font-semibold border border-indigo-400 text-indigo-700 bg-white/80 dark:bg-transparent hover:bg-indigo-700 hover:border-indigo-700 hover:text-white dark:border-amber-400/60 dark:text-amber-400 dark:hover:bg-amber-400 dark:hover:border-amber-400 dark:hover:text-black transition-colors max-w-full';
 
+// The title. Its size falls with the width of its own box (`cqi`) and with the
+// number of its letters (`--letters`), so that a long title keeps to two lines
+// where it can: at most 2rem, at least 1.25rem.
+const TITLE_TEXT =
+  '[font-family:system-ui,sans-serif] font-bold [font-size:clamp(1.25rem,285cqi/var(--letters),2rem)] leading-[1.22] tracking-[0.04em] text-balance break-words text-gray-900 dark:text-white dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]';
+
 function formatCurrency(value: number): string {
   if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
   if (value >= 1_000_000)     return `$${(value / 1_000_000).toFixed(1)}M`;
@@ -1084,7 +1090,8 @@ function PeopleNames({ text, lookup }: {
 // columns side by side a long title wraps where a poster column of 420px, or 42%
 // of a narrow pane, begins (the pane's width less the column and the 2rem gap),
 // not at the switcher - also above a larger poster, which must not cost the
-// title a line.
+// title a line. On a phone, where less than 14rem would be left for the title,
+// the switcher goes under it.
 function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   title: string;
   tagline: string | null;
@@ -1097,10 +1104,12 @@ function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="flex-1 min-w-0 lg:max-w-[calc(100%_-_min(var(--poster-w),42%)_-_2rem)] text-3xl font-bold italic pr-1 break-words bg-linear-to-r/srgb from-gray-900 to-gray-600 dark:from-white dark:to-zinc-400 bg-clip-text text-transparent dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]">
-          {title}
-        </h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="@container flex-1 basis-56 min-w-0 lg:max-w-[calc(100%_-_min(var(--poster-w),42%)_-_2rem)]">
+          <h2 className={TITLE_TEXT} style={{ '--letters': title.length } as React.CSSProperties}>
+            {title}
+          </h2>
+        </div>
         {aside}
       </div>
       {/* A long tagline wraps within the width the corner glow (light) or

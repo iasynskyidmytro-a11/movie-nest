@@ -21,7 +21,7 @@ const ROW_COUNT = 60;
 function HeroSkeleton({ part = 'all' }: { part?: 'all' | 'title' | 'facts' }) {
   const title = (
     <>
-      <div className={`h-9 w-3/5 rounded-lg ${BLOCK}`} />
+      <div className={`h-[2.44rem] w-3/5 rounded-lg ${BLOCK}`} />
       <div className={`h-5 my-0.5 w-2/5 rounded ${BLOCK}`} />
     </>
   );
