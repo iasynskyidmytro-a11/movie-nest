@@ -387,7 +387,13 @@ set**:
   catalogue: ANALYZE of `MediaItem` with an empty `search_path`, as the
   automatic one runs, accents, typing errors. Run it when
   `lib/media-search.ts`, `immutable_unaccent()` or the search index
-  changes.
+  changes;
+- `__tests__/postgres/people-search-postgres.test.ts` - the people
+  search through its route: which names a query finds and which it does
+  not, a person that was added or renamed, the order and the limit,
+  soft-deleted people, when TMDb is asked. Run it when
+  `lib/people-search.ts`, `person_search_key()`, `immutable_unaccent()` or
+  the `Person` model changes.
 
 The files run one after another (`vitest.config.mts`): they share one
 database, and each removes what it made. Every file starts through
@@ -431,7 +437,7 @@ docker rm -f movienest-test-pg
 nothing is left after `docker rm`. The run takes about two minutes -
 the registry's and the limiter's files a little under a minute each,
 because several of their tests wait out a time limit on purpose (3
-seconds for the registry, 2 for the limiter); the other six a few
+seconds for the registry, 2 for the limiter); the other seven a few
 seconds together. The files must not run at the same time: one would
 delete test users another is still using.
 

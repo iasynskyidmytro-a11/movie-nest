@@ -87,7 +87,9 @@ No synonyms ("collection", "library entry", "catalog item").
   - `lib/tmdb.ts` and `lib/tmdb-enrichment.ts` — every TMDB call.
   - `lib/auth.ts`, `lib/request-security.ts`, `lib/rate-limit.ts` for
     auth-adjacent work.
-  - `lib/search-normalization.ts` for diacritics-insensitive search.
+  - `lib/search-normalization.ts` for diacritics-insensitive search in a
+    list that is already in the browser; a search in the database does it
+    in SQL (`DATABASE.md`, "The catalog as a search corpus").
   - `hooks/`, `components/ui/*`, Radix primitives for UI building blocks.
 
 ## 3. Layer ownership

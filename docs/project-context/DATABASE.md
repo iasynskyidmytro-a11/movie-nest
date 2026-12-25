@@ -27,13 +27,13 @@ reachable from this computer only; its password is in the git-ignored
 ## Required Postgres extensions
 
 Migration `20260509192903_local_search_index` enables two contrib
-extensions used by the DB-first `/api/search` path
-(`lib/media-search.ts`):
+extensions. The DB-first `/api/search` path (`lib/media-search.ts`) uses
+both, the people search (`lib/people-search.ts`) the second:
 
 | Extension | Used for |
 |---|---|
 | `pg_trgm` | Trigram similarity matching + `<%` (word_similarity) operator + GIN-trigram index `media_item_title_search_idx` |
-| `unaccent` | Diacritics-insensitive matching ("Léon" ↔ "Leon"), wrapped in `immutable_unaccent()` so it can appear in the index expression |
+| `unaccent` | Diacritics-insensitive matching ("Léon" ↔ "Leon"), wrapped in `immutable_unaccent()` so it can appear in the index expression and, through `person_search_key()`, in that of the column `Person.searchName` |
 
 Both ship in standard Postgres `contrib`. **Pre-deploy check:** confirm
 the chosen Postgres provider exposes them. Verified-compatible: Railway
@@ -56,6 +56,11 @@ Created by raw SQL in migrations; a schema diff does not list them:
   in a manual ANALYZE, REINDEX and CREATE INDEX too. Without the schema the
   table gets no statistics and a restore loses the index
   (`__tests__/postgres/search-postgres.test.ts`);
+- the function `person_search_key()` and the expression of
+  `Person.searchName`, which PostgreSQL computes with it
+  (`GENERATED ALWAYS AS ... STORED`; migration
+  `20261225120000_person_search_name`). The schema shows the column alone,
+  with `@default(dbgenerated())`;
 - `media_item_title_search_idx` - GIN trigram index over
   `lower(immutable_unaccent("title")) || ' ' ||
   lower(coalesce(immutable_unaccent("originalTitle"), ''))`, for the
@@ -241,8 +246,26 @@ the local hits drop below `SUFFICIENT_LOCAL_HITS`.
   new migration over building a parallel search store.
 - Diacritics-insensitive matching is done in SQL through
   `immutable_unaccent()`, NOT through the JS helper
-  `lib/search-normalization.ts`: that one is for small candidate sets
-  (the people search), the SQL path for the large catalog.
+  `lib/search-normalization.ts`: that one filters lists that are already
+  in the browser.
+
+`Person` is searched in SQL too (`lib/people-search.ts`), by other rules:
+any part of the name, no fuzzy matching. Case, accents, the kind of hyphen
+or apostrophe and extra spaces make no difference, as in the JS helper;
+letters such as ø and ł are found as o and l besides.
+
+- The rules are the SQL function `person_search_key()`. The column
+  `Person.searchName` holds the key of every name, and a query gets its key
+  from the same function.
+- **PostgreSQL keeps the column up to date** when a person is added or
+  renamed; a write that names it is refused. It is internal: an API answer
+  that carries a whole `Person` row leaves it out (`omit`).
+- **Replacing the function does not compute the stored keys again.** A
+  migration that changes the rules, or `immutable_unaccent()`, drops the
+  column and adds it anew.
+- There is no index. Computing the key was what took the time, and reading
+  the stored keys of 340,000 people takes tens of milliseconds. A trigram
+  index would not help a query of two letters.
 
 ## Cache TTL policy
 
@@ -481,3 +504,4 @@ restores them; the others are additive and are in `prisma/migrations/`.
 | `20261123120000_drop_passwords`, `20261123130000_drop_account_tokens` | **Destructive, one-way.** The password column, the password-reset table and the nine OAuth token columns of `Account` are gone |
 | `20261126190000_add_user_sessions` | **Must be applied before the code that reads the table runs**: without `UserSession` nobody gets in and nobody can sign in (nothing is lost) |
 | `20261205120000_add_rate_limit_counters` | **Wherever `RATE_LIMIT_STORE=postgres` is set it must be applied before the code starts**: without the table every limited request is refused with 503 |
+| `20261225120000_person_search_name` | **Must be applied before the code starts**: without the column the people search and the page of a person fail, and a title added meanwhile is stored without its people - that failure is only logged. It rewrites `Person` and locks it meanwhile: about a second for 85,000 people |

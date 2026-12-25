@@ -299,6 +299,11 @@ model Person {
   tmdbPersonId     Int      @unique
 
   name             String
+  // What the people search looks in: `name` by the rules of the SQL function
+  // person_search_key(). PostgreSQL computes it on every write (GENERATED
+  // ALWAYS AS ... STORED) and refuses a value from outside. Internal: an answer
+  // that carries a whole row leaves it out.
+  searchName       String?  @default(dbgenerated())
   originalName     String?
   profilePath      String?
 
