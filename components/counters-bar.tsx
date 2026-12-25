@@ -871,7 +871,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                         <div className="flex items-center gap-2 shrink-0 ml-auto pl-3 border-l border-indigo-200 dark:border-zinc-700">
                             <TooltipProvider>
                                 <Tooltip>
-                                    <TooltipTrigger>
+                                    <TooltipTrigger aria-label="How Random Pick works">
                                         <HelpCircle className="w-5 h-5 text-zinc-500 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors" />
                                     </TooltipTrigger>
                                     <TooltipContent

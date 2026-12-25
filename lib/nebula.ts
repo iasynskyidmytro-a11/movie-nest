@@ -1,7 +1,7 @@
 import { rise, skyLeftAt, type Veil } from "@/lib/sky-veil";
 
 // The galaxy behind the stars: a band across the whole background. It never moves,
-// so it is painted once for a size of the window.
+// so its shape is computed once for a size of the window.
 
 type Rgb = readonly [red: number, green: number, blue: number];
 
@@ -13,23 +13,46 @@ export interface NebulaColors {
     opacity: number;
 }
 
+/** A part of the sky, from `left` on, in a field of `width` by `height`. */
+interface NebulaPlace {
+    left: number;
+    width: number;
+    height: number;
+    veil: Veil;
+}
+
 /** The size of the largest clouds, in CSS pixels. */
 const CLOUD_SIZE = 230;
 
 /**
- * RGBA pixels of the galaxy from `left` on, in a field of `width` by `height`. One
- * pixel stands for `scale` CSS pixels: clouds are soft, and a full-size picture
+ * Returns a function that paints the galaxy into RGBA pixels, which have to be empty.
+ * One pixel stands for `scale` CSS pixels: clouds are soft, and a full-size picture
  * would take many times longer.
+ *
+ * It keeps the last shape: that takes tens of milliseconds, its colours a few. A change
+ * of the theme needs new colours only, and the animation that plays then would stand
+ * still for the time of a new shape.
  */
-export function paintNebula(
-    pixels: Uint8ClampedArray,
-    columns: number,
-    scale: number,
-    left: number,
-    { width, height, veil }: { width: number; height: number; veil: Veil },
-    colors: NebulaColors,
-) {
-    for (let index = 0; index < pixels.length / 4; index++) {
+export function createNebulaPainter() {
+    let kept: { key: string; shape: Float64Array } | null = null;
+
+    return (pixels: Uint8ClampedArray, columns: number, scale: number, place: NebulaPlace, colors: NebulaColors) => {
+        const { left, width, height, veil } = place;
+        const edges = veil.boxes.flatMap((box) => [box.left, box.top, box.right, box.bottom]);
+        const key = [pixels.length, columns, scale, left, width, height, veil.distance, ...edges].join();
+        if (kept?.key !== key) kept = { key, shape: shapeNebula(pixels.length / 4, columns, scale, place) };
+        colorNebula(pixels, kept.shape, colors);
+    };
+}
+
+/**
+ * Three numbers for each pixel: its light, its place between the colours of the edge and
+ * of the clouds, and how much of the heart is in it. A pixel without light shows nothing.
+ * In 64 bits: rounded to 32, a few pixels of some sizes get another colour.
+ */
+function shapeNebula(count: number, columns: number, scale: number, { left, width, height, veil }: NebulaPlace) {
+    const shape = new Float64Array(count * 3);
+    for (let index = 0; index < count; index++) {
         const x = left + (index % columns) * scale;
         const y = Math.floor(index / columns) * scale;
         const shown = skyLeftAt(veil, x, y);
@@ -53,13 +76,24 @@ export function paintNebula(
         const spots = rise(0.5, 0.66, detail) * heart * 0.5;
 
         const light = (band * (0.26 + 0.74 * cloud) + 0.35 * heart + 0.1 * cloud) * (1 - threads) * (1 - spots);
-        const tint = rise(0.4, 0.6, clouds(u * 0.9 + 30, v * 0.9 + 12));
-        const warmth = heart * (0.35 + 0.5 * cloud);
+        shape[index * 3] = Math.min(1, light) * shown;
+        shape[index * 3 + 1] = rise(0.4, 0.6, clouds(u * 0.9 + 30, v * 0.9 + 12));
+        shape[index * 3 + 2] = heart * (0.35 + 0.5 * cloud);
+    }
+    return shape;
+}
+
+function colorNebula(pixels: Uint8ClampedArray, shape: Float64Array, colors: NebulaColors) {
+    for (let index = 0; index < pixels.length / 4; index++) {
+        const light = shape[index * 3];
+        if (light === 0) continue;
+        const tint = shape[index * 3 + 1];
+        const warmth = shape[index * 3 + 2];
         for (const channel of [0, 1, 2] as const) {
             const outer = colors.edge[channel] + (colors.cloud[channel] - colors.edge[channel]) * tint;
             pixels[index * 4 + channel] = outer + (colors.heart[channel] - outer) * warmth;
         }
-        pixels[index * 4 + 3] = Math.min(1, light) * shown * colors.opacity * 255;
+        pixels[index * 4 + 3] = light * colors.opacity * 255;
     }
 }
 

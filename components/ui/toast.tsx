@@ -6,6 +6,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { useToastEscape } from '@/components/ui/dialog-escape';
 
 const ToastProvider = ToastPrimitives.Provider;
 
@@ -46,11 +47,14 @@ const Toast = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Root>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Root> &
     VariantProps<typeof toastVariants>
->(({ className, variant, ...props }, ref) => {
+>(({ className, variant, onEscapeKeyDown, onOpenChange, ...props }, ref) => {
+  const escape = useToastEscape({ onEscapeKeyDown, onOpenChange });
   return (
     <ToastPrimitives.Root
       ref={ref}
       className={cn(toastVariants({ variant }), className)}
+      data-toast=""
+      {...escape}
       {...props}
     />
   );
@@ -83,6 +87,7 @@ const ToastClose = React.forwardRef<
       className
     )}
     toast-close=""
+    aria-label="Close message"
     {...props}
   >
     <X className="h-4 w-4" />

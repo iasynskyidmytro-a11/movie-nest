@@ -165,6 +165,7 @@ export function Header() {
           <button
             className="lg:hidden text-black dark:text-white z-50"
             onClick={() => setIsMenuOpen(!isMenuOpen)}
+            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
           >
             {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
           </button>

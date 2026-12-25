@@ -190,7 +190,7 @@ const press     = (key: string) => fireEvent.keyDown(window, { key });
 // titles as they were added, 0 and 73 by rating first. At 0 it turns the
 // order round: the titles added last come first.
 async function randomPick() {
-  const button = screen.getByRole('button', { name: /Random Pick/ });
+  const button = screen.getByRole('button', { name: 'Random Pick' });
   fireEvent.click(button);
   await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
   // Let the effects of the last render run: they must not change the view.
@@ -573,7 +573,7 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
   });
 
   describeOnce('a random pick', () => {
-    const button  = () => screen.getByRole('button', { name: /Random Pick/ }) as HTMLButtonElement;
+    const button  = () => screen.getByRole('button', { name: 'Random Pick' }) as HTMLButtonElement;
     const isBusy  = () => button().getAttribute('aria-disabled') === 'true';
     const watched = () => { filterBy('watched'); return rows(); };
 
@@ -1681,7 +1681,7 @@ describe.each(PAGES)('the edit modes on /%s', (mode) => {
 
   once.each([
     ['a delete',      () => { clickRow(5); click('Delete'); }, 5],
-    ['a random pick', () => click(/Random Pick/),              73],
+    ['a random pick', () => click('Random Pick'),              73],
   ])('gives the title back ticked when %s is refused meanwhile', async (_, begin, rank) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     server.holds = true;
