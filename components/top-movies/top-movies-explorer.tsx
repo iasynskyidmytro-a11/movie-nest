@@ -7,7 +7,6 @@ import { Container } from '@/components/ui/container';
 import {
   Loader2,
   AlertCircle,
-  Trophy,
   ChevronLeft,
   ChevronRight,
   Calendar,
@@ -296,10 +295,7 @@ function TopMoviesExplorerContent() {
           100 is as high as the room there is (min-h-0), its panes scroll. */}
       <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 100 ? 'min-h-0' : ''}`}>
         <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0 [@media(max-height:1080px)]:mb-2">
-          <h1 className="flex items-center gap-2 mr-1 text-2xl font-bold text-gray-900 dark:text-white select-none">
-            <Trophy className="w-7 h-7 text-indigo-700 dark:text-amber-400" />
-            Top
-          </h1>
+          <h1 className="sr-only">Top</h1>
           <MediaTypeToggle
             mediaType={mediaType}
             onChange={(m) => setQueryParams({ mediaType: m })}

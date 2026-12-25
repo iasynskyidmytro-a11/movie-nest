@@ -450,7 +450,7 @@ links are listed.
 
 ## 7. Top
 
-`/top-movies` shows tops of movies and series. One bar: "Top", then
+`/top-movies` shows tops of movies and series. One bar:
 **Movies | Series**, the sort (movies only), the mode with its picker,
 and the size.
 
