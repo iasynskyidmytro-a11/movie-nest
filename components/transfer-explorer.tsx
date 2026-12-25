@@ -31,7 +31,7 @@ export function TransferExplorer() {
     <div className="flex flex-col h-full overflow-hidden">
       <Container className="px-4 sm:px-6 lg:px-8 pt-4 pb-6 flex flex-col flex-1 min-h-0">
         <header className="shrink-0 mb-4 [@media(max-height:1080px)]:hidden">
-          <p className="text-sm text-gray-500 dark:text-zinc-400">
+          <p className="w-fit rounded-xl border border-gray-200 bg-white px-4 py-2 shadow-sm text-sm text-gray-600 dark:border-0 dark:bg-transparent dark:p-0 dark:shadow-none dark:text-zinc-400">
             Import an existing collection from disk or another tracker, or
             export your library as a portable file.
           </p>

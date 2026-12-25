@@ -95,10 +95,10 @@ toasts are the same everywhere.
 
 **Labels and buttons** - the same convention on all surfaces. What can
 still be done is an outline button; what is already so is a status label
-(`LibraryBadge`): a soft tinted pill with a check mark, no border and no
-solid fill, so that it cannot be taken for one more button. Nest is
-green, Planned is sky blue, in both themes. The one solid form is the
-small tag in the corner of a poster.
+(`LibraryBadge`): a solid round pill with white words, a check mark and no
+border, so that it cannot be taken for one more button. Nest is green,
+Planned is sky blue, in both themes. Over a poster it is a tinted bar on
+hover and a small tag in the corner.
 
 **The action row of an opened title that is not a library row** (the
 DeepDive window, the Top 100 pane) has two slots, Planned on the left

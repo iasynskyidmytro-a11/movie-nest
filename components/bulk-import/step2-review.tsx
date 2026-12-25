@@ -122,12 +122,12 @@ export function Step2Review({
       <div className="shrink-0 px-6 py-3 border-b border-gray-200 dark:border-zinc-800 flex flex-wrap items-center gap-3 text-sm">
         <span className="font-semibold text-gray-900 dark:text-white">
           {validSelected}{' '}
-          <span className="font-normal text-gray-500 dark:text-zinc-500">
+          <span className="font-normal text-gray-600 dark:text-zinc-500">
             of {items.length} selected
           </span>
         </span>
         {totalSelected !== validSelected && (
-          <span className="text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+          <span className="text-amber-800 dark:text-amber-400 inline-flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" />
             {totalSelected - validSelected} need a valid title and year
           </span>
@@ -234,7 +234,7 @@ export function Step2Review({
               ))}
               {visibleItems.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-6 py-8 text-center text-sm text-gray-500 dark:text-zinc-500">
+                  <td colSpan={7} className="px-6 py-8 text-center text-sm text-gray-600 dark:text-zinc-500">
                     No items match the current filter.
                   </td>
                 </tr>
@@ -256,7 +256,7 @@ export function Step2Review({
               <span className="font-semibold">{skipped.length}</span> files were not added to the import list
             </button>
             {showSkipped && (
-              <ul className="mt-2 ml-5 space-y-0.5 text-gray-500 dark:text-zinc-500">
+              <ul className="mt-2 ml-5 space-y-0.5 text-gray-600 dark:text-zinc-500">
                 {(Object.keys(skippedCounts) as SkippedFile['reason'][])
                   .filter((r) => skippedCounts[r] > 0)
                   .map((r) => (

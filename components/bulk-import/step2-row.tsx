@@ -215,7 +215,7 @@ export function Step2Row({
           if (preview?.status === 'ambiguous') {
             return (
               <span
-                className="text-amber-700 dark:text-amber-400"
+                className="text-amber-800 dark:text-amber-400"
                 title="Preview returned multiple plausible candidates - pick one from the dropdown in the Title cell."
               >
                 Multiple matches - select one
@@ -229,7 +229,7 @@ export function Step2Row({
             if (preview.matchReason === 'tv fallback') {
               return (
                 <span
-                  className="text-amber-700 dark:text-amber-400"
+                  className="text-amber-800 dark:text-amber-400"
                   title="TMDB has this title only in the TV catalog (miniseries / show). Folder import is movie-only, so the actual import will not succeed - add the title via Search instead."
                 >
                   Matched from TV catalog: {preview.matchedTitle ?? '?'}
@@ -239,11 +239,11 @@ export function Step2Row({
             if (preview.matchConfidence === 'low') {
               return (
                 <span
-                  className="text-amber-700 dark:text-amber-400"
+                  className="text-amber-800 dark:text-amber-400"
                   title="TMDB returned a movie whose canonical title differs from the parsed title. The matched tmdbId will still be used for import - verify the title in the action bar before continuing."
                 >
                   Matched: {preview.matchedTitle ?? '?'}{' '}
-                  <span className="text-gray-500 dark:text-zinc-500">
+                  <span className="text-gray-600 dark:text-zinc-500">
                     (title mismatch)
                   </span>
                 </span>
@@ -252,11 +252,11 @@ export function Step2Row({
             if (preview.matchConfidence === 'medium') {
               return (
                 <span
-                  className="text-amber-700 dark:text-amber-400"
+                  className="text-amber-800 dark:text-amber-400"
                   title="Filename year differs from matched movie year - the matched tmdbId will still be used for import."
                 >
                   Matched: {preview.matchedYear}{' '}
-                  <span className="text-gray-500 dark:text-zinc-500">
+                  <span className="text-gray-600 dark:text-zinc-500">
                     (year mismatch)
                   </span>
                 </span>
@@ -264,7 +264,7 @@ export function Step2Row({
             }
           }
           // Pre-preview / failed / clean high-confidence match.
-          return <span className="text-gray-400 dark:text-zinc-600">-</span>;
+          return <span className="text-gray-600 dark:text-zinc-600">-</span>;
         })()}
       </td>
       <td className="px-3 py-1.5 -translate-x-[2.1875rem]">

@@ -34,8 +34,8 @@ export function FranchisesFilterBar({ active, onChange, counts }: FranchisesFilt
             onClick={() => onChange(value)}
             className={
               isActive
-                ? "bg-indigo-700 dark:bg-amber-400 text-white dark:text-black border-indigo-700 dark:border-amber-400 hover:bg-indigo-800 dark:hover:bg-amber-500 px-3"
-                : "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-amber-400 hover:bg-gray-100 dark:hover:bg-zinc-700 border-gray-300 dark:border-zinc-700 px-3"
+                ? "bg-indigo-700 dark:bg-amber-400 text-white dark:text-black border-gray-300 dark:border-amber-400 hover:bg-indigo-800 dark:hover:bg-amber-500 px-3"
+                : "bg-white dark:bg-zinc-800 text-indigo-700 dark:text-amber-400 hover:bg-gray-100 dark:hover:bg-zinc-700 border-indigo-400 dark:border-zinc-700 px-3"
             }
           >
             {label}

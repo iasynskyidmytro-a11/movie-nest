@@ -156,7 +156,7 @@ export function DiscoverTrending({
             Trending this week
           </h3>
           {fetchedAt !== null && (
-            <span className="text-xs text-gray-400 dark:text-zinc-500">
+            <span className="text-xs text-gray-600 dark:text-zinc-500">
               · last updated {formatRelativePast(fetchedAt)}
             </span>
           )}
@@ -176,7 +176,7 @@ export function DiscoverTrending({
                   <button
                     type="button"
                     aria-label="How trending works"
-                    className="text-gray-400 dark:text-zinc-500 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors"
+                    className="text-zinc-700 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors"
                   >
                     <HelpCircle className="w-4 h-4" />
                   </button>
@@ -192,13 +192,13 @@ export function DiscoverTrending({
         </div>
 
         {loading && items.length === 0 ? (
-          <div className="text-sm text-gray-400 dark:text-zinc-500 px-1 py-4">Loading trending titles…</div>
+          <div className="text-sm text-gray-600 dark:text-zinc-500 px-1 py-4">Loading trending titles…</div>
         ) : error && items.length === 0 ? (
-          <div className="text-sm text-red-500 dark:text-red-400 px-1 py-4">
+          <div className="text-sm text-red-800 dark:text-red-400 px-1 py-4">
             Couldn&apos;t load trending. Try Update again later.
           </div>
         ) : items.length === 0 ? (
-          <div className="text-sm text-gray-400 dark:text-zinc-500 px-1 py-4">
+          <div className="text-sm text-gray-600 dark:text-zinc-500 px-1 py-4">
             No trending titles yet - click Update to fetch.
           </div>
         ) : (

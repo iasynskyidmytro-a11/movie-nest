@@ -79,15 +79,17 @@ export function TopMoviesList({ items, sort, selectedKey, onSelect }: TopMoviesL
   );
 }
 
-// Podium colours for the place, as in the Top 10 wreaths.
-function rankColor(rank: number): string {
+// Podium colours for the place, as in the Top 10 wreaths. A lighter tone falls below
+// 4.5:1 in the light theme, on the open row and on the rows of the library; in the
+// dark one the places without a colour are lighter on the rows of the library.
+function rankColor(rank: number, isInLibrary: boolean): string {
   return rank === 1
-    ? 'text-amber-600 dark:text-amber-300'
+    ? 'text-amber-900 dark:text-amber-300'
     : rank === 2
-      ? 'text-slate-500 dark:text-zinc-300'
+      ? 'text-slate-700 dark:text-zinc-300'
       : rank === 3
-        ? 'text-orange-600 dark:text-orange-300'
-        : 'text-gray-500 dark:text-zinc-400';
+        ? 'text-orange-900 dark:text-orange-300'
+        : `text-gray-700 ${isInLibrary ? 'dark:text-zinc-300' : 'dark:text-zinc-400'}`;
 }
 
 function TopMoviesListRow({
@@ -126,7 +128,7 @@ function TopMoviesListRow({
           open ? LIST_ROW_OPEN : inNest ? IN_NEST_TINT_STRONG : planned ? IN_WISHLIST_TINT_STRONG : LIST_ROW_HOVER
         }`}
       >
-        <span className={`w-7 shrink-0 text-right text-sm font-bold tabular-nums ${rankColor(rank)}`}>
+        <span className={`w-7 shrink-0 text-right text-sm font-bold tabular-nums ${rankColor(rank, inNest || planned)}`}>
           <span className="sr-only">Rank </span>
           {rank}
         </span>
@@ -135,7 +137,7 @@ function TopMoviesListRow({
           {(inNest || planned) && <span className="sr-only">{inNest ? ' (in Nest)' : ' (Planned)'}</span>}
         </span>
         {sort === 'revenue' ? (
-          <span className="shrink-0 font-bold dark:font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+          <span className="shrink-0 font-bold dark:font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
             {revenue || '-'}
           </span>
         ) : (

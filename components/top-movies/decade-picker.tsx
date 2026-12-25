@@ -41,7 +41,7 @@ export function DecadePicker({
   return (
     <div
       className={
-        'inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 backdrop-blur-sm shadow-sm p-1 transition-opacity duration-150 ' +
+        'inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60 backdrop-blur-sm shadow-sm p-1 transition-opacity duration-150 ' +
         (disabled ? 'opacity-40 cursor-not-allowed' : '')
       }
       aria-disabled={disabled || undefined}

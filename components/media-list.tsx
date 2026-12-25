@@ -351,7 +351,7 @@ export function MediaList({
                     <span className={LIST_SEARCH_COUNT}>
                         <span className="font-bold text-indigo-700 dark:text-amber-300">{media.length}</span>
                         {media.length !== totalCount && (
-                            <span className="text-gray-400 dark:text-zinc-500"> / {totalCount}</span>
+                            <span className="dark:text-zinc-500"> / {totalCount}</span>
                         )}
                         {' '}in {mode === 'nest' ? 'Nest' : 'Planned'}
                     </span>
@@ -602,13 +602,15 @@ export function MediaList({
                                         duration: 0.3,
                                         delay: index * rowDelay,
                                         ease: "easeOut",
+                                        // The hover, without the delay of the wave.
+                                        scale: { duration: 0.12, ease: "easeOut" },
                                         layout: { duration: animateRows ? 0.25 : 0, ease: "easeOut" },
                                     }}
                                     className={`${LIST_ROW} ${editMode ? 'py-[calc(2.5*var(--design-px))]' : 'py-[calc(4.5*var(--design-px))]'} text-gray-800 dark:text-gray-200 ${
                                         showSingleHighlight
                                             ? LIST_ROW_OPEN
                                             : isTicked
-                                              ? 'bg-indigo-200 dark:bg-zinc-700/60'
+                                              ? 'bg-indigo-300/60 dark:bg-zinc-700/60'
                                               : LIST_ROW_HOVER
                                     } ${isKbFocused ? 'ring-2 ring-indigo-400 dark:ring-amber-400/70' : ''}`}
                                     onClick={() => {

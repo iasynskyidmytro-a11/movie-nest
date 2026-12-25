@@ -867,7 +867,7 @@ export function MediaDetails({
                   <Button
                       variant="outline"
                       disabled={editMode}
-                      className={`${ACTION_ROW_HALF} text-sky-600 border-sky-500 hover:bg-sky-50 dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
+                      className={`${ACTION_ROW_HALF} font-semibold bg-sky-50 text-sky-700 border-sky-600 hover:bg-sky-100 dark:font-medium dark:bg-background dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
                       onClick={moveToWishlist}
                   >
                     <Heart className={ACTION_ICON} />
@@ -877,7 +877,7 @@ export function MediaDetails({
                   <Button
                       variant="outline"
                       disabled={editMode}
-                      className={`${ACTION_ROW_HALF} text-emerald-600 border-emerald-500 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-400 dark:hover:bg-emerald-400/10`}
+                      className={`${ACTION_ROW_HALF} font-semibold bg-emerald-50 text-emerald-700 border-emerald-600 hover:bg-emerald-100 dark:font-medium dark:bg-background dark:text-emerald-400 dark:border-emerald-400 dark:hover:bg-emerald-400/10`}
                       onClick={moveToNest}
                   >
                     <PackagePlus className={ACTION_ICON} />
@@ -939,7 +939,7 @@ export function MediaDetails({
                     <Button
                       variant="outline"
                       onClick={previewActions.onAddToWishlist}
-                      className={`${ACTION_ROW_HALF} ${ACTION_ROW_LEAD} text-sky-600 border-sky-500 hover:bg-sky-50 dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
+                      className={`${ACTION_ROW_HALF} ${ACTION_ROW_LEAD} font-semibold bg-sky-50 text-sky-700 border-sky-600 hover:bg-sky-100 dark:font-medium dark:bg-background dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10`}
                     >
                       <Heart className={ACTION_ICON} />
                       <span className="truncate">Add to Planned</span>
@@ -953,7 +953,7 @@ export function MediaDetails({
                   <Button
                     variant="outline"
                     onClick={previewActions.onAddToNest}
-                    className={`${ACTION_ROW_HALF} text-emerald-600 border-emerald-500 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-400 dark:hover:bg-emerald-400/10`}
+                    className={`${ACTION_ROW_HALF} font-semibold bg-emerald-50 text-emerald-700 border-emerald-600 hover:bg-emerald-100 dark:font-medium dark:bg-background dark:text-emerald-400 dark:border-emerald-400 dark:hover:bg-emerald-400/10`}
                   >
                     {previewActions.isInWishlist
                       ? <PackagePlus className={ACTION_ICON} />
@@ -1235,7 +1235,7 @@ function WatchProvidersBlock({ data }: {
           <span className="truncate">Watch via TMDB</span>
         </a>
       </Button>
-      <p className="text-[0.8125rem] text-gray-500 dark:text-white text-center leading-snug">
+      <p className="text-[0.8125rem] text-gray-600 dark:text-white text-center leading-snug">
         Availability shown on TMDB may not reflect<br />
         current offers in your region.
       </p>
@@ -1257,7 +1257,7 @@ function EmptyLibraryState({ mode }: { mode: 'nest' | 'wishlist' }) {
       <h2 className="text-xl font-bold text-gray-900 dark:text-white">
         Your {where} is empty
       </h2>
-      <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
+      <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
         Add titles using one of the paths below - once anything lands here,
         this pane shows the details.
       </p>

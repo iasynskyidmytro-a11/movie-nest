@@ -410,7 +410,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
             <div className="shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/70 dark:bg-zinc-950/60 border border-white/90 dark:border-zinc-700/30 backdrop-blur-sm">
               <ProgressRing value={ringDone / ringTotal} />
               <div className="leading-tight">
-                <p className="text-xs text-gray-500 dark:text-zinc-400">In your Nest</p>
+                <p className="text-xs text-gray-600 dark:text-zinc-400">In your Nest</p>
                 <p className="font-bold text-gray-900 dark:text-white tabular-nums">{ringDone} of {ringTotal}</p>
               </div>
             </div>

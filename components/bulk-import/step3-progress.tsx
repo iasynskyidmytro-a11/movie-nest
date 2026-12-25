@@ -46,7 +46,7 @@ export function Step3Progress({
               <Loader2 className="w-4 h-4 animate-spin text-indigo-600 dark:text-amber-400" />
               Importing…
             </span>
-            <span className="text-gray-500 dark:text-zinc-500 tabular-nums">
+            <span className="text-gray-600 dark:text-zinc-500 tabular-nums">
               {done} / {total} ({progressPct}%)
             </span>
           </div>
@@ -71,12 +71,12 @@ export function Step3Progress({
                 {entry.title}
               </span>
               {entry.matchedTitle && entry.matchedTitle !== entry.title && (
-                <span className="text-gray-500 dark:text-zinc-500">
+                <span className="text-gray-600 dark:text-zinc-500">
                   {' '}→ matched <em>{entry.matchedTitle}</em>
                 </span>
               )}
               {entry.error && (
-                <span className="text-red-600 dark:text-red-400">
+                <span className="text-red-800 dark:text-red-400">
                   {' '}- {entry.error}
                 </span>
               )}
@@ -116,7 +116,7 @@ export function Step3Progress({
             </div>
           )}
           {error && (
-            <p className="text-sm text-red-600 dark:text-red-400 inline-flex items-center gap-2">
+            <p className="text-sm text-red-800 dark:text-red-400 inline-flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" />
               {error}
             </p>
@@ -146,10 +146,10 @@ const STATUS_LABEL: Record<ProgressEntry['status'], string> = {
 // two match. Orange keeps "already in library" apart from added (emerald),
 // no-match (gray: informational, not an error) and failed (red).
 const STATUS_COLOR_CLASS: Record<ProgressEntry['status'], string> = {
-  added: 'text-emerald-700 dark:text-emerald-400',
-  'already-in-library': 'text-orange-700 dark:text-orange-400',
-  'no-match': 'text-gray-500 dark:text-zinc-500',
-  failed: 'text-red-700 dark:text-red-400',
+  added: 'text-emerald-800 dark:text-emerald-400',
+  'already-in-library': 'text-orange-800 dark:text-orange-400',
+  'no-match': 'text-gray-600 dark:text-zinc-500',
+  failed: 'text-red-800 dark:text-red-400',
 };
 
 function StatusIcon({ status }: { status: ProgressEntry['status'] }) {
