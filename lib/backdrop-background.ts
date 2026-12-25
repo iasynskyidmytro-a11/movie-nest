@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 
 // A title's backdrop (a frame from TMDb) as the background of a whole details
 // surface: the /nest and /wishlist details pane and the movie level of the

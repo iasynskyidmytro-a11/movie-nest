@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { MovieFromSearch } from '@/types/movie';
 import { Star, Check, Bookmark, Heart, Info, Film, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { LibraryBadge } from '@/components/ui/library-badge';
 import { IN_NEST_TINT_SOFT, IN_WISHLIST_TINT_SOFT } from '@/lib/library-tint';
 

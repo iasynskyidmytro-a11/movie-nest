@@ -5,7 +5,8 @@
 // one TMDb call. The route sets `fetchedAt` on every response (each user's
 // cooldown runs from their own click); this module returns only the items.
 
-import { fetchTrendingWeek, buildPosterUrl } from '@/lib/tmdb';
+import { fetchTrendingWeek } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { buildLibraryId } from '@/lib/library-id';
 import type { TmdbListItem } from '@/types/tmdb';
 

@@ -10,7 +10,7 @@ import { useMediaStatusStore } from '@/contexts/media-status-context';
 // Type-only import — no runtime dependency on the server-side helper.
 import type { TopPerson, Role as LeaderboardRole } from '@/lib/people-leaderboard';
 import { readApiError } from '@/lib/api-error';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import type {
   SearchResult,
   SearchSource,
