@@ -275,7 +275,7 @@ export function ActiveSessions() {
 
     return (
         <div
-            className="rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 divide-y divide-gray-100 dark:divide-zinc-800"
+            className="rounded-xl border border-indigo-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 divide-y divide-gray-200 dark:divide-zinc-700"
             aria-busy={view.status === "loading" || busy}
         >
             <div className="px-4 py-3 flex items-center justify-between gap-3">
@@ -297,7 +297,7 @@ export function ActiveSessions() {
             )}
 
             {view.status === "loading" && (
-                <p className="px-4 py-4 text-xs text-zinc-500 dark:text-zinc-400" role="status">
+                <p className="px-4 py-4 text-xs text-zinc-700 dark:text-zinc-300" role="status">
                     Loading sessions...
                 </p>
             )}
@@ -307,7 +307,7 @@ export function ActiveSessions() {
                     {/* Deliberately says nothing about being signed in: this
                         state can follow a "sign out from all devices" whose
                         outcome is unknown, and then nobody knows that. */}
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400" role="alert">
+                    <p className="text-xs text-zinc-700 dark:text-zinc-300" role="alert">
                         We couldn&apos;t load your sessions right now.
                     </p>
                     <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={() => void checkAgain()} disabled={busy}>
@@ -318,7 +318,7 @@ export function ActiveSessions() {
 
             {view.status === "ready" && view.sessions.length === 0 && (
                 <div className="px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">No active sessions to show.</p>
+                    <p className="text-xs text-zinc-700 dark:text-zinc-300">No active sessions to show.</p>
                     <Button type="button" variant="outline" size="sm" className={TOUCH_HEIGHT} onClick={() => void checkAgain()} disabled={busy}>
                         Check again
                     </Button>
@@ -340,7 +340,7 @@ export function ActiveSessions() {
                     {view.sessions.map((session) => (
                         <li
                             key={session.id}
-                            className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t first:border-t-0 border-gray-100 dark:border-zinc-800"
+                            className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t first:border-t-0 border-gray-200 dark:border-zinc-700"
                         >
                             <div className="min-w-0">
                                 {/* The same words as `deviceName`, each with its mark in
@@ -354,7 +354,7 @@ export function ActiveSessions() {
                                     {session.browser}
                                 </p>
                                 <p
-                                    className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5"
+                                    className="text-xs text-zinc-700 dark:text-zinc-300 mt-0.5"
                                     title={`Signed in ${formatExactTime(session.createdAt)}. Last active ${formatExactTime(session.lastActiveAt)}.`}
                                 >
                                     {session.isCurrent
@@ -385,7 +385,7 @@ export function ActiveSessions() {
             )}
 
             <div className="px-4 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-zinc-700 dark:text-zinc-300">
                     Ends every session of your account, this one included.
                 </p>
                 <Button

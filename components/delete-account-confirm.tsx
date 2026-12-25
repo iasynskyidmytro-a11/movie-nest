@@ -89,7 +89,7 @@ export function DeleteAccountConfirm({ token, email }: { token: string; email: s
                 <p className="text-sm text-gray-800 dark:text-zinc-200">
                     Your account has been deleted.
                 </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">Taking you to the home page...</p>
+                <p className="text-xs text-zinc-700 dark:text-zinc-300">Taking you to the home page...</p>
             </div>
         );
     }
@@ -100,7 +100,7 @@ export function DeleteAccountConfirm({ token, email }: { token: string; email: s
                 You are about to permanently delete the account{" "}
                 <span className="font-semibold break-all">{email}</span>.
             </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-zinc-700 dark:text-zinc-300">
                 Your library (Nest, Planned, Watchlist) and all account data will be removed.
                 This cannot be undone.
             </p>

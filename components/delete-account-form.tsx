@@ -73,7 +73,7 @@ export function DeleteAccountForm() {
 
     return (
         <div className="flex flex-col gap-2 w-full">
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-zinc-700 dark:text-zinc-300">
                 {emailSent
                     ? "Confirmation email sent. Open the link in it within 30 minutes to finish deleting your account. If it doesn't arrive, check your spam folder or send it again."
                     : "We'll email you a confirmation link. Nothing is deleted until you open that link and confirm."}
