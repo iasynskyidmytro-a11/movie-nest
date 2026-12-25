@@ -163,7 +163,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
           <span className={LIST_SEARCH_COUNT}>
             <span className="font-bold text-indigo-700 dark:text-amber-300">{filteredRows.length}</span>
             {filteredRows.length !== totalCount && (
-              <span className="text-gray-400 dark:text-zinc-500"> / {totalCount}</span>
+              <span className="dark:text-zinc-500"> / {totalCount}</span>
             )}
             {' '}franchise{totalCount === 1 ? '' : 's'}
           </span>
@@ -204,7 +204,7 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
 
       <div ref={listRef} className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable">
         {filteredRows.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400 py-12 text-center">
+          <p className="text-sm text-gray-600 dark:text-gray-400 py-12 text-center">
             {searchTerm.trim().length > 0
               ? "No franchises found"
               : "No franchises in this filter"}
@@ -225,7 +225,8 @@ export function FranchisesList({ rows, totalCount, selectedId, onSelect, filter 
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   whileHover={{ scale: 1.01 }}
-                  transition={{ duration: 0.3, delay: index * rowDelay, ease: "easeOut" }}
+                  // The hover (scale) without the delay of the wave.
+                  transition={{ duration: 0.3, delay: index * rowDelay, ease: "easeOut", scale: { duration: 0.12, ease: "easeOut" } }}
                   onClick={() => onSelect(row.collectionId)}
                   className={`${LIST_ROW} py-[calc(4.5*var(--design-px))] text-gray-800 dark:text-gray-200 ${
                     isSelected

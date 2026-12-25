@@ -21,7 +21,7 @@ export type TopMoviesTabsProps = {
 export function TopMoviesTabs({ sort, onChange, className = '' }: TopMoviesTabsProps) {
   return (
     <div className={`inline-flex items-center gap-2 ${className}`}>
-      <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-gray-100/60 dark:bg-zinc-800/40">
+      <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-white/80 dark:bg-zinc-800/40">
         <TabButton
           active={sort === 'rating'}
           onClick={() => onChange('rating')}
@@ -41,7 +41,7 @@ export function TopMoviesTabs({ sort, onChange, className = '' }: TopMoviesTabsP
             <button
               type="button"
               aria-label="How rankings are computed"
-              className="text-gray-400 dark:text-zinc-500 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors"
+              className="text-zinc-700 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors"
             >
               <HelpCircle className="w-4 h-4" />
             </button>

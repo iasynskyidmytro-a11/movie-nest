@@ -15,8 +15,8 @@ export const IN_WISHLIST_TINT_SOFT =
   'bg-sky-200/60 dark:bg-sky-500/[0.08]';
 
 export const IN_NEST_TINT_STRONG =
-  'bg-emerald-100/70 dark:bg-emerald-500/[0.12] hover:bg-emerald-200/70 dark:hover:bg-emerald-500/[0.18]';
+  'bg-emerald-300/40 dark:bg-emerald-500/20 hover:bg-emerald-300/65 dark:hover:bg-emerald-500/30';
 
 // The Planned counterpart, for the /top-movies Top 100 sidebar rows.
 export const IN_WISHLIST_TINT_STRONG =
-  'bg-sky-100/80 dark:bg-sky-500/[0.12] hover:bg-sky-200/70 dark:hover:bg-sky-500/[0.18]';
+  'bg-sky-300/50 dark:bg-sky-500/25 hover:bg-sky-300/75 dark:hover:bg-sky-500/35';

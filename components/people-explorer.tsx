@@ -83,14 +83,9 @@ export function PeopleExplorer() {
   // /nest → back): one read on mount, one small write per change. No extra
   // fetches: the restored selectedId fires the same GET /api/people/[id] a
   // click would. URL deeplink params (`personId`/`query`/`tab`) win - see the
-  // URL-param effect above and the auto-select skip below.
+  // URL-param effect above.
   const STORAGE_KEY = 'people-explorer:state';
   const [hasHydrated, setHasHydrated] = useState(false);
-  // Tracks the selectedId restored from sessionStorage so the leaderboard
-  // auto-select effect doesn't immediately overwrite it when the restored
-  // person is outside the current top-20. Cleared on manual role switch
-  // (where re-picking topPeople[0] is the desired behavior).
-  const restoredSelectionRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -116,7 +111,6 @@ export function PeopleExplorer() {
         }
         if (typeof saved.selectedId === 'number' && saved.selectedId > 0 && !personIdParam) {
           setSelectedId(saved.selectedId);
-          restoredSelectionRef.current = saved.selectedId;
         }
         if ((saved.filmoTab === 'info' || saved.filmoTab === 'filmo') && initialTab == null) {
           setFilmoTab(saved.filmoTab);
@@ -255,50 +249,14 @@ export function PeopleExplorer() {
     };
   }, [leaderboardRole]);
 
-  // Picks the leaderboard's first person when the user enters / restores
-  // leaderboard mode, the role toggle changes the list, or the selection is
-  // not in the list. Skipped in search mode (the user picks from results)
-  // and for a URL ?personId=X deeplink: that person loads regardless of
-  // leaderboard membership, and an explicit URL intent must win.
+  // The leaderboard's first person opens only while nobody is chosen: a chosen
+  // person stays at the right until the user chooses another, whatever the list
+  // at the left shows. The updater reads the newest value, so a person set by
+  // the URL-param effect in the same pass is not replaced.
   useEffect(() => {
-    if (isSearchMode) return;
-    if (topPeople.length === 0) return;
-
-    // A valid URL personId makes the URL-param effect the SOLE handler of
-    // setSelectedId. Do not also require `selectedId === deepLinkedId`: in
-    // the same render both effects see the pre-update closure, so that check
-    // fails and topPeople[0] wins the batched setState race, dragging the
-    // user back to it on every cross-person nav from a preview modal.
-    if (personIdParam != null) {
-      const deepLinkedId = parseInt(personIdParam, 10);
-      if (!Number.isNaN(deepLinkedId) && deepLinkedId > 0) return;
-    }
-
-    // Keep a sessionStorage-restored selection even outside the top-20: the
-    // user left the page on this person. handleSwitchRole clears it, so an
-    // explicit role switch still auto-selects.
-    if (
-      restoredSelectionRef.current != null &&
-      selectedId === restoredSelectionRef.current
-    ) {
-      return;
-    }
-
-    const currentInList =
-      selectedId != null && topPeople.some((p) => p.tmdbPersonId === selectedId);
-    if (currentInList) return;
-
-    setSelectedId(topPeople[0].tmdbPersonId);
-  }, [topPeople, isSearchMode, selectedId, personIdParam]);
-
-  // Keeps the current selection, so the right panel shows the previous person
-  // until the new list arrives (clearing it would flash an empty state); the
-  // auto-select effect then moves it if that person is not in the new list.
-  function handleSwitchRole(role: LeaderboardRole) {
-    if (role === leaderboardRole) return;
-    restoredSelectionRef.current = null;
-    setLeaderboardRole(role);
-  }
+    if (isSearchMode || topPeople.length === 0) return;
+    setSelectedId((current) => current ?? topPeople[0].tmdbPersonId);
+  }, [topPeople, isSearchMode]);
 
   // Load details when selection changes; bumpedAt forces a refetch after import.
   const [bumpedAt, setBumpedAt] = useState(0);
@@ -395,7 +353,7 @@ export function PeopleExplorer() {
               aria-label="Search people"
             />
             {searched && searchSource === 'tmdb' && results.length > 0 && (
-              <div className="mt-2 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="mt-2 flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
                 <Cloud className="w-3 h-3" /> From TMDB
               </div>
             )}
@@ -403,7 +361,7 @@ export function PeopleExplorer() {
               <div className="mt-3 inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-gray-100/60 dark:bg-zinc-800/40">
                 <button
                   type="button"
-                  onClick={() => handleSwitchRole('director')}
+                  onClick={() => setLeaderboardRole('director')}
                   className={
                     'flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ' +
                     (leaderboardRole === 'director'
@@ -415,7 +373,7 @@ export function PeopleExplorer() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSwitchRole('actor')}
+                  onClick={() => setLeaderboardRole('actor')}
                   className={
                     'flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ' +
                     (leaderboardRole === 'actor'
@@ -429,36 +387,36 @@ export function PeopleExplorer() {
             )}
             <div className="mt-4 flex-1 overflow-y-auto">
               {isSearchMode && searching && (
-                <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 py-2">
+                <div className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400 py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Searching…
                 </div>
               )}
               {isSearchMode && searchError && !searching && (
-                <div className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400 py-2">
+                <div className="flex items-start gap-2 text-sm text-red-800 dark:text-red-400 py-2">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>{searchError}</span>
                 </div>
               )}
               {isSearchMode && !searching && !searchError && searched && results.length === 0 && query.trim().length >= 2 && (
-                <p className="text-sm text-zinc-500 dark:text-zinc-400 py-2">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400 py-2">
                   No people found for &ldquo;{query}&rdquo;.
                 </p>
               )}
               {!isSearchMode && topPeopleLoading && topPeople.length === 0 && (
-                <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 py-2">
+                <div className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400 py-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading top {leaderboardRole === 'director' ? 'directors' : 'actors'}…
                 </div>
               )}
               {!isSearchMode && topPeopleError && !topPeopleLoading && (
-                <div className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400 py-2">
+                <div className="flex items-start gap-2 text-sm text-red-800 dark:text-red-400 py-2">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>{topPeopleError}</span>
                 </div>
               )}
               {importError && (
-                <div className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400 py-2">
+                <div className="flex items-start gap-2 text-sm text-red-800 dark:text-red-400 py-2">
                   <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   <span>{importError}</span>
                 </div>
@@ -512,11 +470,11 @@ export function PeopleExplorer() {
                             {p.name}
                           </p>
                           {isImporting ? (
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
                               Loading profile…
                             </p>
                           ) : p.knownForDept ? (
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
                               {p.knownForDept}
                             </p>
                           ) : null}

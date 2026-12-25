@@ -216,9 +216,8 @@ beforeEach(() => {
     unobserve() { room.observers.delete(this.own); }
     disconnect() { room.observers.delete(this.own); }
   });
-  // A person who asked for less motion. jsdom itself answers that motion is
-  // welcome, and the effect of a Random Pick then asks for a canvas, which
-  // jsdom does not have.
+  // A person who asked for less motion: the opening shot of a Random Pick is
+  // drawn with the Web Animations API, which jsdom does not have.
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   const realStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
@@ -663,6 +662,50 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
       expect(view()).toEqual(left);
       await server.answer();
       expect(view()).toEqual(left);
+    });
+
+    describe('with its opening shot', () => {
+      const shot = () => document.querySelector('.opening-shot');
+      beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: true })); });
+      afterEach(() => { Reflect.deleteProperty(Element.prototype, 'animate'); });
+
+      // A shot that plays and does not come to its end by itself.
+      const playForever = () => {
+        const running = { cancel: () => {}, finished: new Promise(() => {}) };
+        Element.prototype.animate = () => running as unknown as Animation;
+      };
+
+      // jsdom has no `animate`, so the shot fails at its first step.
+      it('does not leave the pane covered when the shot cannot be drawn', async () => {
+        const failed = vi.spyOn(console, 'error').mockImplementation(() => {});
+        open(mode);
+        fireEvent.click(button());
+        await act(async () => {});
+        expect(failed).toHaveBeenCalledOnce();
+        expect(shot()).toBeNull();
+        expect(openTitle()).toBe(title(73));
+      });
+
+      it('takes the shot away with its title, for good', () => {
+        playForever();
+        open(mode);
+        fireEvent.click(button());
+        expect(shot()).not.toBeNull();
+        clickRow(75);
+        expect(shot()).toBeNull();
+        clickRow(73);
+        expect(openTitle()).toBe(title(73));
+        expect(shot()).toBeNull();
+      });
+
+      it('takes the shot away at once at a click on it, and leaves its title open', () => {
+        playForever();
+        open(mode);
+        fireEvent.click(button());
+        fireEvent.click(shot()!);
+        expect(shot()).toBeNull();
+        expect(openTitle()).toBe(title(73));
+      });
     });
 
     describe('refused by the server', () => {

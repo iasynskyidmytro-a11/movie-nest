@@ -7,12 +7,9 @@ interface VhsOverlayProps {
   onMidpoint?: () => void;
   onComplete: () => void;
   duration?: number;
-  // Covers its nearest positioned ancestor, with that ancestor's corner
-  // radius, instead of the whole window.
-  contained?: boolean;
 }
 
-export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained = false }: VhsOverlayProps) {
+export function VhsOverlay({ onMidpoint, onComplete, duration = 900 }: VhsOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef = useRef<number | undefined>(undefined);
   const startTimeRef = useRef<number>(0);
@@ -24,11 +21,9 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained =
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Low resolution for VHS feel + performance. A contained overlay takes
-    // its share of the window's, so its grain is as coarse.
-    const box = contained ? canvas.getBoundingClientRect() : null;
-    const W = box ? Math.max(1, Math.round((480 * box.width) / window.innerWidth)) : 480;
-    const H = box ? Math.max(1, Math.round((270 * box.height) / window.innerHeight)) : 270;
+    // Low resolution for VHS feel + performance.
+    const W = 480;
+    const H = 270;
     canvas.width = W;
     canvas.height = H;
 
@@ -103,14 +98,8 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const overlay = (
-    <div
-      style={
-        contained
-          ? { position: 'absolute', inset: 0, borderRadius: 'inherit', overflow: 'hidden', pointerEvents: 'none' }
-          : { position: 'fixed', inset: 0, zIndex: 99999, pointerEvents: 'none' }
-      }
-    >
+  return createPortal(
+    <div style={{ position: 'fixed', inset: 0, zIndex: 99999, pointerEvents: 'none' }}>
       <canvas
         ref={canvasRef}
         style={{
@@ -130,8 +119,7 @@ export function VhsOverlay({ onMidpoint, onComplete, duration = 900, contained =
             'repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.1) 3px, rgba(0,0,0,0.1) 4px)',
         }}
       />
-    </div>
+    </div>,
+    document.body,
   );
-
-  return contained ? overlay : createPortal(overlay, document.body);
 }

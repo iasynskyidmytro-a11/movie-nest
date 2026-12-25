@@ -318,11 +318,14 @@ export function FrameSwitcher({ frames, onToggleText, onToggleHidden, onSave, sa
   );
 }
 
-// A second row of four frames, in a window where it scrolls nothing. Measured
-// on a library of 421 titles: from 1780px of width the text column keeps its
-// 40rem, and from 1530px of height the longest of them still fits - also in the
-// Top 100, whose panes are lower than those of /nest. Elsewhere the row is not
-// displayed, and its pictures (`loading="lazy"`) are not fetched.
+// A second row of four frames, in a window with room for it. From 1780px of
+// width the text column keeps its 40rem. From 1530px of height a pane with both
+// rows scrolls only under a description of more than 760 characters, or of 300
+// where every card is full as well (a dozen actors, seven companies, a tagline of
+// two lines): measured with titles of 2 to 104 characters, also in the Top 100,
+// whose panes are lower than those of /nest. Measure again after changing what
+// stands above the row or beside it. Elsewhere the row is not displayed, and its
+// pictures (`loading="lazy"`) are not fetched.
 const SECOND_ROW = 'hidden [@media(min-width:1780px)_and_(min-height:1530px)]:block';
 
 // The Frames card under the info cards: four frames side by side (see

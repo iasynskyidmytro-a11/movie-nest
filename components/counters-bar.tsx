@@ -295,7 +295,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                     <div className="flex items-center gap-3 flex-wrap">
                         <div className="flex items-center gap-2 flex-1 basis-[34rem] flex-wrap min-w-0">
                         <Select value={currentValue} onValueChange={handleFilterValueChange}>
-                            <SelectTrigger className="w-44 bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 text-indigo-700 dark:text-amber-400 hover:border-indigo-400/50 dark:hover:border-amber-400/50 focus:ring-indigo-400/30 dark:focus:ring-amber-400/30 focus:ring-offset-0 overflow-hidden">
+                            <SelectTrigger className="w-44 bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 text-indigo-700 dark:text-amber-400 hover:border-indigo-700 dark:hover:border-amber-400/50 focus:ring-indigo-400/30 dark:focus:ring-amber-400/30 focus:ring-offset-0 overflow-hidden">
                                 <SelectValue>
                                     <span className="flex items-center gap-2 min-w-0">
                                         <currentOption.Icon className="w-4 h-4 shrink-0 text-indigo-700 dark:text-amber-400" />
@@ -344,9 +344,9 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                                 if (directorTooltipTimer.current) clearTimeout(directorTooltipTimer.current);
                                                 setDirectorTooltipOpen(false);
                                             }}
-                                            className={`w-44 justify-between bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-400/50 dark:hover:border-amber-400/50 overflow-hidden ${
+                                            className={`w-44 justify-between bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-700 dark:hover:border-amber-400/50 overflow-hidden ${
                                                 directorFilter
-                                                    ? 'text-indigo-700 dark:text-amber-400 border-indigo-500 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
+                                                    ? 'text-indigo-700 dark:text-amber-400 border-indigo-700 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
                                                     : 'text-gray-500 dark:text-zinc-400 hover:text-gray-600 dark:hover:text-zinc-300'
                                             }`}
                                         >
@@ -474,9 +474,9 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                                 if (starsTooltipTimer.current) clearTimeout(starsTooltipTimer.current);
                                                 setStarsTooltipOpen(false);
                                             }}
-                                            className={`w-44 justify-between bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-400/50 dark:hover:border-amber-400/50 overflow-hidden ${
+                                            className={`w-44 justify-between bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-700 dark:hover:border-amber-400/50 overflow-hidden ${
                                                 starsFilter
-                                                    ? 'text-indigo-700 dark:text-amber-400 border-indigo-500 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
+                                                    ? 'text-indigo-700 dark:text-amber-400 border-indigo-700 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
                                                     : 'text-gray-500 dark:text-zinc-400 hover:text-gray-600 dark:hover:text-zinc-300'
                                             }`}
                                         >
@@ -591,9 +591,9 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={genreOpen}
-                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-400/50 dark:hover:border-amber-400/50 overflow-hidden ${
+                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-700 dark:hover:border-amber-400/50 overflow-hidden ${
                                         genreFilter
-                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-500 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
+                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-700 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
                                             : 'text-gray-500 dark:text-zinc-400 hover:text-gray-600 dark:hover:text-zinc-300'
                                     }`}
                                 >
@@ -680,9 +680,9 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={yearOpen}
-                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-400/50 dark:hover:border-amber-400/50 overflow-hidden ${
+                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-700 dark:hover:border-amber-400/50 overflow-hidden ${
                                         yearFilter
-                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-500 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
+                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-700 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
                                             : 'text-gray-500 dark:text-zinc-400 hover:text-gray-600 dark:hover:text-zinc-300'
                                     }`}
                                 >
@@ -769,9 +769,9 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={franchiseOpen}
-                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-gray-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-400/50 dark:hover:border-amber-400/50 overflow-hidden ${
+                                    className={`w-44 justify-between bg-white dark:bg-zinc-800 border-indigo-400 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 hover:border-indigo-700 dark:hover:border-amber-400/50 overflow-hidden ${
                                         franchiseFilter != null
-                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-500 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
+                                            ? 'text-indigo-700 dark:text-amber-400 border-indigo-700 dark:border-amber-400 hover:text-indigo-800 dark:hover:text-amber-300'
                                             : 'text-gray-500 dark:text-zinc-400 hover:text-gray-600 dark:hover:text-zinc-300'
                                     }`}
                                 >
@@ -860,7 +860,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                             <Button
                                 variant="ghost"
                                 onClick={onResetAllFilters}
-                                className="text-gray-700 dark:text-zinc-400 bg-white dark:bg-transparent hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-700/50 px-1.5 text-xs border border-gray-300 dark:border-transparent"
+                                className="text-gray-700 dark:text-zinc-400 bg-white dark:bg-transparent hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-700/50 px-1.5 text-xs border border-indigo-400 dark:border-transparent"
                             >
                                 <X className="w-3 h-3 mr-0.5" />
                                 Reset
@@ -872,7 +872,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                             <TooltipProvider>
                                 <Tooltip>
                                     <TooltipTrigger aria-label="How Random Pick works">
-                                        <HelpCircle className="w-5 h-5 text-zinc-500 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors" />
+                                        <HelpCircle className="w-5 h-5 text-zinc-700 dark:text-zinc-400 hover:text-indigo-700 dark:hover:text-amber-400 transition-colors" />
                                     </TooltipTrigger>
                                     <TooltipContent
                                         side="left"
@@ -908,7 +908,7 @@ export function CountersBar({ media, filteredMedia, onPick, pickerMode, onPicker
                                 onClick={() => void handleRandomMovie()}
                                 disabled={pickerPool.length === 0}
                                 aria-disabled={isSelecting}
-                                className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease,scale_0.12s_ease-out,translate_0.12s_ease-out,opacity_0.12s_ease-out_0.25s] active:scale-[0.96] active:translate-y-0.5 motion-reduce:active:scale-none motion-reduce:active:translate-none aria-disabled:opacity-50 relative overflow-hidden group"
+                                className="border border-gray-300 dark:border-0 bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500 [transition:background-color_0.5s_ease,scale_0.12s_ease-out,translate_0.12s_ease-out,opacity_0.12s_ease-out_0.25s] active:scale-[0.96] active:translate-y-0.5 motion-reduce:active:scale-none motion-reduce:active:translate-none aria-disabled:opacity-50 relative overflow-hidden group"
                             >
                                 <motion.div
                                     className="absolute inset-0 bg-indigo-600 dark:bg-amber-300 transform origin-left transition-none"

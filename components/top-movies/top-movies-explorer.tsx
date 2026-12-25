@@ -7,7 +7,6 @@ import { Container } from '@/components/ui/container';
 import {
   Loader2,
   AlertCircle,
-  Trophy,
   ChevronLeft,
   ChevronRight,
   Calendar,
@@ -296,10 +295,7 @@ function TopMoviesExplorerContent() {
           100 is as high as the room there is (min-h-0), its panes scroll. */}
       <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 100 ? 'min-h-0' : ''}`}>
         <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0 [@media(max-height:1080px)]:mb-2">
-          <h1 className="flex items-center gap-2 mr-1 text-2xl font-bold text-gray-900 dark:text-white select-none">
-            <Trophy className="w-7 h-7 text-indigo-700 dark:text-amber-400" />
-            Top
-          </h1>
+          <h1 className="sr-only">Top</h1>
           <MediaTypeToggle
             mediaType={mediaType}
             onChange={(m) => setQueryParams({ mediaType: m })}
@@ -403,7 +399,7 @@ function ModeToggle({
   const SecondaryIcon = mediaType === 'movie' ? Calendar : Clock;
 
   return (
-    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-gray-100/60 dark:bg-zinc-800/40">
+    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-white/80 dark:bg-zinc-800/40">
       <ToggleButton
         active={mode === 'all-time'}
         onClick={() => onChange('all-time')}
@@ -428,7 +424,7 @@ function SizeToggle({
   onChange: (size: SizeKey) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-gray-100/60 dark:bg-zinc-800/40">
+    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-white/80 dark:bg-zinc-800/40">
       <ToggleButton
         active={size === 10}
         onClick={() => onChange(10)}
@@ -510,7 +506,7 @@ function YearPicker({
   return (
     <div
       className={
-        'inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 backdrop-blur-sm shadow-sm p-1 transition-opacity duration-150 ' +
+        'inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60 backdrop-blur-sm shadow-sm p-1 transition-opacity duration-150 ' +
         (disabled ? 'opacity-40 cursor-not-allowed' : '')
       }
       aria-disabled={disabled || undefined}

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { MediaList } from "@/components/media-list";
 import { MediaDetails } from "@/components/media-details";
 import { CountersBar } from "@/components/counters-bar";
-import { VhsOverlay } from "@/components/vhs-overlay";
+import { OpeningShot } from "@/components/opening-shot";
 import { useAnimation } from "@/contexts/animation-context";
 import { FilterType, MovieFromSearch, PickerMode, RecentWindow } from "@/types/movie";
 import { toast } from "@/hooks/use-toast";
@@ -425,19 +425,22 @@ export function Dashboard({ media, mode }: DashboardProps) {
         };
     }
 
-    // Random Pick opens its title at the click, and the effect of the theme
-    // switch plays over the pane meanwhile - only there, and only for a pick.
-    // `pickEffect` is the number of the effect that is playing, 0 for none: a
-    // pick made while one plays starts it over, and an effect that ends does
-    // not take a newer one away.
+    // Random Pick opens its title at the click, and the opening shot of that
+    // title plays over the pane meanwhile - only there, and only for a pick.
+    // Every pick has its number: one made while a shot plays starts it over, and
+    // a shot that ends does not take a newer one away.
     const { animationsEnabled } = useAnimation();
-    const [pickEffect, setPickEffect] = useState(0);
+    const [shot, setShot] = useState<{ pick: number; id: string } | null>(null);
+    const picksRef = useRef(0);
     function pickTitle(id: string) {
         const pick = beginOperation();
         pick.open(id);
-        if (animationsEnabled && isMotionWelcome()) setPickEffect(n => n + 1);
+        if (animationsEnabled && isMotionWelcome()) setShot({ pick: ++picksRef.current, id });
         return pick.putBack;
     }
+    // The shot belongs to its title: with another one open - the user's choice, or
+    // a pick the server refused - it is gone, also when that title is opened again.
+    if (shot && shot.id !== selectedId) setShot(null);
 
     // Lazy-fetch full details when selection changes and cache miss. Cancel
     // in-flight on rapid re-selection so only the latest target lands in the
@@ -1359,18 +1362,19 @@ export function Dashboard({ media, mode }: DashboardProps) {
                     />
                 </div>
                 {/* `relative rounded-2xl`: the box and the corners of the pane, for
-                    the effect of a Random Pick over it. */}
+                    the opening shot of a Random Pick over it. */}
                 <div className="relative rounded-2xl">
                     {hasHydrated && !isOpenTitleAwaited ? (
                         <MediaDetails item={selectedItem} mode={mode} isLibraryEmpty={isLibraryEmpty} onDelete={(id) => void handleDelete(id)} onUpdate={handleUpdate} onMove={(id, toWishlist) => void handleMove(id, toWishlist)} editMode={editMode !== null || pendingBulkOps > 0} />
                     ) : (
                         <div className="h-full bg-indigo-100/80 dark:bg-zinc-900/40 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-zinc-800/50" />
                     )}
-                    {pickEffect > 0 && (
-                        <VhsOverlay
-                            key={pickEffect}
-                            contained
-                            onComplete={() => setPickEffect(n => (n === pickEffect ? 0 : n))}
+                    {shot && (
+                        <OpeningShot
+                            pick={shot.pick}
+                            libraryId={shot.id}
+                            details={detailsCache.get(shot.id) ?? null}
+                            onComplete={() => setShot(current => (current === shot ? null : current))}
                         />
                     )}
                 </div>

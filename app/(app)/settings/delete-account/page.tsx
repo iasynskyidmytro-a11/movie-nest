@@ -69,37 +69,39 @@ export default async function DeleteAccountConfirmPage({
 
     return (
         <div className="flex flex-col h-full overflow-y-auto">
-            <Container className="px-4 sm:px-6 lg:px-8 [@media(max-height:1080px)]:max-w-[954px] pt-8 pb-10 max-w-2xl">
+            <Container className="px-4 sm:px-6 lg:px-8 [@media(max-height:1080px)]:max-w-[1200px] pt-8 pb-10 max-w-[75rem]">
 
-                <div className="flex items-center gap-3 mb-8">
-                    <AlertTriangle className="w-7 h-7 text-red-500 dark:text-red-400" />
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Delete Account</h1>
-                </div>
+                <div className="rounded-2xl border border-white/90 dark:border-zinc-700 bg-white/70 dark:bg-zinc-900 p-4 sm:p-6 flex flex-col gap-8">
+                    <div className="flex items-center gap-3">
+                        <AlertTriangle className="w-7 h-7 text-red-700 dark:text-red-400" />
+                        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Delete Account</h1>
+                    </div>
 
-                <div className="rounded-xl border border-red-200 dark:border-red-500/20 bg-white dark:bg-zinc-900 px-4 py-4">
-                    {blocked ? (
-                        <div className="flex flex-col gap-3">
-                            <p className="text-sm font-medium text-gray-800 dark:text-zinc-200">
-                                {BLOCKED_COPY[blocked].title}
-                            </p>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                {BLOCKED_COPY[blocked].text}
-                            </p>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                Signed in as <span className="font-semibold break-all">{user.email}</span>. Nothing has been deleted.
-                            </p>
-                            <div>
-                                <Link
-                                    href="/settings"
-                                    className="inline-block text-xs px-3 py-1.5 rounded-lg border border-gray-300 dark:border-zinc-700 text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
-                                >
-                                    Back to Settings
-                                </Link>
+                    <div className="rounded-xl border border-red-300 dark:border-red-500/40 bg-white dark:bg-zinc-800/60 px-4 py-4">
+                        {blocked ? (
+                            <div className="flex flex-col gap-3">
+                                <p className="text-sm font-medium text-gray-800 dark:text-zinc-200">
+                                    {BLOCKED_COPY[blocked].title}
+                                </p>
+                                <p className="text-xs text-zinc-700 dark:text-zinc-300">
+                                    {BLOCKED_COPY[blocked].text}
+                                </p>
+                                <p className="text-xs text-zinc-700 dark:text-zinc-300">
+                                    Signed in as <span className="font-semibold break-all">{user.email}</span>. Nothing has been deleted.
+                                </p>
+                                <div>
+                                    <Link
+                                        href="/settings"
+                                        className="inline-block text-xs px-3 py-1.5 rounded-lg border border-gray-300 dark:border-zinc-700 text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
+                                    >
+                                        Back to Settings
+                                    </Link>
+                                </div>
                             </div>
-                        </div>
-                    ) : (
-                        <DeleteAccountConfirm token={token} email={user.email} />
-                    )}
+                        ) : (
+                            <DeleteAccountConfirm token={token} email={user.email} />
+                        )}
+                    </div>
                 </div>
 
             </Container>

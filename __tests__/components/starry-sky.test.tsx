@@ -51,8 +51,9 @@ beforeEach(() => {
     });
     const nothing = () => {};
     const context = {
-        setTransform: nothing, clearRect: nothing, drawImage: nothing, beginPath: nothing, arc: nothing, lineTo: nothing, fill: nothing,
+        setTransform: nothing, clearRect: nothing, drawImage: nothing, fillRect: nothing, beginPath: nothing, arc: nothing, lineTo: nothing, fill: nothing,
         createRadialGradient: () => ({ addColorStop: nothing }),
+        createLinearGradient: () => ({ addColorStop: nothing }),
         createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
         putImageData: ({ data }: ImageData) => { pictures.push(createHash("sha256").update(data).digest("hex")); },
     };

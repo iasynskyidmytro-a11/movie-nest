@@ -95,10 +95,10 @@ toasts are the same everywhere.
 
 **Labels and buttons** - the same convention on all surfaces. What can
 still be done is an outline button; what is already so is a status label
-(`LibraryBadge`): a soft tinted pill with a check mark, no border and no
-solid fill, so that it cannot be taken for one more button. Nest is
-green, Planned is sky blue, in both themes. The one solid form is the
-small tag in the corner of a poster.
+(`LibraryBadge`): a solid round pill with white words, a check mark and no
+border, so that it cannot be taken for one more button. Nest is green,
+Planned is sky blue, in both themes. Over a poster it is a tinted bar on
+hover and a small tag in the corner.
 
 **The action row of an opened title that is not a library row** (the
 DeepDive window, the Top 100 pane) has two slots, Planned on the left
@@ -185,7 +185,7 @@ only one of them can be on at a time.
    the mark) or **Filtered** (everything shown). The choice is
    remembered with the rest of the view (§ 5a).
 3. Press **Random Pick**. One title opens at once and the list goes to
-   its page. Nothing waits for the server or for an animation.
+   its page. Neither waits for the server or for an animation.
 4. In Watchlist mode the picked title loses its mark, so it does not
    come up again until it is marked again. In Filtered mode nothing is
    written.
@@ -202,10 +202,24 @@ Rules:
   open and the page, unless the user has changed them since, and a toast
   says so.
 - The button is disabled when there is nothing to pick from.
-- While the picked title opens, the VHS effect of the theme switch plays
-  over the details pane - only there, only for a pick, and only when
-  animations are on and the browser does not ask for reduced motion. A
-  pick made while it plays starts it over.
+- **The opening shot.** The picked title comes in with a frame of the film
+  over the details pane - the user's own background of the title, else its
+  backdrop, else the colours of its poster - and the title in its middle.
+  One light crosses all the lines of the title at once, a star flares up on
+  the last letter of the top line, then the title goes to its place and the
+  page comes up around it: about 2.5 seconds, and the page is covered for
+  1.4 of them. It plays only there, only for a pick, and only when animations
+  are on and the browser does not ask for reduced motion.
+  - The dark theme has a golden light and black bars above and below the
+    frame; the light theme a neon blue light and bars in the colour of the
+    page. The title is white in both, so the frame is dimmed behind it.
+  - The shot alone waits for the details of the title and for the picture,
+    but no longer than 1.2 seconds from the click; then it goes on without
+    them.
+  - A click on the shot ends it, and so does opening another title. A pick
+    made while it plays starts it over.
+  - Nothing in the pane shifts or changes its size meanwhile
+    (`components/opening-shot.tsx`).
 
 ## 5. Filters and search
 
@@ -329,6 +343,10 @@ row back.
 The same details show on `/nest` and `/wishlist` (the right pane), in
 the Top 100 pane and in the DeepDive window.
 
+- **The title** is in the font of the system, 32px, and 27px on
+  screens up to 1080px tall. A long title gets smaller, by up to 3/8, to
+  keep to two lines where it can. On a phone the frame switcher stands
+  under it.
 - **Content**: a header with the title, the tagline and one line of
   facts (rating · year · type · runtime, or the number of seasons); a
   row of chips - Trailer, IMDb, Top 10, Franchise, More like this; then
@@ -352,8 +370,8 @@ the Top 100 pane and in the DeepDive window.
   shown as moved again and the page is refreshed from the server.
 - **The poster** is 420px wide and grows on `/nest`, `/wishlist` and the
   Top 100 where the pane has room to spare: up to 497px, with at least
-  40rem left for the text beside it, and only as far as nothing begins
-  to scroll (`lib/details-poster.ts`). Screens up to 1080px tall and the
+  40rem left for the text beside it, and only as far as it brings no
+  scroll to a pane, very long texts aside (`lib/details-poster.ts`). Screens up to 1080px tall and the
   DeepDive window keep 420px. The loading state follows the same rule.
 - **The background** of the pane is the title's TMDb backdrop
   (`lib/backdrop-background.ts`): it covers the surface, stays put while
@@ -432,7 +450,7 @@ links are listed.
 
 ## 7. Top
 
-`/top-movies` shows tops of movies and series. One bar: "Top", then
+`/top-movies` shows tops of movies and series. One bar:
 **Movies | Series**, the sort (movies only), the mode with its picker,
 and the size.
 
@@ -502,6 +520,10 @@ Rules:
 
 Rules:
 
+- **The person at the right stays until the user chooses another.**
+  Switching between the two tops, searching and emptying the search box
+  change only the list at the left. The first of the list opens by
+  itself only while nobody is chosen.
 - **Noise is left out of a filmography**: appearances as oneself, talk
   shows, award shows and "behind the scenes" entries; of the crew only
   authorship roles - Director, Creator, Writer, Screenplay, Story.
@@ -612,8 +634,9 @@ The pane of the open franchise:
   date and how far off it is, and can only go to Planned. A franchise of
   more than ten films gets lower rows.
 - **Add all missing**: "Add N missing to Planned" and "Add N missing to
-  Nest" add every released film that is in neither list, after a
-  confirmation. One toast reports the whole batch and has one **Undo**,
+  Nest" open a window with every released film that is in neither list, all
+  of them ticked; the user unticks the ones to leave out, and only the
+  ticked ones are added. A long list scrolls inside the window. One toast reports the whole batch and has one **Undo**,
   which reverses exactly the adds the server confirmed. What failed is
   named in the same toast and stays missing, so the buttons offer it
   again.
@@ -731,12 +754,21 @@ What the user sees:
   fades out and the stars get fewer; those stars never move. On the home page and on `/login`
   it lies behind the whole page and scrolls with it; the stars go around
   the texts, the buttons and the form, and the nebula fades out behind
-  them. The stars stand still. A passing mouse pushes the bright ones; they
-  flare up, slow down and stay where they stopped, until the page is loaded
-  again or the window changes its size. With the animations switched off,
-  or with reduced motion asked for by the system, they do not react to the
-  mouse. After sign-in a window with no room beside the panels shows the
-  plain colour.
+  them. After sign-in the sky is a still picture with small stars, so that it
+  does not draw the eye from the panels. On the pages before sign-in the
+  stars are larger and fewer, and a passing mouse pushes the bright ones;
+  they flare up, slow down and stay where they stopped, until the page is
+  loaded again or the window changes its size. With the animations
+  switched off, or with reduced motion asked for by the system, they do
+  not react to the mouse. In the light theme the sky after sign-in is a
+  dusk, because white stars do not show on the pale colour of the page; it
+  fades out under the panels like the nebula, so a text beside them or
+  near their edge needs a light ground of its own there. It also shows
+  through the edges of the translucent panels and takes contrast from what
+  is written there: a text of the usual size keeps at least 4.5:1 (WCAG AA)
+  against what really lies behind it, measured on the page in both themes;
+  the name of a shade does not answer that. After sign-in a window with no
+  room beside the panels shows the plain colour.
 - **The lists look alike on four pages** - `/nest`, `/wishlist`,
   `/franchises` and the Top 100: the pane, the search field with the
   count ("214 in Nest", or "150 / 214 in Nest" when trimmed), icon

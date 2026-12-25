@@ -308,7 +308,7 @@ export function MovieSearch() {
 
         {/* Panel: results/placeholder. Bulk-import lives on /transfer; this
             page is for one-off search-driven discovery only. */}
-        <div className="mt-3 [@media(min-height:1081px)]:mt-5 flex-1 min-h-0 flex flex-col bg-white/10 dark:bg-zinc-900/40 backdrop-blur-md rounded-2xl border border-white/20 dark:border-zinc-800/50 p-3">
+        <div className="mt-3 [@media(min-height:1081px)]:mt-5 flex-1 min-h-0 flex flex-col bg-white/70 dark:bg-zinc-900/40 backdrop-blur-md rounded-2xl border border-white/90 dark:border-zinc-800/50 p-3">
           {/* Shown only while library status is unknown (prefetch failed).
               Results and DiscoverTrending stay usable read-only; the handler
               guards block Add actions. With the empty default arrays the

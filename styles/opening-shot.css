@@ -1,0 +1,119 @@
+/* The opening shot of a Random Pick (components/opening-shot.tsx). In the light theme
+   it has the colours of the dusk beside the panels and a neon blue light. Its title is
+   white in both themes, so what lies behind it is never pale. The rules stand outside
+   every cascade layer, so they win over the Tailwind classes that the copies of the
+   title keep from the title itself. */
+.opening-shot {
+    --shot-ground: linear-gradient(#3d4c9f, #7079c8);
+    --shot-glow: radial-gradient(ellipse at 50% 30%, #7c83d8, #3d4c9f 75%);
+    --shot-shade: radial-gradient(ellipse 75% 60% at 50% 50%, rgb(30 34 100 / .74), rgb(30 34 100 / .3) 75%, rgb(30 34 100 / .34));
+    --shot-shadow: rgb(30 27 90 / .6);
+    --shot-bar: #dbe4ff;
+    --shot-light: #22d3ee;
+    --shot-light-near: rgb(165 243 252 / .9);
+    --shot-light-far: rgb(14 165 233 / .95);
+    --shot-star: #ecfeff;
+    --shot-star-halo: rgb(34 211 238 / .7);
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+}
+
+.dark .opening-shot {
+    --shot-ground: #09090b;
+    --shot-glow: radial-gradient(ellipse at 50% 30%, #312e81, #09090b 75%);
+    --shot-shade: radial-gradient(ellipse 75% 60% at 50% 50%, rgb(0 0 0 / .55), rgb(0 0 0 / .2) 70%, rgb(0 0 0 / .45));
+    --shot-shadow: rgb(0 0 0 / .55);
+    --shot-bar: #000;
+    --shot-light: #fcd34d;
+    --shot-light-near: rgb(255 251 235 / .75);
+    --shot-light-far: rgb(251 191 36 / .75);
+    --shot-star: #fffbeb;
+    --shot-star-halo: rgb(251 191 36 / .6);
+}
+
+/* Rounder than the pane: its edge would show through the corners of a light bar. */
+.opening-shot-frame {
+    position: absolute;
+    inset: 0;
+    border-radius: 20px;
+    overflow: hidden;
+    background: var(--shot-ground);
+}
+
+/* Without a picture of the title: a plain glow. */
+.opening-shot-picture {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: var(--shot-glow) center top / cover no-repeat;
+}
+
+/* A poster in place of a frame: only its colours. */
+.opening-shot-picture[data-soft] {
+    inset: -8%;
+    background-position: center;
+    filter: blur(36px) brightness(.75);
+}
+
+.opening-shot-shade {
+    position: absolute;
+    inset: 0;
+    background: var(--shot-shade);
+}
+
+.opening-shot-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 10%;
+    background: var(--shot-bar);
+}
+
+/* The title of the shot: a copy of the title of the page, and in it the copies
+   that lib/title-light.ts draws the light with. */
+.opening-shot-title {
+    position: absolute;
+    max-width: none;
+    transform-origin: 0 0;
+}
+
+/* A mask and a background end with the box: the room below keeps the tails of g, p
+   and y in the last line. */
+.opening-shot-white,
+.opening-shot-light {
+    position: absolute;
+    inset: 0 0 -.12em;
+    pointer-events: none;
+}
+
+.opening-shot-white {
+    color: #fff;
+    text-shadow: 0 2px 18px var(--shot-shadow);
+    mask-repeat: no-repeat;
+}
+
+.opening-shot-light {
+    color: transparent;
+    -webkit-background-clip: text;
+    background-clip: text;
+    background-repeat: no-repeat;
+    filter: drop-shadow(0 0 .1em var(--shot-light-near)) drop-shadow(0 0 .38em var(--shot-light-far));
+}
+
+/* The middle of the box is the point of the letter: the star, and a halo behind it. */
+.opening-shot-star {
+    position: absolute;
+    width: 1.7em;
+    height: 1.7em;
+    margin: -.85em;
+    opacity: 0;
+    pointer-events: none;
+    background: radial-gradient(circle closest-side, var(--shot-star-halo), transparent 92%);
+}
+.opening-shot-star svg {
+    position: absolute;
+    inset: .1em;
+    fill: var(--shot-star);
+}

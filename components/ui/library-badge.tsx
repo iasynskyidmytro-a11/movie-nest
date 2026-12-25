@@ -4,8 +4,8 @@ type LibraryBadgeState = "in-nest" | "in-wishlist";
 
 // All status badge styles live here; a new surface reuses a variant or
 // extends this table. Nest: green, Planned (wishlist): sky, in both themes.
-// A label must not read as a button: a tinted pill with a check mark, no
-// border or solid fill, in a slot as tall as the button it replaces, so a row
+// A label must not read as a button: a solid pill with a check mark and no
+// border, in a slot as tall as the button it replaces, so a row
 // does not jump when "Add" turns into it. Hover-overlay labels are a bar the
 // size of the "View Details" button below, so the status is not the loudest
 // thing on the card. `corner` is a small solid tag on a poster.
@@ -86,9 +86,11 @@ const TINTS = {
         nest:     "bg-emerald-500/35 text-white ring-1 ring-emerald-300/50 backdrop-blur-sm",
         wishlist: "bg-sky-500/35 text-white ring-1 ring-sky-300/50 backdrop-blur-sm",
     },
+    // Opaque: the pane of a title has a picture behind it, and a translucent tint
+    // fades into that.
     surface: {
-        nest:     "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-200",
-        wishlist: "bg-sky-600/15 text-sky-800 dark:bg-sky-400/20 dark:text-sky-200",
+        nest:     "bg-emerald-700 text-white dark:bg-emerald-800 dark:text-emerald-50",
+        wishlist: "bg-sky-700 text-white dark:bg-sky-800 dark:text-sky-50",
     },
 };
 

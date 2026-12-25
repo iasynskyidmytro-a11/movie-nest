@@ -14,7 +14,7 @@ export function MediaTypeToggle({
   onChange: (mediaType: MediaTypeKey) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-gray-100/60 dark:bg-zinc-800/40">
+    <div className="inline-flex rounded-lg border border-gray-200 dark:border-zinc-800 p-1 bg-white/80 dark:bg-zinc-800/40">
       <ToggleButton
         active={mediaType === 'movie'}
         onClick={() => onChange('movie')}

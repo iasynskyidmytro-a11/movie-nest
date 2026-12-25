@@ -107,7 +107,7 @@ export function NicknameForm({ initialNickname }: { initialNickname: string | nu
         <label htmlFor="nickname-input" className="text-sm font-medium text-gray-700 dark:text-zinc-300">
           Nickname
         </label>
-        <span className="text-xs text-zinc-400 dark:text-zinc-500 tabular-nums">
+        <span className="text-xs text-zinc-600 dark:text-zinc-400 tabular-nums">
           {value.length} / {NICKNAME_MAX}
         </span>
       </div>
@@ -119,7 +119,7 @@ export function NicknameForm({ initialNickname }: { initialNickname: string | nu
         disabled={saving}
         placeholder="Choose a display name"
         autoComplete="off"
-        className="bg-zinc-50 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-sm"
+        className="bg-zinc-50 dark:bg-zinc-900 border-zinc-300 dark:border-zinc-600 text-sm"
       />
       {error && <p className="text-xs text-red-500">{error}</p>}
       <div className="flex gap-2 mt-1">
