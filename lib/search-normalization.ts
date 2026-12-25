@@ -1,13 +1,15 @@
-// Diacritics-, case- and whitespace-insensitive comparison key for search and
-// filters. Every search call site should pass both the haystack and the
-// needle through it so matching stays consistent; stored data is never
-// changed. Punctuation aliases (curly quotes, dashes, primes) become ASCII,
+// Diacritics-, case- and whitespace-insensitive comparison key for the searches
+// and filters over lists that are already in the browser. Each of them passes
+// both the haystack and the needle through it so matching stays consistent;
+// stored data is never changed. A change here does not reach the searches in the
+// database: the people search has its rules in the SQL function
+// person_search_key(). Punctuation aliases (curly quotes, dashes, primes) become ASCII,
 // NFD + mark stripping removes accents (é→e, ñ→n), then lowercase, trim and
 // whitespace collapse.
 //
 // Memoized: the same titles and queries are re-normalized on every keystroke
 // (20K calls per keystroke for a 10K-item library). The cap bounds memory in
-// long-lived processes; clearing on overflow costs only recomputes.
+// a tab that stays open; clearing on overflow costs only recomputes.
 const NORMALIZE_CACHE = new Map<string, string>();
 const NORMALIZE_CACHE_LIMIT = 100_000;
 

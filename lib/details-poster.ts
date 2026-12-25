@@ -1,4 +1,4 @@
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 
 // The poster of the details pane: how wide its column is and which file it
 // shows. One place for the pane (components/media-details.tsx) and its loading

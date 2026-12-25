@@ -465,3 +465,25 @@ the small shadow and blur, breakpoints in px. `hover:` also answers to a tap.
   version 4 mixes the colours in another one, and the middle looks different.
 - A Tailwind class is weaker than any rule outside a cascade layer, whatever
   the selector of that rule (`app/globals.css`).
+
+## Next.js and React features that are left out
+
+**Decision.** Of what Next.js 16.5, React 19 and Motion 15 offer, the
+features below are not used. They were weighed against the code of the
+app, and a new feature is not a reason by itself.
+
+| Left out | Why |
+|---|---|
+| `LazyMotion` with features loaded later | It would take about 41 KB gzip off the first JavaScript of a page (342 KB on `/nest`). When the file with the features does not arrive, everything that starts at opacity 0 stays invisible for good: the sign-in form, the rows of the list, the panel of details |
+| `LazyMotion` with features loaded at once | About 5 KB less, for a change in every component that animates |
+| `framer-motion/async` in place of `framer-motion` | About 15 KB less. The documentation of Motion does not name this entry, and until the code of `layout` has arrived a row that is removed makes the list jump |
+| The package `motion` in place of `framer-motion` | About 14 KB less. It is a new dependency, and it loads `layout` later as well, with the same jump |
+| View Transitions | They do not run on browser Back and Forward, by default clicks are lost while one plays, and framer-motion already does this work |
+| `Activity` for the tabs of a person | It would keep the filters and the scroll of a hidden tab, which nobody has missed |
+| `useOptimistic`, `useActionState`, `ref` as a prop | A rewrite of working, tested code that a person using the app would not notice |
+| Pages without `loading.tsx` | React keeps a skeleton for about 300 ms once it is shown, but on a slow network it is what answers a click at once |
+| Experimental flags (`inlineCss`, `turbopackChunking` and others) | Their gain does not pay for a build that can change with any update |
+
+**Implications.** `motion` is imported from `framer-motion`, which loads all
+of its features at once. A feature of this list is taken up again when a
+measured problem asks for it, or when the reason beside it no longer holds.

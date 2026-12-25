@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Bookmark, Heart, Loader2, PackagePlus, Star } from "lucide-react";
-import { buildPosterUrl } from "@/lib/tmdb";
+import { buildPosterUrl } from "@/lib/tmdb-image";
 import { performLibraryAction, UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
 import { IN_NEST_TINT_SOFT, IN_WISHLIST_TINT_SOFT } from "@/lib/library-tint";
 import { Button } from "@/components/ui/button";

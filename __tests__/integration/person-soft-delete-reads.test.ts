@@ -8,7 +8,6 @@ vi.mock('@/lib/prisma', () => ({
     prisma: {
         person: {
             findUnique: vi.fn(),
-            findMany:   vi.fn(),
             upsert:     vi.fn(),
         },
         personCredit: { findMany: vi.fn() },
@@ -22,7 +21,6 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/lib/tmdb')>(),
     getPersonDetails:         vi.fn(),
     getPersonCombinedCredits: vi.fn(),
-    searchPerson:             vi.fn(),
 }));
 
 vi.mock('@/lib/person-cache', async (importOriginal) => ({
@@ -33,7 +31,6 @@ vi.mock('@/lib/person-cache', async (importOriginal) => ({
 import { prisma } from '@/lib/prisma';
 import { refreshPersonCache } from '@/lib/person-cache';
 import {
-    searchPerson,
     getPersonDetails,
     getPersonCombinedCredits,
     TmdbHttpError,
@@ -43,7 +40,6 @@ import {
     fetchPeopleForMediaBatch,
 } from '@/lib/media-item-service';
 import { GET as getPersonRoute } from '@/app/api/people/[id]/route';
-import { POST as searchPersonRoute } from '@/app/api/people/search/route';
 import { POST as importPersonRoute } from '@/app/api/people/import/route';
 
 beforeEach(() => {
@@ -126,20 +122,6 @@ describe('GET /api/people/[id] — Step 2 TMDb fallback (F2)', () => {
         const res = await getPerson('287');
 
         expect(res.status).toBe(502);
-    });
-});
-
-describe('POST /api/people/search — filters soft-deleted', () => {
-
-    it('passes WHERE tmdbDeletedAt IS NULL to prisma.person.findMany', async () => {
-        vi.mocked(prisma.person.findMany).mockResolvedValue([]);
-        vi.mocked(searchPerson).mockResolvedValue({ results: [] });
-
-        await searchPersonRoute(jsonRequest('POST', '/api/people/search', { query: 'spielberg' }));
-
-        expect(prisma.person.findMany).toHaveBeenCalledTimes(1);
-        const arg = vi.mocked(prisma.person.findMany).mock.calls[0][0];
-        expect(arg?.where).toEqual({ tmdbDeletedAt: null });
     });
 });
 

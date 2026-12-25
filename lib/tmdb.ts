@@ -14,7 +14,6 @@ import type {
 } from '@/types/tmdb';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
-const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
 // Thrown by `tmdbFetchInner` on every non-2xx response (after retries for
 // transient ones). Callers check `err instanceof TmdbHttpError &&
@@ -302,20 +301,6 @@ export async function fetchTvChanges(opts: {
   return tmdbFetch(
     `/tv/changes?start_date=${opts.start_date}&end_date=${opts.end_date}&page=${page}`,
   );
-}
-
-// Works for any TMDB image path despite the name: posters, profile photos and
-// backdrops share one CDN and size grammar. Sizes: `'w92'` list-row
-// thumbnails, `'w300'` the smallest backdrop, `'w1280'` a wide backdrop
-// banner (backdrops only), `'original'` full resolution.
-export type PosterSize = 'w92' | 'w154' | 'w185' | 'w300' | 'w342' | 'w500' | 'w780' | 'w1280' | 'original';
-
-export function buildPosterUrl(
-  path: string | null | undefined,
-  size: PosterSize = 'w500',
-): string | undefined {
-  if (!path) return undefined;
-  return `${TMDB_IMAGE_BASE}/${size}${path}`;
 }
 
 export async function getMovieVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {

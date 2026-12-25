@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, ImageOff, Images, Loader2, Pin, RotateCcw } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { dropDuplicatePosters } from '@/lib/poster-dedupe';
 
 // A title's frames on the details pane (/nest, /wishlist):

@@ -87,7 +87,9 @@ No synonyms ("collection", "library entry", "catalog item").
   - `lib/tmdb.ts` and `lib/tmdb-enrichment.ts` — every TMDB call.
   - `lib/auth.ts`, `lib/request-security.ts`, `lib/rate-limit.ts` for
     auth-adjacent work.
-  - `lib/search-normalization.ts` for diacritics-insensitive search.
+  - `lib/search-normalization.ts` for diacritics-insensitive search in a
+    list that is already in the browser; a search in the database does it
+    in SQL (`DATABASE.md`, "The catalog as a search corpus").
   - `hooks/`, `components/ui/*`, Radix primitives for UI building blocks.
 
 ## 3. Layer ownership
@@ -210,7 +212,8 @@ Don't hardcode values the project already centralizes:
 | Env vars | `lib/env.ts` - validates the required ones at startup; import from it in new code. (Not a hard rule in the existing code: `lib/tmdb.ts`, `lib/auth.ts`, `lib/mailer.ts`, `proxy.ts` and a few others read `process.env` directly.) |
 | A Prisma client | `lib/create-prisma-client.ts` - the only place that makes one; the code of the app uses the client of `lib/prisma.ts` |
 | Rate limits | `lib/rate-limit.ts` (+ `lib/rate-limit-postgres.ts`, the production store) |
-| TMDB endpoints / image base | `lib/tmdb.ts` |
+| TMDB endpoints | `lib/tmdb.ts` |
+| TMDB image base and sizes | `lib/tmdb-image.ts` (apart, because client components import it) |
 | Cache TTLs | With their owners: `lib/person-cache.ts`, `lib/media-item-service.ts`, `lib/movie-collection-service.ts` - the constants are named in `DATABASE.md`, "Cache TTL policy". **Hard cap: 180 days** — TMDb API ToU §1.C |
 | Allowed origin | `NEXT_PUBLIC_APP_URL` |
 | Public route allowlists | `proxy.ts` |

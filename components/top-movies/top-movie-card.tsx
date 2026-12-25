@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { performLibraryAction } from '@/lib/library-actions';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import {
   Loader2,
   Star,

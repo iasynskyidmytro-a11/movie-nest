@@ -5,7 +5,6 @@ import {
   getMovieVideos,
   getTVVideos,
   pickBestTrailer,
-  buildPosterUrl,
   searchMovieByTitle,
   searchTvByTitle,
   fetchMediaImages,
@@ -13,6 +12,7 @@ import {
   fetchRecommendations,
   TmdbHttpError,
 } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { addPosterFingerprints } from '@/lib/poster-fingerprint';
 import {
   enrichmentFieldsForMovie,

@@ -31,7 +31,7 @@ import { LibraryBadge } from "@/components/ui/library-badge";
 import type { CollectionPayload } from "@/types/collection";
 import { useDeepDive } from "@/contexts/deep-dive-context";
 import { PosterPickerModal } from "@/components/poster-picker-modal";
-import { buildPosterUrl } from "@/lib/tmdb";
+import { buildPosterUrl } from "@/lib/tmdb-image";
 import { backdropBackground } from "@/lib/backdrop-background";
 import { POSTER_COLUMN, POSTER_COLUMN_FIXED, POSTER_SIZES, POSTER_SIZES_FIXED, posterSrcSet } from "@/lib/details-poster";
 import { useBackdropFrames, FrameSwitcher, FramesCard, FramesGallery } from "@/components/backdrop-frames";

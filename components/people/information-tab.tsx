@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Film, Tv } from 'lucide-react';
 import type { TLibraryStatus } from '@/types/library-status';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { formatPersonDate, personAge } from '@/lib/format-person-dates';
 import { wireToStatus } from '@/components/people/people-types';
 import type { PersonDetails, CastCredit, CrewCredit } from '@/components/people/people-types';

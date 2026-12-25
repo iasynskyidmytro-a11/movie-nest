@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { buildPosterUrl, type PosterSize } from '@/lib/tmdb';
+import { buildPosterUrl, type PosterSize } from '@/lib/tmdb-image';
 
 // Fingerprints of TMDb posters, so the poster picker can hide the same
 // poster uploaded more than once (lib/poster-dedupe.ts compares them).

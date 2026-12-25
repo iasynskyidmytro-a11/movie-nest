@@ -8,7 +8,7 @@ import {
     User as UserIcon,
 } from "lucide-react";
 import Image from "next/image";
-import { buildPosterUrl } from "@/lib/tmdb";
+import { buildPosterUrl } from "@/lib/tmdb-image";
 
 export interface PreviewMovie {
     title: string;

@@ -34,7 +34,10 @@ export async function POST(request: Request) {
     // Step 1 - early return if cached and live. A soft-deleted row (TMDb
     // answered 404 earlier) falls through to a fresh fetch, so a TMDb-side
     // restore recovers it via the upsert below.
-    const existing = await prisma.person.findUnique({ where: { tmdbPersonId } });
+    const existing = await prisma.person.findUnique({
+      where: { tmdbPersonId },
+      omit:  { searchName: true },
+    });
     if (existing && !existing.tmdbDeletedAt) {
       return NextResponse.json({ person: existing });
     }
@@ -52,6 +55,7 @@ export async function POST(request: Request) {
     const now = new Date();
     const person = await prisma.person.upsert({
       where: { tmdbPersonId },
+      omit:  { searchName: true },
       update: { tmdbDeletedAt: null },
       create: {
         tmdbPersonId: details.id,

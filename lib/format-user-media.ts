@@ -14,7 +14,7 @@
 import type { Prisma } from '@prisma/client';
 import { buildLibraryId } from '@/lib/library-id';
 import { parseCollectionJson, type ProjectedPeople } from '@/lib/media-item-service';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { prisma } from '@/lib/prisma';
 import { getReleasedCollectionParts, type MovieCollectionPart } from '@/lib/movie-collection-service';
 import type { CollectionJson } from '@/types/movie';

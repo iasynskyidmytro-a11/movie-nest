@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ArrowRight, Bookmark, Film, Heart, Info, Loader2, Star } from 'lucide-react';
 import { performLibraryAction } from '@/lib/library-actions';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 import { LibraryBadge } from '@/components/ui/library-badge';
 import { formatRevenue } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';

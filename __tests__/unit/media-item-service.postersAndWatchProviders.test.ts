@@ -18,8 +18,11 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tmdb')>(),
   fetchMediaImages:    vi.fn(),
   fetchWatchProviders: vi.fn(),
-  // Gives no address, so no poster thumbnail is downloaded for a fingerprint.
-  buildPosterUrl:      vi.fn(),
+}));
+
+// Gives no address, so no poster thumbnail is downloaded for a fingerprint.
+vi.mock('@/lib/tmdb-image', () => ({
+  buildPosterUrl: vi.fn(),
 }));
 
 import type { MediaItem } from '@prisma/client';

@@ -2,7 +2,7 @@
 
 import { memo } from 'react';
 import { Loader2, Check } from 'lucide-react';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { buildPosterUrl } from '@/lib/tmdb-image';
 
 // One tile of the poster picker grid, shared by `poster-picker-modal.tsx`
 // and `franchises/franchise-poster-picker-modal.tsx`. Memoized so a click
