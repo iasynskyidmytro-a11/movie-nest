@@ -3,9 +3,10 @@ import { TEST_USER_EMAIL_DOMAIN } from "@/lib/test-database-guard";
 import { accountExists } from "./catalogue";
 import { lastLetterTo, signIn } from "./sign-in";
 import { expect, keepInside, test, type Page } from "./test";
+import { expectDarkAllAlong, GUEST_WITH_LIGHT_THEME, noteFrames } from "./theme";
 
 // Each of these tests ends its sessions, so each has an account of its own.
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: GUEST_WITH_LIGHT_THEME });
 
 type Cookies = Awaited<ReturnType<ReturnType<Page["context"]>["storageState"]>>;
 
@@ -27,13 +28,24 @@ async function signInAt(page: Page, email: string): Promise<void> {
     await page.goto("/login");
     await signIn(page, email);
     await expect(page.getByRole("heading", { name: "Your Nest is empty" })).toBeVisible();
+    // The theme the user has chosen, whatever the pages before the sign-in look like.
+    await expect(page.locator("html")).toHaveClass("light");
+}
+
+/** The sign-in page after a session has ended: dark all along, with the light theme still saved. */
+async function expectSignInPage(page: Page): Promise<void> {
+    await expect(page).toHaveURL("/login");
+    await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
+    await expectDarkAllAlong(page, "/login");
 }
 
 test("a session ended from another browser is over at the next click, and so is every one after the sign-out from all devices", async ({ page, browser }) => {
     const email = `sessions@${TEST_USER_EMAIL_DOMAIN}`;
-    const context = await browser.newContext({ userAgent: devices["Desktop Firefox"].userAgent });
+    const context = await browser.newContext({ userAgent: devices["Desktop Firefox"].userAgent, storageState: GUEST_WITH_LIGHT_THEME });
     await keepInside(context);
     const other = await context.newPage();
+    await noteFrames(page);
+    await noteFrames(other);
     await signInAt(page, email);
     await signInAt(other, email);
     const endedAlone = await context.storageState();
@@ -45,16 +57,16 @@ test("a session ended from another browser is over at the next click, and so is 
 
     // A click inside the open app, which does not load the page anew.
     await other.getByRole("link", { name: "Planned", exact: true }).click();
-    await expect(other).toHaveURL("/login");
+    await expectSignInPage(other);
     await expectRefused(browser, endedAlone);
 
     await signInAt(other, email);
     const endedWithAll = await page.context().storageState();
     await page.getByRole("button", { name: "Sign out from all devices" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out everywhere" }).click();
-    await expect(page).toHaveURL("/login");
+    await expectSignInPage(page);
     await other.getByRole("link", { name: "Planned", exact: true }).click();
-    await expect(other).toHaveURL("/login");
+    await expectSignInPage(other);
     await expectRefused(browser, endedWithAll);
     await context.close();
 });

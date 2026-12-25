@@ -1,5 +1,6 @@
 import { resetLibrary } from "./catalogue";
 import { expect, inEveryBrowser, test, type Locator, type Page } from "./test";
+import { expectDarkAllAlong, framesOf, GUEST_WITH_LIGHT_THEME, noteFrames } from "./theme";
 
 /** Exceptions and errors in the console: a failed hydration, a blocked script, a request that was refused. */
 function errorsOf(page: Page): string[] {
@@ -82,4 +83,59 @@ test.describe("a guest", inEveryBrowser, () => {
             expect(errors).toEqual([]);
         });
     }
+});
+
+// What a visitor sees before the app's own script has run, and in the one frame
+// after a link, takes a browser: it is over before the page is ready.
+test.describe("a guest with the light theme saved", inEveryBrowser, () => {
+    test.use({ storageState: GUEST_WITH_LIGHT_THEME });
+    test.beforeEach(({ page }) => noteFrames(page));
+
+    for (const path of ["/", "/login", "/login/link"]) {
+        test(`${path} is dark before its scripts are there and stays dark`, async ({ page }) => {
+            let release = () => {};
+            const held = new Promise<void>((resolve) => { release = resolve; });
+            await page.route("**/_next/static/**/*.js", async (route) => {
+                await held;
+                await route.continue();
+            });
+            await page.goto(path, { waitUntil: "domcontentloaded" });
+            await expect(page.locator("html")).toHaveClass("dark");
+            await expect(page.locator("body")).toHaveCSS("background-color", "rgb(20, 20, 20)");
+
+            let hydrated = page.waitForResponse("**/api/auth/session");
+            release();
+            await hydrated;
+            await expectDarkAllAlong(page, path);
+
+            hydrated = page.waitForResponse("**/api/auth/session");
+            await page.reload();
+            await hydrated;
+            await expectDarkAllAlong(page, path);
+        });
+    }
+
+    test("links and Back: the home page and the sign-in page have no light frame, the terms and the privacy policy stay light", async ({ page }) => {
+        const hydrated = page.waitForResponse("**/api/auth/session");
+        await page.goto("/terms");
+        await hydrated;
+        await expect(page.locator("html")).toHaveClass("light");
+
+        await page.getByRole("link", { name: "Back to Home" }).click();
+        await expect(page.getByRole("link", { name: "Create your Nest" })).toBeVisible();
+        await expectDarkAllAlong(page, "/");
+        await page.getByRole("link", { name: "Create your Nest" }).click();
+        await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
+        await expectDarkAllAlong(page, "/login");
+
+        await page.getByRole("contentinfo").getByRole("link", { name: "Privacy Policy" }).click();
+        await expect(page.getByRole("heading", { name: "Privacy Policy" }).first()).toBeVisible();
+        await expect(page.locator("html")).toHaveClass("light");
+        await page.goBack();
+        await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
+        await expectDarkAllAlong(page, "/login");
+
+        // The notes of the first page are still there, so no step loaded a page anew.
+        expect((await framesOf(page, "/terms")).light).toBeGreaterThan(0);
+    });
 });

@@ -708,7 +708,13 @@ What the user sees:
 
 - **Theme and animations**: dark by default, no "system" theme; the user
   can switch animations off for the whole app. Both toggles are in the
-  header.
+  header. The home page, `/login` and the pages under it are always dark,
+  from the first frame. That changes nothing about the theme the user has
+  chosen: it stays saved and is back on every other page, `/terms` and
+  `/privacy` among them. An address under `/login/` that does not exist
+  shows the 404 page, which is black in both themes and becomes a dark
+  page only when its scripts run: with the light theme saved, the mouse
+  cursor is the light one until then.
 - **One toast at a time**: a new toast replaces the one on screen.
 - **The background and the VHS overlay** are pure visual layers with no
   state of the app.
@@ -738,8 +744,8 @@ What the user sees:
   and "help". Over clickable things it has to be a hand, and nothing is
   drawn next to the arrow - a picture beside the mouse reads as
   "loading". Text fields keep the system text cursor. Two sets, by
-  theme; the home page forces the dark theme, so it always shows the
-  dark set. Pictures: `styles/cursors/`. Rules: the last section of
+  theme; the pages that are always dark show the dark set. Pictures:
+  `styles/cursors/`. Rules: the last section of
   `app/globals.css`, which maps every way a cursor keyword reaches an
   element here. A keyword it does not map (`cursor-grab`,
   `cursor-move`, ...) shows the system cursor until it is added there,

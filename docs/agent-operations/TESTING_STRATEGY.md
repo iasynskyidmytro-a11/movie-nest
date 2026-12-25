@@ -449,9 +449,11 @@ desktop it takes about half a minute, six to ten seconds of it before the first
 test. `npm run test:e2e:cross-browser` opens the same app in Firefox and WebKit,
 by hand only, about a minute and a half. It runs the tests marked
 `inEveryBrowser` (`test.ts`): those of what the engine of a browser can change -
-the pages, the list and its layout, the windows, the journey through the library.
-The sign-in, the sessions, the deletion of an account and browser Back are left to
-Chromium: they test the server, the cookies and the router of Next.js, and the
+the pages, the list and its layout, the windows, the journey through the library,
+and the theme of the home page and the sign-in pages: on a load, on a reload, by a
+link and by browser Back. The sign-in, the sessions and the deletion of an account,
+with the theme after a session has ended, and the library after browser Back are left
+to Chromium: they test the server, the cookies and the router of Next.js, and the
 sign-in emails of a run are limited. When a run is asked for: `AGENTS.md`,
 "Checks"; in Firefox and WebKit: `.claude/skills/task-verify/SKILL.md`, "Which
 checks".

@@ -43,12 +43,6 @@ describe("logOut - the normal case", () => {
 
         expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/login" });
     });
-
-    it("what must happen only on a real sign-out runs after the server step and before leaving the page", async () => {
-        await logOut("/", () => calls.push("callback"));
-
-        expect(calls).toEqual(["server", "callback", "signOut"]);
-    });
 });
 
 describe("logOut - the server could not end the session", () => {
@@ -59,13 +53,11 @@ describe("logOut - the server could not end the session", () => {
         ["429 - limited",                      429],
     ])("%s: NOT signed out - the cookie is left alone and the caller is told", async (_name, status) => {
         fetchMock.mockResolvedValue(answer(status));
-        const onEnded = vi.fn();
 
-        const result = await logOut("/", onEnded);
+        const result = await logOut("/");
 
         expect(result).toEqual({ ok: false, reason: "unavailable" });
         expect(signOut).not.toHaveBeenCalled();
-        expect(onEnded).not.toHaveBeenCalled();
         expect(assign).not.toHaveBeenCalled();
     });
 

@@ -14,7 +14,6 @@ import { useSession } from "next-auth/react";
 import { logOut } from "@/lib/log-out";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -46,7 +45,6 @@ export function Header() {
   const logOutInFlight = useRef(false);
   const { data: session } = useSession();
   const { animationsEnabled } = useAnimation();
-  const { setTheme } = useTheme();
 
   useEffect(() => {
     if (isMenuOpen) {
@@ -73,7 +71,7 @@ export function Header() {
     if (logOutInFlight.current) return;
     logOutInFlight.current = true;
     setIsLoggingOut(true);
-    const result = await logOut("/", () => setTheme("dark"));
+    const result = await logOut("/");
     if (result.ok) return;
 
     logOutInFlight.current = false;
