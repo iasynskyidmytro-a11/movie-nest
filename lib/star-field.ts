@@ -1,10 +1,11 @@
 import { skyLeftAt, type Box, type Veil } from "@/lib/sky-veil";
 import { TILE_STARS, TILE_HEIGHT, TILE_WIDTH } from "@/lib/star-tile";
 
-// The stars of the background. The bright ones stand still, a passing mouse pushes
-// them, and they slow down and stay where they stopped. They never enter a box: the
-// panels, the texts and the forms. Under a box lie only stars that never move, fewer
-// and fewer the less is left of the sky there. The faint stars never move either.
+// The stars of the background. The bright ones stand still. On the pages before
+// sign-in a passing mouse pushes them, and they slow down and stay where they
+// stopped. They never enter a box: the panels, the texts and the forms. Under a box
+// lie only stars that never move, fewer and fewer the less is left of the sky there.
+// The faint stars never move either.
 // Distances are CSS pixels, speeds are pixels in a sixtieth of a second.
 
 const PUSH_RADIUS = 110;
@@ -88,6 +89,8 @@ export interface StarField {
     top: number;
     boxes: readonly Box[];
     veil: Veil;
+    /** How many of the bright stars of the tile there are outside the boxes, 0 to 1. */
+    share: number;
     /** Sixtieths of a second since the mouse pushed a star. */
     sincePush: number;
 }
@@ -98,9 +101,10 @@ export function createStarField(
     top: number,
     boxes: readonly Box[],
     veil: Veil,
+    share: number,
 ): StarField {
     const field: StarField = {
-        stars: [], coveredStars: [], faintStars: [], width, height, top, boxes, veil, sincePush: SPACING_FADE,
+        stars: [], coveredStars: [], faintStars: [], width, height, top, boxes, veil, share, sincePush: SPACING_FADE,
     };
     field.stars = createBrightStars(field).filter((star) => !boxAt(star, boxes));
     placeStillStars(field);
@@ -121,26 +125,26 @@ export function moveBoxes(field: StarField, boxes: readonly Box[], veil: Veil) {
 function placeStillStars(field: StarField) {
     field.coveredStars = createBrightStars(field).filter((star) => boxAt(star, field.boxes));
     field.faintStars = FAINT_TILE.flatMap((star, index) => (
-        placesOf(star, index, field).map((place) => ({ ...star, ...place }))
+        placesOf(star, index, field, 1).map((place) => ({ ...star, ...place }))
     ));
 }
 
 function createBrightStars(field: StarField): Star[] {
     return TILE_STARS.flatMap(([x, y, radius], index) => (
-        placesOf({ x, y }, index, field).map((place) => (
+        placesOf({ x, y }, index, field, field.share).map((place) => (
             { ...place, vx: 0, vy: 0, radius, color: colorAt(index), glow: 0 }
         ))
     ));
 }
 
-/** Where a star of the tile is seen in the field: the tile is repeated. */
-function placesOf(star: Point, index: number, { width, height, top, boxes, veil }: StarField) {
+/** Where a star of the tile is seen in the field: the tile is repeated. `share` counts outside the boxes. */
+function placesOf(star: Point, index: number, { width, height, top, boxes, veil }: StarField, share: number) {
     // Steps of the golden ratio spread evenly over 0 to 1, so the stars thin out without holes.
     const rank = (index * 0.618034) % 1;
     const places: Point[] = [];
     for (let x = star.x; x <= width; x += TILE_WIDTH) {
         for (let y = star.y - top; y <= height; y += TILE_HEIGHT) {
-            if (y >= 0 && (!boxAt({ x, y }, boxes) || rank < skyLeftAt(veil, x, y))) places.push({ x, y });
+            if (y >= 0 && rank < (boxAt({ x, y }, boxes) ? skyLeftAt(veil, x, y) : share)) places.push({ x, y });
         }
     }
     return places;

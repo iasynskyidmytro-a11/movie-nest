@@ -749,12 +749,21 @@ What the user sees:
   fades out and the stars get fewer; those stars never move. On the home page and on `/login`
   it lies behind the whole page and scrolls with it; the stars go around
   the texts, the buttons and the form, and the nebula fades out behind
-  them. The stars stand still. A passing mouse pushes the bright ones; they
-  flare up, slow down and stay where they stopped, until the page is loaded
-  again or the window changes its size. With the animations switched off,
-  or with reduced motion asked for by the system, they do not react to the
-  mouse. After sign-in a window with no room beside the panels shows the
-  plain colour.
+  them. After sign-in the sky is a still picture with small stars, so that it
+  does not draw the eye from the panels. On the pages before sign-in the
+  stars are larger and fewer, and a passing mouse pushes the bright ones;
+  they flare up, slow down and stay where they stopped, until the page is
+  loaded again or the window changes its size. With the animations
+  switched off, or with reduced motion asked for by the system, they do
+  not react to the mouse. In the light theme the sky after sign-in is a
+  dusk, because white stars do not show on the pale colour of the page; it
+  fades out under the panels like the nebula, so a text beside them or
+  near their edge needs a light ground of its own there. It also shows
+  through the edges of the translucent panels and takes contrast from what
+  is written there: a text of the usual size keeps at least 4.5:1 (WCAG AA)
+  against what really lies behind it, measured on the page in both themes;
+  the name of a shade does not answer that. After sign-in a window with no
+  room beside the panels shows the plain colour.
 - **The lists look alike on four pages** - `/nest`, `/wishlist`,
   `/franchises` and the Top 100: the pane, the search field with the
   count ("214 in Nest", or "150 / 214 in Nest" when trimmed), icon

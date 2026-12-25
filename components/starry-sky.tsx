@@ -5,7 +5,7 @@ import { useTheme } from "next-themes";
 import { Container } from "@/components/ui/container";
 import { useAnimation } from "@/contexts/animation-context";
 import { createNebulaPainter, type NebulaColors } from "@/lib/nebula";
-import type { Box, Veil } from "@/lib/sky-veil";
+import { rise, type Box, type Veil } from "@/lib/sky-veil";
 import {
     createStarField, isNearStar, moveBoxes, moveStars, stopStars,
     type Point, type Star, type StarColor, type StarField,
@@ -14,6 +14,8 @@ import {
 type Rgb = readonly [red: number, green: number, blue: number];
 
 interface Sky {
+    /** What the sky lies on, from its top (0) to its bottom (1). None: the colour of the page. */
+    ground?: readonly (readonly [at: number, color: Rgb])[];
     colors: Record<StarColor, Rgb>;
     /** The light around a star: how strong it is, and its colour where the star's own would not show. */
     halo: number;
@@ -28,11 +30,13 @@ const SKIES: Record<"dark" | "light", Sky> = {
         whiteHalo: [225, 232, 255],
         nebula: { edge: [72, 98, 220], cloud: [178, 78, 190], heart: [255, 196, 170], opacity: 0.5 },
     },
+    // Dusk: white stars do not show on the pale colour of the page.
     light: {
-        colors: { white: [255, 255, 255], blue: [37, 99, 235], yellow: [217, 119, 6], red: [220, 38, 38] },
-        halo: 0.35,
-        whiteHalo: [79, 70, 229],
-        nebula: { edge: [104, 124, 246], cloud: [205, 110, 226], heart: [255, 180, 150], opacity: 0.45 },
+        ground: [[0, [61, 76, 159]], [0.45, [90, 105, 187]], [0.8, [128, 136, 210]], [1, [156, 151, 217]]],
+        colors: { white: [255, 255, 255], blue: [186, 212, 255], yellow: [255, 226, 150], red: [255, 176, 160] },
+        halo: 0.6,
+        whiteHalo: [225, 232, 255],
+        nebula: { edge: [126, 156, 255], cloud: [216, 128, 222], heart: [255, 214, 196], opacity: 0.62 },
     },
 };
 
@@ -59,8 +63,12 @@ interface View {
     veil: Veil;
     /** What never moves: the galaxy, the faint stars and the stars under the boxes. */
     back: Pane[];
-    /** The stars that the mouse moves. */
+    /** The stars that the mouse moves. None: the whole sky is one still picture. */
     front: Pane[];
+    /** How much larger than the smallest the other bright stars are: 1 as in the tile, 0 not at all. */
+    starSpread: number;
+    /** How many of the bright stars of the tile there are around the content, 0 to 1. */
+    starShare: number;
     /** One pixel of the galaxy is painted for this many of the page, and stretched. */
     nebulaScale: number;
     /** Elements whose size changes the view. */
@@ -103,12 +111,34 @@ function createNebula(pane: Pane, view: View, colors: NebulaColors, paintNebula:
     return canvas;
 }
 
+const GROUND_FADE_STEPS = 64;
+
+/** Fills the pane, which has to be empty, with the ground. It fades out where the galaxy does. */
+function drawGround(ctx: CanvasRenderingContext2D, pane: Pane, { width, height, veil }: View, ground: NonNullable<Sky["ground"]>) {
+    const colors = ctx.createLinearGradient(0, 0, 0, height);
+    for (const [at, color] of ground) colors.addColorStop(at, rgba(color, 1));
+    ctx.fillStyle = colors;
+    ctx.fillRect(pane.left, 0, pane.width, height);
+
+    const fade = ctx.createLinearGradient(0, 0, width, 0);
+    for (let step = 0; step <= GROUND_FADE_STEPS; step++) {
+        const at = step / GROUND_FADE_STEPS;
+        const clearance = Math.min(...veil.boxes.map((box) => Math.max(box.left - at * width, 0, at * width - box.right)));
+        fade.addColorStop(at, rgba([0, 0, 0], rise(0, veil.distance, clearance)));
+    }
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.fillStyle = fade;
+    ctx.fillRect(pane.left, 0, pane.width, height);
+    ctx.globalCompositeOperation = "source-over";
+}
+
 /** A star under a text is dimmed: a letter over a bright one could not be read. */
 const COVERED_OPACITY = 0.4;
 
 function drawBack(field: StarField, pane: Pane, view: View, sky: Sky, paintNebula: PaintNebula) {
     const ctx = prepare(pane, field.height);
     if (!ctx) return;
+    if (sky.ground) drawGround(ctx, pane, view, sky.ground);
     const nebula = createNebula(pane, view, sky.nebula, paintNebula);
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(nebula, pane.left, 0, nebula.width * view.nebulaScale, nebula.height * view.nebulaScale);
@@ -118,21 +148,26 @@ function drawBack(field: StarField, pane: Pane, view: View, sky: Sky, paintNebul
         ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
         ctx.fill();
     }
+    if (view.front.length === 0) drawStars(ctx, field, pane, view, sky);
     ctx.globalAlpha = COVERED_OPACITY;
-    for (const star of field.coveredStars) drawStar(ctx, star, sky);
+    for (const star of field.coveredStars) drawStar(ctx, star, view.starSpread, sky);
     ctx.globalAlpha = 1;
 }
 
-function drawStars(field: StarField, pane: Pane, sky: Sky) {
+function drawFront(field: StarField, pane: Pane, view: View, sky: Sky) {
     const ctx = prepare(pane, field.height);
-    if (!ctx) return;
+    if (ctx) drawStars(ctx, field, pane, view, sky);
+}
+
+function drawStars(ctx: CanvasRenderingContext2D, field: StarField, pane: Pane, view: View, sky: Sky) {
     for (const star of field.stars) {
-        if (star.x >= pane.left && star.x <= pane.left + pane.width) drawStar(ctx, star, sky);
+        if (star.x >= pane.left && star.x <= pane.left + pane.width) drawStar(ctx, star, view.starSpread, sky);
     }
 }
 
-function drawStar(ctx: CanvasRenderingContext2D, { x, y, radius, color, glow }: Star, sky: Sky) {
-    const size = radius / 3;
+function drawStar(ctx: CanvasRenderingContext2D, { x, y, radius, color, glow }: Star, spread: number, sky: Sky) {
+    // The smallest star of the tile has the radius 1, the largest 3.
+    const size = (1 + (radius - 1) * spread) / 3;
     const haloColor = color === "white" ? sky.whiteHalo : sky.colors[color];
     const haloRadius = (3 + size * size * 11) * (1 + glow * 0.6);
     const halo = ctx.createRadialGradient(x, y, 0, x, y, haloRadius);
@@ -163,8 +198,9 @@ function drawStar(ctx: CanvasRenderingContext2D, { x, y, radius, color, glow }: 
 
 /**
  * Draws the sky into the element of the returned ref, and lets a passing mouse move
- * its bright stars (lib/star-field.ts). With the animations switched off it is a
- * still picture. `look` and `sky` have to be the same objects in every render.
+ * its bright stars (lib/star-field.ts). Without front panes in the view, or with the
+ * animations switched off, it is a still picture. `look` and `sky` have to be the same
+ * objects in every render.
  */
 function useSky(look: (root: HTMLElement) => View, sky: Sky) {
     const rootRef = useRef<HTMLDivElement>(null);
@@ -180,7 +216,7 @@ function useSky(look: (root: HTMLElement) => View, sky: Sky) {
         const fitField = () => {
             const field = fieldRef.current;
             if (!field || field.width !== view.width || field.height !== view.height) {
-                return createStarField(view.width, view.height, view.top, view.boxes, view.veil);
+                return createStarField(view.width, view.height, view.top, view.boxes, view.veil, view.starShare);
             }
             if (JSON.stringify(field.boxes) !== JSON.stringify(view.boxes)) moveBoxes(field, view.boxes, view.veil);
             return field;
@@ -188,7 +224,7 @@ function useSky(look: (root: HTMLElement) => View, sky: Sky) {
         let field = fitField();
         fieldRef.current = field;
         const drawAllBack = () => view.back.forEach((pane) => drawBack(field, pane, view, sky, paintNebula));
-        const draw = () => view.front.forEach((pane) => drawStars(field, pane, sky));
+        const draw = () => view.front.forEach((pane) => drawFront(field, pane, view, sky));
         drawAllBack();
 
         // Calls back once at the start, and that draws the first stars.
@@ -202,7 +238,8 @@ function useSky(look: (root: HTMLElement) => View, sky: Sky) {
         });
         for (const element of view.watched) observer.observe(element);
 
-        if (!animationsEnabled || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const isStill = view.front.length === 0 || !animationsEnabled;
+        if (isStill || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             stopStars(field);
             return () => observer.disconnect();
         }
@@ -273,6 +310,8 @@ const MIN_SIDE = 60;
 const SKY_DEPTH = 0.32;
 /** It begins to fade this far before the panels: their texts need a darker ground than the sides. */
 const FADE_LEAD = 140;
+/** The largest star is then 1.8 times the smallest, too small for rays: the sky must not draw the eye from the panels. */
+const SIDE_STAR_SPREAD = 0.4;
 
 function lookAtSides(root: HTMLElement): View {
     const { left, top, width, height } = root.getBoundingClientRect();
@@ -293,10 +332,9 @@ function lookAtSides(root: HTMLElement): View {
         top,
         boxes: [middle(side)],
         back: findPanes(root, "back", [{ left: 0, width }]),
-        front: findPanes(root, "front", [
-            { left: 0, width: paneWidth },
-            { left: width - paneWidth, width: paneWidth },
-        ]),
+        front: [],
+        starSpread: SIDE_STAR_SPREAD,
+        starShare: 1,
         veil: { boxes: [middle(paneWidth + depth)], distance: depth + FADE_LEAD },
         nebulaScale: 4,
         watched: [root],
@@ -307,9 +345,8 @@ function lookAtSides(root: HTMLElement): View {
  * The background after sign-in: the sky on both sides of the panels, fading out
  * under them.
  *
- * Each side has its own canvas for the stars that move, and none goes under the
- * panels: they blur what is behind them, and the browser would blur it again in
- * every frame.
+ * A still picture with small stars. Movement would also cost much here: the panels
+ * blur what is behind them, and the browser would blur it again in every frame.
  */
 export function SideSky() {
     const { resolvedTheme } = useTheme();
@@ -321,14 +358,13 @@ export function SideSky() {
                 <div data-sky-content />
             </Container>
             <canvas data-layer="back" className="absolute left-0 top-0" />
-            <canvas data-layer="front" className="absolute left-0 top-0" />
-            <canvas data-layer="front" className="absolute right-0 top-0" />
         </div>
     );
 }
 
 /** The space the stars leave around the content of a page. */
 const CONTENT_GAP = 40;
+const PAGE_STAR_SHARE = 0.65;
 
 function lookAtPage(root: HTMLElement): View {
     const { left, top, width, height } = root.getBoundingClientRect();
@@ -350,6 +386,8 @@ function lookAtPage(root: HTMLElement): View {
         boxes,
         back: findPanes(root, "back", [{ left: 0, width }]),
         front: findPanes(root, "front", [{ left: 0, width }]),
+        starSpread: 1,
+        starShare: PAGE_STAR_SHARE,
         veil: { boxes, distance: 160 },
         nebulaScale: 6,
         watched: [root, ...contents],
