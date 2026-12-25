@@ -8,16 +8,7 @@ import { performLibraryAction, UNDO_TOAST_MS, undoToastAction } from "@/lib/libr
 import { IN_NEST_TINT_SOFT, IN_WISHLIST_TINT_SOFT } from "@/lib/library-tint";
 import { Button } from "@/components/ui/button";
 import { LibraryBadge } from "@/components/ui/library-badge";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { AddMissingDialog } from "@/components/franchises/add-missing-dialog";
 import { FranchisePosterPickerModal } from "@/components/franchises/franchise-poster-picker-modal";
 import { useDeepDive } from "@/contexts/deep-dive-context";
 import { useMediaStatusOverlay, useMediaStatusStore } from "@/contexts/media-status-context";
@@ -30,9 +21,9 @@ import { RELEASE_DATE_RE, formatReleaseDate, releaseCountdown } from "@/lib/rele
 // The right pane of /franchises: a wide frame of the franchise on top (name,
 // facts, progress ring, the poster over its lower edge), then the films on a
 // timeline. Films not out yet come last ("Coming") and can go to Planned
-// ahead of time. "Add N missing to Planned" / "... to Nest" adds every
-// released film in neither list, after a confirmation, with one "Undo" for
-// the batch. A franchise of more than COMPACT_FROM films gets lower rows.
+// ahead of time. "Add N missing to Planned" / "... to Nest" offers every
+// released film in neither list, adds the ones left ticked, with one "Undo"
+// for the batch. A franchise of more than COMPACT_FROM films gets lower rows.
 
 // Mirrors the GET /api/collections/[id] payload. Each part's
 // `libraryStatus` is the status until the MediaStatusStore has a newer one.
@@ -121,7 +112,10 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
   const [data, setData] = useState<CollectionPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [bulkConfirm, setBulkConfirm] = useState<BulkTarget | null>(null);
+  // The window of "Add N missing to ...". The target outlives the closing: the
+  // window still names it while it fades out.
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTarget, setBulkTarget] = useState<BulkTarget>('nest');
   // The running "Add N missing to ..." - one at a time; its progress shows
   // on its own franchise only.
   const [bulk, setBulk] = useState<{ id: number; target: BulkTarget; done: number; total: number } | null>(null);
@@ -249,16 +243,16 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
     router.refresh();
   }
 
-  // "Add N missing to ...", after the confirmation: every released film in
-  // neither list, a few requests at a time, each published to the store as
-  // it starts and rolled back if it fails. One toast at the end (`silent`
+  // "Add N missing to ...", after the confirmation: the films left ticked, a
+  // few requests at a time, each published to the store as it starts and
+  // rolled back if it fails. One toast at the end (`silent`
   // per film), with one "Undo" that reverses every add the server confirmed.
   // Only one toast shows at a time (TOAST_LIMIT), so failures go in the same
   // toast; failed films stay missing, so the button offers them again.
-  async function addMissing(target: BulkTarget) {
+  async function addMissing(target: BulkTarget, tmdbIds: Set<number>) {
     const toWishlist = target === 'planned';
     const listName = toWishlist ? 'Planned' : 'Nest';
-    const targets = missing.slice();
+    const targets = missing.filter((v) => tmdbIds.has(v.tmdbId));
     if (targets.length === 0 || bulk) return;
     const id = row!.collectionId;
     setBulk({ id, target, done: 0, total: targets.length });
@@ -471,7 +465,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
                         variant="outline"
                         disabled={bulk !== null}
                         title={bulk && bulk.id !== row.collectionId ? 'Films of another franchise are being added' : undefined}
-                        onClick={() => setBulkConfirm(t)}
+                        onClick={() => { setBulkTarget(t); setBulkOpen(true); }}
                         className={`h-8 px-3 text-xs font-semibold rounded-lg ${t === 'planned'
                           ? 'text-sky-600 border-sky-500 hover:bg-sky-50 dark:text-sky-400 dark:border-sky-400 dark:hover:bg-sky-400/10'
                           : 'text-emerald-600 border-emerald-500 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-400 dark:hover:bg-emerald-400/10'}`}
@@ -521,31 +515,14 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
         />
       )}
 
-      <AlertDialog open={bulkConfirm !== null} onOpenChange={(o) => { if (!o) setBulkConfirm(null); }}>
-        <AlertDialogContent className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-indigo-700 dark:text-amber-400">
-              Add {missing.length} film{missing.length === 1 ? '' : 's'} to {bulkConfirm === 'nest' ? 'Nest' : 'Planned'}?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-gray-600 dark:text-zinc-400">
-              {missing.slice(0, 8).map((v) => v.title).join(', ')}
-              {missing.length > 8 ? ` and ${missing.length - 8} more` : ''} - every released film of {name} that is
-              in neither your Nest nor your Planned list.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="bg-gray-100 dark:bg-zinc-800 text-gray-700 dark:text-zinc-300 hover:bg-gray-200 dark:hover:bg-zinc-700 border-gray-300 dark:border-zinc-700">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (bulkConfirm) void addMissing(bulkConfirm); }}
-              className="bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-amber-400 dark:text-black dark:hover:bg-amber-500"
-            >
-              Add to {bulkConfirm === 'nest' ? 'Nest' : 'Planned'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <AddMissingDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        listName={bulkTarget === 'nest' ? 'Nest' : 'Planned'}
+        franchise={name}
+        films={missing.map((v) => ({ tmdbId: v.tmdbId, title: v.title, year: yearOf(v) }))}
+        onConfirm={(tmdbIds) => { void addMissing(bulkTarget, tmdbIds); }}
+      />
     </div>
   );
 }

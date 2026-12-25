@@ -634,8 +634,9 @@ The pane of the open franchise:
   date and how far off it is, and can only go to Planned. A franchise of
   more than ten films gets lower rows.
 - **Add all missing**: "Add N missing to Planned" and "Add N missing to
-  Nest" add every released film that is in neither list, after a
-  confirmation. One toast reports the whole batch and has one **Undo**,
+  Nest" open a window with every released film that is in neither list, all
+  of them ticked; the user unticks the ones to leave out, and only the
+  ticked ones are added. A long list scrolls inside the window. One toast reports the whole batch and has one **Undo**,
   which reverses exactly the adds the server confirmed. What failed is
   named in the same toast and stays missing, so the buttons offer it
   again.
