@@ -51,6 +51,8 @@ export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 // Where TMDB keeps them, one line for each: lib/landing-images.ts. Without it
 // those pages have no posters and work; the log says so when the server starts.
 export const LANDING_IMAGES = process.env.LANDING_IMAGES ?? "";
+// The same for the User Guide: lib/guide-images.ts.
+export const GUIDE_IMAGES = process.env.GUIDE_IMAGES ?? "";
 
 // ── Rate limiter ───────────────────────────────────────────────────────────
 //

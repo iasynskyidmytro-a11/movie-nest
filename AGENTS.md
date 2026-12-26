@@ -292,6 +292,11 @@ not repeated here. What follows from them for a task:
 - A document is brought up to date in the task that makes it untrue; the
   table of "Where to read" says which document covers what was changed.
   A change that makes no document untrue needs no documentation.
+- When a change makes existing User Guide instructions or illustrations
+  outdated, record the affected sections in the internal backlog. Do not update
+  the Guide as part of an unrelated task unless explicitly requested. Minor
+  visual changes that do not affect usability or instruction accuracy require no
+  action.
 - Replace, not append: the existing description is rewritten; no new one is
   put beside it and no note of the old text is kept.
 - No new document, report or note file without a practical need; a permanent

@@ -2,10 +2,10 @@
 
 ![Movie Nest - the landing page](docs/screenshots/hero.webp)
 
-A personal movie and TV-series library. You search the TMDB catalogue, keep
-the titles you own or have watched in your **Nest** and the ones you plan to
-watch in **Planned**, filter and slice the library, and explore people,
-franchises and all-time tops.
+A personal movie and TV-series library. You search the TMDB catalogue, build
+your personal collection in **Nest**, keep the titles you plan to watch in
+**Planned**, filter and slice the library, and explore people, franchises and
+all-time tops.
 
 Movie Nest is a single-user, ad-free, self-hostable app, built for one
 question: "what is in my library, and what should I watch tonight?"
@@ -44,8 +44,8 @@ already in the library:
 
 ## Features
 
-- **Library** - Nest (owned / watched) and Planned (to watch), with a
-  separate Watchlist mark for titles to re-watch.
+- **Library** - Nest (your personal collection) and Planned (to watch), with
+  a separate Watchlist mark for what to watch next.
 - **Discover** - search TMDB by title and year, add a title to Nest or
   Planned, see what is trending.
 - **Title details** - tagline, credits, budget and revenue, trailer, where to
@@ -66,6 +66,8 @@ already in the library:
 - **Account** - passwordless sign-in (a code or link sent by email, or
   Google), a list of active sessions that can be ended one by one or all at
   once, and account deletion confirmed by an emailed link.
+- **User Guide** - an illustrated guide to the app in 12 sections, on a page of
+  its own.
 
 ## Tech stack
 

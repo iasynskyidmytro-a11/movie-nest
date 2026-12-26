@@ -15,13 +15,13 @@
 |---|---|---|
 | `/` | Landing page for visitors who are not signed in | Nothing. Where its images lie stands in a setting of the server (§ 11) |
 | `/login`, `/login/link` | The one sign-in page, and the page the emailed link opens (§ 10) | Nothing. `/login` shows the posters of the landing page |
-| `/nest`, `/wishlist` | The library: owned / watched titles, and planned ones. The interface says **Planned**; code, routes and the database say `wishlist` | The list columns of the page's rows; the details of a title when it is opened |
+| `/nest`, `/wishlist` | The library: Nest is the personal collection, the titles a person chooses to keep - neither a history of what was watched nor a list of what is owned. The other list holds the titles to watch. The interface says **Planned**; code, routes and the database say `wishlist` | The list columns of the page's rows; the details of a title when it is opened |
 | `/discover` | Search the catalogue and TMDb, add titles; "Trending this week" | The library as `{ id, inWishList }` for the badges; search and trending on demand |
 | `/top-movies` | Tops of movies and series (the route name is kept for the stability of links) | One list per choice of the toggles |
 | `/people` | People, their filmographies, the leaderboard | The leaderboard; a person on demand |
 | `/franchises` | Every known franchise and the user's progress through it (§ 9) | All franchises in one query; the open one on demand |
 | `/transfer` | Import from a folder (`BULK_IMPORT.md`). Built, but **not offered in the interface yet**: the address leads to `/nest` | - |
-| `/guide` | A static explanation of the app | Nothing |
+| `/guide` | The User Guide: what the app can do and how it is used | Nothing. Where its images lie stands in a setting of the server (§ 11) |
 | `/settings`, `/settings/delete-account` | Account, active sessions, deletion (§ 10) | The account row; the session list on demand |
 
 Every page of the signed-in part checks the session itself before it
@@ -113,9 +113,11 @@ and `/wishlist`.
 
 ## 3. The Watchlist mark
 
-- A bookmark next to a title toggles the mark. In Nest it means "watch
-  again", in Planned "watch soon". It is independent of the two lists.
-- Titles without the mark are what the "Watched" filter of Nest shows.
+- A bookmark next to a title toggles the mark. In Nest it marks what to
+  watch from the collection, in Planned what to watch next. It is
+  independent of the two lists.
+- Titles without the mark are what the crossed-out "Watchlist" filter
+  shows.
 - Random Pick can choose from the marked titles only (§ 4).
 - The open title stays open when its mark is taken off, also when the
   active filter no longer lists it (§ 5a).
@@ -182,12 +184,12 @@ only one of them can be on at a time.
 
 1. Narrow the list with filters or the search.
 2. Choose what to pick from: **Watchlist** (the shown titles that have
-   the mark) or **Filtered** (everything shown). The choice is
+   the mark) or **Filtered List** (everything shown). The choice is
    remembered with the rest of the view (§ 5a).
 3. Press **Random Pick**. One title opens at once and the list goes to
    its page. Neither waits for the server or for an animation.
 4. In Watchlist mode the picked title loses its mark, so it does not
-   come up again until it is marked again. In Filtered mode nothing is
+   come up again until it is marked again. In Filtered List mode nothing is
    written.
 5. Under the Watchlist filter the picked title leaves the list with its
    mark. It stays open on the right, and the list stays on its page.
@@ -224,10 +226,10 @@ Rules:
 ## 5. Filters and search
 
 - Nest and Planned have the same filters: type (movies / series),
-  Watchlist / Watched, recently added (24 hours, 7 days, 30 days - by
+  with or without the Watchlist mark, recently added (24 hours, 7 days, 30 days - by
   the date a title entered the list it is in), director or writer, star,
   genre, year and franchise. Counters show how many titles match;
-  "Reset all" clears everything.
+  "Reset" clears everything.
 - **Filtering happens in the browser.** The server sends the whole page
   of the library once; no filter is a request.
 - **Filters are faceted.** Each list of options shows only what would
@@ -733,7 +735,8 @@ What the user sees:
   only when they come near, so that on a slow line the first screen does not
   wait for them; after that they come without scrolling.
   Signing in and signing up are one page, so every button leads to `/login`.
-- **`/guide`** is static.
+- **`/guide`** is the User Guide (below). It is static: the check of the session is all
+  that it asks the database for.
 - **`/terms`, `/privacy`** are static and describe passwordless sign-in
   and permanent self-service deletion. TMDB wants its attribution in a
   section named "About" or "Credits": it is "Credits" on `/terms`, with the
@@ -771,6 +774,47 @@ after that day it gives no text: refresh those titles first.
 
 Another title on the wall, in a fan or in a picture: change the lists in
 `lib/landing-images.ts` or `lib/landing-pictures.ts`, then set the variable anew.
+
+### The User Guide
+
+Twelve sections in three groups (`components/guide/`), each with an address of its
+own: `/guide#watchlist`. The bar of the contents stays at the top and marks the section
+on the screen; in a window narrower than 1100px it shows the name of that section and
+opens the list. The links are `Link`s of Next.js: after a plain `<a href="#...">` the
+way Back from another page would change the address and leave that page on the screen.
+
+The names of buttons, switches and pages in the text are those that the app shows.
+When a change makes a text or a picture of the guide untrue: `AGENTS.md`,
+"Documentation".
+
+**The pictures** show real components of the app with a made-up library, nobody's own.
+Like those of the home page they hold the interface alone and are see-through where a
+poster or a frame belongs. There is one for each theme, and a phone gets a part of the
+screen on which the letters can still be read; a browser loads those of its own theme and
+width only. The files in `components/guide/pictures/` and `lib/guide-pictures.ts`, which
+says where the images and the numbers lie, are written together by one script that takes
+them from the present components. It needs no server and no database, is kept outside
+this repository, and is run by hand when the screens it shows have changed.
+
+### The images of the User Guide
+
+The setting `GUIDE_IMAGES` says where TMDB keeps the 30 images of the guide, written like
+`LANDING_IMAGES` and optional like it: a line that is missing or wrong costs its own image
+only. What is missing stands in the log of the server, once at its start, after
+`[guide-images]`. Whose images they are is decided in `lib/guide-images.ts` and by the
+pictures.
+
+**To set it, and to renew it:**
+
+1. `npx tsx scripts/guide-images.ts`. The script asks TMDB and no database; it takes
+   `TMDB_API_TOKEN` and the present `GUIDE_IMAGES` from the environment files. An image
+   that TMDB still lists for its title stays. For any other it takes the first choice of
+   TMDB and names it: such an image has to be looked at in the guide.
+2. Put the text into `GUIDE_IMAGES` and start the server again, as for `LANDING_IMAGES`
+   above. Never into a file that Git tracks.
+
+**It is renewed by hand 150 days after it was made, at the latest after 180.** The script
+names both days; nothing reminds of them.
 
 ## 12. UI conveniences worth knowing
 

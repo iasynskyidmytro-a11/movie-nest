@@ -155,13 +155,14 @@ otherwise approved by TMDB.
   [approved logos](https://www.themoviedb.org/about/logos-attribution) of TMDB
   and is not changed.
 - The screenshots in `docs/screenshots/` and the pictures of the app's interface
-  in `components/landing/pictures/` show facts that came through TMDB, among
-  others titles, names, dates, genres, ratings and amounts. The descriptions and
-  the biographies in them did not: those texts were written for Movie Nest.
+  in `components/landing/pictures/` and `components/guide/pictures/` show facts
+  that came through TMDB, among others titles, names, dates, genres, ratings and
+  amounts. The descriptions and the biographies in them did not: those texts were
+  written for Movie Nest.
 - They hold no poster, still or portrait. The screenshots have drawings in their
   place, made for Movie Nest. The pictures of the interface are transparent there:
-  the home page lays the images of TMDB under them, which the browser loads from
-  TMDB's own server.
+  the home page and the User Guide lay the images of TMDB under them, which the
+  browser loads from TMDB's own server.
 
 ## Trademarks
 

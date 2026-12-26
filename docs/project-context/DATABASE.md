@@ -289,6 +289,7 @@ letters such as ø and ł are found as o and l besides.
 | `MovieCollection` | Lazy refresh on read - `getCollectionWithRefresh` (`COLLECTION_TTL_MS`) | **30 days** |
 | `TmdbSearchCache` | `expiresAt` set per outcome at write time (`CACHE_TTL_*`); an expired row is a miss and is searched again | **14 / 30 / 90 days** |
 | `LANDING_IMAGES`, a setting of the server and not a table: paths copied out of the catalogue | By hand, with `scripts/landing-images.ts`, which names the day (`FEATURES.md`, "The images of the home page and the sign-in page") | **180 days** after the oldest of them was read |
+| `GUIDE_IMAGES`, a setting of the server as well: paths that TMDB itself was asked for | By hand, with `scripts/guide-images.ts`, which names the days (`FEATURES.md`, "The images of the User Guide") | **150 days**, at the latest 180 |
 
 - Refresh is **pull-based**: a value refreshed on read is refreshed only
   when somebody reads it; the core fields of `MediaItem` only when a

@@ -6,7 +6,7 @@ import { HEADING, StartLink } from "@/components/landing/shared";
 export const metadata: Metadata = {
     title: "Movie Nest - Your Personal Film Collection",
     description:
-        "Build your personal movie and series library. Track what you've watched, save what you want to see, and discover what's next.",
+        "Build your personal movie and series library. Collect the titles you want to keep, save what you want to see, and discover what's next.",
 };
 
 /** The text on the first screen. What lies below it: @below/page.tsx. */
@@ -20,7 +20,7 @@ export default function HomePage() {
                     <span className="text-amber-400">Your collection.</span>
                 </h1>
                 <p className="mb-9 mt-6 text-lg text-zinc-300 text-pretty">
-                    Keep track of what you&apos;ve watched, discover what to watch next, and build your own collection of movies and TV shows.
+                    Save what you want to see, discover what to watch next, and build your own collection of movies and TV shows.
                 </p>
                 <StartLink>Create your Nest</StartLink>
             </div>

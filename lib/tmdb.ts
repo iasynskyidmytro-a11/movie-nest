@@ -236,11 +236,12 @@ export async function getCollection(collectionId: number): Promise<TmdbCollectio
   return tmdbFetch(`/collection/${collectionId}?language=en-US&append_to_response=images`);
 }
 
-// Every poster / backdrop / logo TMDB has for a title, for the poster picker
-// on /nest and /wishlist. Cached for a day: poster lists rarely change.
+// Every poster / backdrop / logo TMDB has for a title or a franchise: for the
+// poster picker on /nest and /wishlist and for scripts/guide-images.ts. Cached
+// for a day: poster lists rarely change.
 export async function fetchMediaImages(
   tmdbId: number,
-  mediaType: 'movie' | 'tv',
+  mediaType: 'movie' | 'tv' | 'collection',
 ): Promise<TmdbImages> {
   // No `include_image_language` filter — the picker UI offers chips so the
   // user can narrow the set themselves, and pre-filtering at the API level
