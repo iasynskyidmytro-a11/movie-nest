@@ -8,7 +8,8 @@
 // goes to /nest, the safest landing for a signed-in user; if the session
 // expired meanwhile, the middleware sends the user to /login.
 //
-// Pair: app/(public)/error.tsx (same UI, different home link) and
+// Pair: app/(public)/error.tsx (same content, different home link, and the
+// sky of the pages before sign-in behind it) and
 // app/global-error.tsx (for when the root layout itself fails).
 
 import { useEffect } from 'react';

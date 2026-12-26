@@ -808,7 +808,17 @@ Another title on the wall, in a fan or in a picture: change the lists in
   text, where the nebula does not reach.
   `/login` has the same sky, star by star, and nothing of it changes on the way
   between the two: so it does not go around the form, and a star can lie behind
-  a word there. Beside the
+  a word there. The other pages before sign-in - `/login/link`, `/terms`,
+  `/privacy`, the 404 page and the error page of the public part
+  (`app/(public)/error.tsx`) - have the sky over the whole window, and it stays
+  where it is when the page scrolls. On `/login/link` and on the 404 page, which
+  are black in both themes, it goes around the content. The texts of the other
+  three lie on a translucent ground of their own, as wide as the content; beside
+  it the ground fades out into the sky (`components/sky-sheet.tsx`). These three
+  follow the theme, and in the light one their sky is the dusk that the pages
+  after sign-in have. `app/global-error.tsx` has no sky: it uses nothing that
+  could be broken as well. The wall of posters is on the home page and on
+  `/login` alone. Beside the
   panels there are about as many large stars as `/login` has in the same
   window. In the light theme the sky after sign-in is a dusk, because white stars do not show on the pale colour of the page; it
   fades out under the panels like the nebula, so a text beside them or
