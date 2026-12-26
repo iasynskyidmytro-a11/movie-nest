@@ -60,7 +60,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
 
     try {
         const token      = buildDeleteToken(session.user.id, user.email);
-        const baseUrl    = appBaseUrl(request.nextUrl.origin);
+        const baseUrl    = appBaseUrl();
         const confirmUrl = `${baseUrl}/settings/delete-account?token=${encodeURIComponent(token)}`;
 
         const templatePath = path.join(process.cwd(), "emails", "delete-account-confirm.html");

@@ -2,7 +2,7 @@ import { TEST_USER_EMAIL_DOMAIN } from "@/lib/test-database-guard";
 
 // What the stand, the configuration and the tests have to agree on.
 
-/** Also built into the app as its own address, so it is the only one that works. */
+/** The app is started with this address and takes changes from no other. Its build gets another one on purpose: stand.ts. */
 export const APP_PORT = 3100;
 export const APP_URL = `http://localhost:${APP_PORT}`;
 

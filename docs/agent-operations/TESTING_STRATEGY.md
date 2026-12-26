@@ -500,7 +500,9 @@ Playwright):
   themselves are let through to this app only, and the list of trending titles
   is answered as an empty one (`test.ts`).
 - *Its own build*, in `.next/e2e`: the usual one stays. The next `npm run
-  build` removes it, which costs nothing.
+  build` removes it, which costs nothing. It is built with another
+  `NEXT_PUBLIC_APP_URL` than the server is started with: when the origin
+  check takes the address of the build, no sign-in succeeds.
 - *Mail* goes to `smtp-tls-stub.ts`. The stand hands the letters out at port
   3101, on this computer only; nothing is delivered.
 

@@ -1,18 +1,14 @@
 import { NextResponse } from "next/server";
+import { appOrigin } from "@/lib/app-url";
 
 /**
- * Returns true when the request origin is same-origin or absent.
- * Absent Origin means a non-browser or server-side request — allowed by default.
- * Trusted origin is read from NEXT_PUBLIC_APP_URL (canonical browser-facing URL).
+ * Does the request come from the app's own pages? Its `Origin` has to be the
+ * app's address. A browser sends `Origin` with every request that is not a GET
+ * or a HEAD, so a request without one is refused as well. The header is compared
+ * as it is: a browser knows one spelling of an address only.
  */
 export function isSameOrigin(request: Request): boolean {
-    const origin = request.headers.get("origin");
-    if (!origin) return true;
-
-    const trusted = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-    if (!trusted) return true; // not configured — allow (dev only; prod validated by env.ts)
-
-    return origin === trusted;
+    return request.headers.get("origin") === appOrigin();
 }
 
 export function forbiddenResponse(): NextResponse {

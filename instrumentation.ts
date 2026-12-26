@@ -15,6 +15,11 @@ export async function register() {
     // and must not leave a timer behind.
     if (process.env.NEXT_PHASE === BUILD_PHASE) return;
 
+    // The app's own address, which the origin check compares with. A wrong
+    // one throws here, and nothing is served (see the next check).
+    const { appOrigin } = await import("./lib/app-url");
+    appOrigin();
+
     // The limiter's settings. A wrong one throws here: Next.js logs "Failed
     // to prepare server" with the message (it names the variable) and then
     // answers every request with a bare 500 - nothing is served with wrong

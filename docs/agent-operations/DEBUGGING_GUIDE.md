@@ -192,6 +192,10 @@
   `[env] ...` or `[server] start the app with npm start ...`.
 - **`[server] port 3000 is already in use`** - `server.js` does not move
   to another port by itself: stop the other server, or pass `-p <port>`.
+- **Pages open, but every change is answered `403`** - the app is open
+  at another address than `NEXT_PUBLIC_APP_URL` names: another port, a
+  second hostname, `127.0.0.1` in place of `localhost`. A script that
+  sends no `Origin` gets the same answer.
 - **A redirect or a link points at `localhost:<port>` behind a proxy** -
   something built an address from `request.url` or
   `request.nextUrl.origin`, which is the server's own. Answer with a

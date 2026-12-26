@@ -1,15 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { appOrigin } from "@/lib/app-url";
 
 // Next.js 16 calls the "middleware" file convention "proxy". A proxy runs on
 // the Node.js runtime.
-
-const isProd = process.env.NODE_ENV === "production";
-const ALLOWED_ORIGIN = process.env.NEXT_PUBLIC_APP_URL ?? (
-    isProd
-        ? (() => { throw new Error("[proxy] NEXT_PUBLIC_APP_URL is not set in production"); })()
-        : "http://localhost:3000"
-);
 
 const PUBLIC_API_ROUTES = [
     "/api/auth",          // NextAuth internals (/api/auth/*)
@@ -20,12 +14,14 @@ export async function proxy(req: NextRequest) {
     const { pathname, search, origin } = req.nextUrl
 
     if (pathname.startsWith('/api/')) {
+        const allowedOrigin = appOrigin();
+
         // CORS preflight — always allow
         if (req.method === 'OPTIONS') {
             return new NextResponse(null, {
                 status: 204,
                 headers: {
-                    'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+                    'Access-Control-Allow-Origin': allowedOrigin,
                     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
                     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
                 }
@@ -42,7 +38,7 @@ export async function proxy(req: NextRequest) {
         }
 
         const res = NextResponse.next()
-        res.headers.set('Access-Control-Allow-Origin', ALLOWED_ORIGIN)
+        res.headers.set('Access-Control-Allow-Origin', allowedOrigin)
         res.headers.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
         res.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
         return res

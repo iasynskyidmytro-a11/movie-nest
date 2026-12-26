@@ -215,7 +215,7 @@ Don't hardcode values the project already centralizes:
 | TMDB endpoints | `lib/tmdb.ts` |
 | TMDB image base and sizes | `lib/tmdb-image.ts` (apart, because client components import it) |
 | Cache TTLs | With their owners: `lib/person-cache.ts`, `lib/media-item-service.ts`, `lib/movie-collection-service.ts` - the constants are named in `DATABASE.md`, "Cache TTL policy". **Hard cap: 180 days** — TMDb API ToU §1.C |
-| Allowed origin | `NEXT_PUBLIC_APP_URL` |
+| Allowed origin | `appOrigin()` in `lib/app-url.ts` - never a written-out `process.env.NEXT_PUBLIC_APP_URL`: the build puts its own value there, in the code of the server too |
 | Public route allowlists | `proxy.ts` |
 
 **Confirmation required** for new environment variables (must be added

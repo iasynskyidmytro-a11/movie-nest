@@ -195,7 +195,8 @@ is answered `500` and the reason is in the log.
   `npm run db:migrate` before the app starts - a build does not apply
   them, and without the tables nobody can sign in.
 - `NEXTAUTH_SECRET` - a random value (`openssl rand -base64 32`);
-  `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` - the public address.
+  `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` - the public address, with
+  `https://` and nothing after the host.
 - Working mail: sign-in by code and account deletion depend on it.
 - `RATE_LIMIT_STORE=postgres` and a `RATE_LIMIT_KEY_SECRET` of at least
   32 characters that is not the value of `NEXTAUTH_SECRET`.

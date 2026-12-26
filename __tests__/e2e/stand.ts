@@ -99,7 +99,10 @@ async function main(): Promise<void> {
     }).listen(OUTBOX_PORT, "127.0.0.1");
 
     const env = appEnvironment(certificate, mail.port);
-    await build(env);
+    // Another address than the one the server is started with. Next.js writes a
+    // `NEXT_PUBLIC_` variable into the code when it builds; the origin check has
+    // to compare with the address of the start, or no sign-in here succeeds.
+    await build({ ...env, NEXT_PUBLIC_APP_URL: "https://address-of-the-build.invalid" });
 
     child = spawn(process.execPath, ["server.js", "-p", String(APP_PORT), "-H", "localhost"], {
         env,
