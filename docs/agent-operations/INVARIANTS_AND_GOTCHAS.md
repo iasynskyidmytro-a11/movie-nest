@@ -208,9 +208,15 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
 - **The limits' form of an email address is not the account's** -
   `emailLimitKey()` is only the `id` of a request limit; accounts are
   found, created and linked by `normalizeEmail()`. → `lib/email-limit-key.ts`
-- **Only a closed list of names may be thrown out of `authorize`** -
-  NextAuth sends that message to the browser. Throw `SignInRefusal`
-  with a known name. → `lib/auth.ts`
+- **Only fixed names leave a sign-in for the browser** - NextAuth sends
+  on the message of whatever `authorize` or the `signIn` callback
+  throws. `authorize` throws `SignInRefusal` with a known name; the
+  `signIn` callback throws nothing. → `lib/auth.ts`,
+  `__tests__/integration/nextauth-credentials-errors.test.ts`
+- **What NextAuth reports is logged by its kind, never by its text** -
+  it builds errors out of the query string, so the text can be the
+  caller's. `POST /api/auth/_log` is answered and dropped for the same
+  reason. → `logger` in `lib/auth.ts`
 - **Both account lookups of `issueEmailSignIn` run for every address** -
   otherwise the time of the answer tells whether an address has an
   account. No `??`, no `findFirst`. → `lib/auth/email-signin.ts`

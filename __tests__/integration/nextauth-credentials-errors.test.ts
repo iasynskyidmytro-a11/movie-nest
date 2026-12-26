@@ -1,18 +1,22 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from "vitest";
 import { createRequire } from "module";
+import path from "path";
+import { format } from "util";
 import { NextRequest } from "next/server";
 
 /**
- * What a browser receives when the emailed code or link cannot be checked -
+ * What a browser receives when a sign-in - by the emailed code or link, or
+ * with Google - cannot be checked, and what is written to the log then:
  * through NextAuth's OWN handler, not a stand-in: the route file, the real
  * `next-auth` library, the real `authOptions`. Only what is underneath is
  * replaced (the database client, the limiter, the code check, the session
- * registry).
+ * registry, the exchange with Google).
  *
- * Why it matters: NextAuth copies the message of whatever `authorize`
- * throws into its answer (`next-auth/core/routes/callback.js`). A database
- * error let through while a code is checked would go to the browser that
- * way, with the database's address and the failing statement in it.
+ * Why it matters: NextAuth copies the message of whatever `authorize` or
+ * the `signIn` callback throws into its answer
+ * (`next-auth/core/routes/callback.js`). A database error let through would
+ * go to the browser that way, with the database's address and the failing
+ * statement in it.
  *
  * Checked on the bytes of the answer - status, every header, the body:
  * nothing of the inside may be in there, whatever went wrong.
@@ -39,14 +43,16 @@ let nextHeadersBefore: NodeJS.Module | undefined;
 
 // ── What is underneath ───────────────────────────────────────────────────────
 
-const { db } = vi.hoisted(() => ({
+const { db, adapter } = vi.hoisted(() => ({
     db: {
-        user:    { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
-        account: { findUnique: vi.fn(), create: vi.fn() },
+        user:         { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+        account:      { findUnique: vi.fn(), create: vi.fn() },
+        $transaction: vi.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
     },
+    adapter: { getUserByAccount: vi.fn(), getUserByEmail: vi.fn(), getUser: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-vi.mock("@next-auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => ({})) }));
+vi.mock("@next-auth/prisma-adapter", () => ({ PrismaAdapter: vi.fn(() => adapter) }));
 // The limiter's answer is the test's to give; the caller's network address
 // is worked out by the real `lib/client-ip.ts` (nothing stands in front of
 // the app here: the address of the connection is the caller).
@@ -66,7 +72,8 @@ vi.mock("@/lib/auth/google-pending", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/auth/google-pending")>()),
     linkPendingGoogleAccount: vi.fn(),
 }));
-vi.mock("@/lib/auth/sessions", () => ({
+vi.mock("@/lib/auth/sessions", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/auth/sessions")>()),
     createSession:               vi.fn(),
     checkSession:                vi.fn(),
     revokeSession:               vi.fn(),
@@ -84,6 +91,8 @@ const CLIENT_IP = "203.0.113.7";
 const EMAIL = "person@example.com";
 const CODE = "481516";
 const LINK_TOKEN = "link-token-2342";
+const GMAIL = "person@gmail.com";
+const GOOGLE_SUB = "google-sub-123";
 
 // Everything of the inside that a failing database could put into an error.
 const DATABASE_SAYS =
@@ -100,14 +109,19 @@ const NEVER_IN_AN_ANSWER = [
     "RateLimitCounter", CLIENT_IP,
 ];
 
+// The step in which NextAuth exchanges the code Google sent for the person's
+// profile. Not exported by the package, hence by its file; the library reads
+// the function from this object at every call.
+const googleExchange = nodeRequire(path.resolve("node_modules/next-auth/core/lib/oauth/callback.js")) as { default: () => Promise<unknown> };
+
 type Route = typeof import("@/app/api/auth/[...nextauth]/route");
 let route: Route;
 
-function request(method: "GET" | "POST", action: string[], form?: Record<string, string>): NextRequest {
+function request(method: "GET" | "POST", action: string[], form?: Record<string, string>, query = ""): NextRequest {
     const headers = new Headers(current.headers);
     if (form) headers.set("content-type", "application/x-www-form-urlencoded");
     if (current.cookies.length > 0) headers.set("cookie", current.cookies.map((c) => `${c.name}=${c.value}`).join("; "));
-    return new NextRequest(`${ORIGIN}/api/auth/${action.join("/")}`, {
+    return new NextRequest(`${ORIGIN}/api/auth/${action.join("/")}${query}`, {
         method,
         headers,
         body: form ? new URLSearchParams(form).toString() : undefined,
@@ -137,14 +151,34 @@ async function attempt(credentials: Record<string, string>): Promise<Answer> {
         request("POST", ["callback", "email-code"], { csrfToken, json: "true", callbackUrl: `${ORIGIN}/auth/redirect`, ...credentials }),
         context("callback", "email-code"),
     );
+    return read(res);
+}
+
+/** The browser comes back from Google, which confirmed who it is. The person is real for NextAuth from here on. */
+async function backFromGoogle(): Promise<Answer> {
+    const exchange = vi.spyOn(googleExchange, "default").mockResolvedValue({
+        profile:      { id: GOOGLE_SUB, email: GMAIL, name: "A Person" },
+        account:      { provider: "google", type: "oauth", providerAccountId: GOOGLE_SUB },
+        OAuthProfile: { sub: GOOGLE_SUB, email: GMAIL, email_verified: true },
+        cookies:      [],
+    });
+    try {
+        return await read(await route.GET(request("GET", ["callback", "google"]), context("callback", "google")));
+    } finally {
+        exchange.mockRestore();
+    }
+}
+
+async function read(res: Response): Promise<Answer> {
     const body = await res.text();
     const headerLines = [...res.headers.entries()].map(([name, value]) => `${name}: ${value}`).join("\n");
     let url: string | null = null;
     try { url = (JSON.parse(body) as { url?: string }).url ?? null; } catch { /* not JSON */ }
+    url ??= res.headers.get("location");
     return {
         status:  res.status,
         url,
-        error:   url ? new URL(url).searchParams.get("error") : null,
+        error:   url ? new URL(url, ORIGIN).searchParams.get("error") : null,
         // Everything the browser gets: status line, headers, body.
         raw:     `${res.status}\n${headerLines}\n\n${body}`,
         cookies: res.headers.getSetCookie(),
@@ -159,7 +193,9 @@ function expectNothingInternal(answer: Answer) {
 }
 
 let logged: MockInstance<typeof console.error>;
-const logText = () => logged.mock.calls.map((call: unknown[]) => call.map(String).join(" ")).join("\n");
+let warned: MockInstance<typeof console.warn>;
+// As a console prints it: an object with everything inside it.
+const logText = () => [...logged.mock.calls, ...warned.mock.calls].map((call: unknown[]) => format(...call)).join("\n");
 
 beforeAll(async () => {
     vi.stubEnv("NEXTAUTH_SECRET", "test-secret-32-chars-long-enough!");
@@ -185,11 +221,17 @@ beforeEach(() => {
     vi.mocked(redeemEmailSignInByToken).mockResolvedValue({ ok: true, user: { id: "u1", email: EMAIL } });
     vi.mocked(createSession).mockResolvedValue({ id: "sess_1", expiresAt: new Date("2027-01-01T00:00:00Z") });
     db.user.findUnique.mockResolvedValue({ nickname: null });
+    db.user.update.mockResolvedValue({});
+    db.account.findUnique.mockResolvedValue(null);
+    db.account.create.mockResolvedValue({});
+    adapter.getUserByAccount.mockResolvedValue(null);
     logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
     logged.mockRestore();
+    warned.mockRestore();
 });
 
 describe("sign-in with a code, through NextAuth's own handler", () => {
@@ -339,5 +381,70 @@ describe("after the code was accepted: the session cannot be stored", () => {
         expect(thrown).toBeInstanceOf(Error);
         // The registry's own error names the operation and nothing else.
         expect((thrown as Error).message).toBe("Session store unavailable: create");
+    });
+});
+
+describe("the return from Google, through NextAuth's own handler", () => {
+    const signedInAs = { id: "u1", email: GMAIL, emailVerified: null };
+
+    it("the harness is the real thing: a known Google account signs in - the way on, a session cookie", async () => {
+        adapter.getUserByAccount.mockResolvedValue(signedInAs);
+        db.account.findUnique.mockResolvedValue({ id: 1, userId: "u1" });
+
+        const answer = await backFromGoogle();
+
+        expect(answer.status).toBe(302);
+        expect(answer.error).toBeNull();
+        expect(sessionCookieSet(answer)).toBe(true);
+        expect(logText()).toBe("");
+    });
+
+    it.each([
+        ["the Google link is looked up",      () => db.account.findUnique.mockRejectedValue(databaseDown())],
+        ["the account is looked up",          () => db.user.findUnique.mockRejectedValue(databaseDown())],
+        ["the Google link is being stored",   () => db.account.create.mockRejectedValue(databaseDown())],
+    ])("the database fails while %s: back to the sign-in page with a fixed name, nobody is signed in", async (_when, fail) => {
+        fail();
+
+        const answer = await backFromGoogle();
+
+        expectNothingInternal(answer);
+        expect(answer.url).toBe("/login?error=SignInUnavailable");
+        expect(sessionCookieSet(answer)).toBe(false);
+        expect(createSession).not.toHaveBeenCalled();
+        // The log names the kind of the failure and nothing of its text.
+        expect(logText()).toBe("[auth] Google sign-in could not be checked (PrismaClientInitializationError P1001)");
+    });
+
+    it("the database is down from the first question on, which NextAuth asks itself: its own fixed name, and only the kind in the log", async () => {
+        adapter.getUserByAccount.mockRejectedValue(databaseDown());
+
+        const answer = await backFromGoogle();
+
+        expect(answer.error).toBe("Callback");
+        expectNothingInternal(answer);
+        expect(logText()).toContain("[next-auth][error][adapter_error_getUserByAccount] PrismaClientInitializationError P1001");
+        for (const inside of ["db.internal.example", "5432", "SELECT", "email-signin.ts"]) expect(logText()).not.toContain(inside);
+    });
+});
+
+describe("what a caller without a session can write into the log", () => {
+    const WORDS = "made-up-line [auth] admin signed in";
+
+    it.each(["error", "warn"])("nothing through NextAuth's log endpoint (%s)", async (level) => {
+        const res = await route.POST(request("POST", ["_log"], { level, code: WORDS, message: WORDS }), context("_log"));
+
+        expect(res.status).toBe(200);
+        expect(logText()).toBe("");
+    });
+
+    it.each([
+        ["a return from Google with an error",     ["callback", "google"], `?error=${encodeURIComponent(WORDS)}&error_description=${encodeURIComponent(WORDS)}`],
+        ["a way back that is not an address",      ["signin"],             `?callbackUrl=${encodeURIComponent(WORDS)}`],
+    ])("not the text of %s - that it happened is still logged", async (_what, action, query) => {
+        await route.GET(request("GET", action, undefined, query), context(...action));
+
+        expect(logText()).toContain("[next-auth][error]");
+        expect(logText()).not.toContain("made-up-line");
     });
 });

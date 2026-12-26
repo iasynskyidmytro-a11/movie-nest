@@ -71,6 +71,7 @@ describe("sign-in page", () => {
 
     it.each([
         ["AccessDenied", "Google did not confirm this email address. Sign in with a code sent to your email instead."],
+        ["SignInUnavailable", "Temporarily unavailable. Please try again later."],
         ["Anything", "An authentication error occurred. Please try again."],
     ])("says why Google sent the visitor back (%s) and keeps the rest of the address", async (error, description) => {
         await open(`callbackUrl=%2Fpeople&error=${error}`);

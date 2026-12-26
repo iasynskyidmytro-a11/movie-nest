@@ -1,3 +1,4 @@
+import { errorKind } from "@/lib/error-kind";
 import { prisma } from "@/lib/prisma";
 import { deviceLabel } from "@/lib/auth/device-label";
 
@@ -94,13 +95,14 @@ async function ask<T>(operation: string, work: () => PromiseLike<T>): Promise<T>
     }
 }
 
-// Error class and code only: a database error message can carry an address.
-function errorKind(err: unknown): string {
+/**
+ * `errorKind` for the log lines that a failure of the registry can reach:
+ * `SessionStoreUnavailableError` says only that it failed, its cause says why.
+ */
+export function storeErrorKind(err: unknown): string {
     const cause = err instanceof SessionStoreUnavailableError ? err.cause : err;
-    if (!(cause instanceof Error)) return "unknown error";
-    const code = (cause as { code?: unknown }).code;
-    const text = typeof code === "string" ? `${cause.name} ${code}` : cause.name;
-    return cause.message.startsWith("no answer from the database") ? `${text} (timed out)` : text;
+    const timedOut = cause instanceof Error && cause.message.startsWith("no answer from the database");
+    return timedOut ? `${errorKind(cause)} (timed out)` : errorKind(cause);
 }
 
 // ── what "still good" means, in one place ────────────────────────────────────
@@ -167,7 +169,7 @@ export async function checkSession(
             }),
         );
     } catch (err) {
-        console.error(`[sessions] could not check a session - access refused (${errorKind(err)})`);
+        console.error(`[sessions] could not check a session - access refused (${storeErrorKind(err)})`);
         return { status: "unavailable" };
     }
 
@@ -210,7 +212,7 @@ async function recordActivity(sessionId: string, userId: string, now: Date): Pro
             }),
         );
     } catch (err) {
-        console.error(`[sessions] activity not recorded (${errorKind(err)})`);
+        console.error(`[sessions] activity not recorded (${storeErrorKind(err)})`);
     }
 }
 
@@ -288,7 +290,7 @@ export function cleanupExpiredSessionsIfDue(now: Date = new Date()): Promise<voi
         })
         .catch((err: unknown) => {
             nextCleanupAt = now.getTime() + CLEANUP_RETRY_MS;
-            console.error(`[sessions] cleanup of ended sessions failed (${errorKind(err)})`);
+            console.error(`[sessions] cleanup of ended sessions failed (${storeErrorKind(err)})`);
         })
         .finally(() => {
             cleanupInFlight = null;

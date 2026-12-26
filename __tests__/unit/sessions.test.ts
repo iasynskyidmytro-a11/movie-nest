@@ -610,13 +610,13 @@ describe("cleanupExpiredSessionsIfDue", () => {
 });
 
 describe("the registry module stands on its own", () => {
-    it("imports nothing from the sign-in library or from the framework - only the database client and the device label", async () => {
+    it("imports nothing from the sign-in library or from the framework - only the database client, the device label and the name of an error for the log", async () => {
         const { readFileSync } = await import("fs");
         const { join } = await import("path");
         const imports = (file: string) =>
             [...readFileSync(join(process.cwd(), file), "utf8").matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]).sort();
 
-        expect(imports("lib/auth/sessions.ts")).toEqual(["@/lib/auth/device-label", "@/lib/prisma"]);
+        expect(imports("lib/auth/sessions.ts")).toEqual(["@/lib/auth/device-label", "@/lib/error-kind", "@/lib/prisma"]);
         expect(imports("lib/auth/device-label.ts")).toEqual([]);
     });
 });

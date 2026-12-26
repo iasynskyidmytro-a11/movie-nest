@@ -5,6 +5,7 @@ import GoogleProvider from "next-auth/providers/google";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { errorKind } from "@/lib/error-kind";
 import { normalizeEmail } from "@/lib/utils";
 import { checkNickname } from "@/lib/nickname";
 import { allow } from "@/lib/rate-limit";
@@ -16,6 +17,7 @@ import {
     cleanupExpiredSessionsIfDue,
     createSession,
     revokeSession,
+    storeErrorKind,
 } from "@/lib/auth/sessions";
 import {
     redeemEmailSignInByCode,
@@ -45,17 +47,16 @@ class SignInRefusal extends Error {}
 /**
  * The sign-in could not be checked: the limit's store or the database did
  * not answer, or something nobody planned for happened. Not "wrong code" -
- * the form shows a neutral "temporarily unavailable" for it. Nobody is
- * signed in.
+ * the visitor reads a neutral "temporarily unavailable". Nobody is signed
+ * in.
  */
 const SIGN_IN_UNAVAILABLE = "SignInUnavailable";
 
-// Class and code only: an error's message can carry a database address.
-function failureKind(err: unknown): string {
-    if (!(err instanceof Error)) return "unknown error";
-    const code = (err as { code?: unknown }).code;
-    return typeof code === "string" ? `${err.name} ${code}` : err.name;
-}
+// How OAuth names a refusal (RFC 6749, 4.1.2.1 and 5.2) and Google a wrong
+// callback address: the only words of an error's text that are logged. They
+// tell a wrong client secret from a sign-in the person cancelled.
+const OAUTH_REFUSAL =
+    /\b(?:access_denied|invalid_client|invalid_grant|invalid_request|invalid_scope|redirect_uri_mismatch|server_error|temporarily_unavailable|unauthorized_client|unsupported_grant_type|unsupported_response_type)\b/;
 
 // The stock adapter inserts the user row on a first Google sign-in and knows
 // nothing about `emailNormalized`. Fill it in the same insert: a row without
@@ -176,7 +177,7 @@ export const authOptions: AuthOptions = {
                     // Anything else must not reach NextAuth as it is: its
                     // message would be sent to the browser. One fixed name
                     // goes out; what happened is logged by class and code.
-                    console.error(`[auth] email sign-in could not be checked (${failureKind(err)})`);
+                    console.error(`[auth] email sign-in could not be checked (${errorKind(err)})`);
                     throw new SignInRefusal(SIGN_IN_UNAVAILABLE);
                 }
             },
@@ -200,106 +201,115 @@ export const authOptions: AuthOptions = {
 
     callbacks: {
         async signIn({ user, account, profile }) {
-            // A return from Google is not processed for a browser that still
-            // carries a session cookie - any cookie NextAuth would read the
-            // session token from, valid or not, whatever its exact name.
-            //
-            // Left alone, NextAuth takes the user named inside that cookie
-            // (it only decodes it - the session registry is not asked) and
-            // LINKS a Google account it has not seen before to that user,
-            // then creates a fresh session. A revoked, expired or
-            // pre-registry cookie could be turned back into access that way,
-            // with a Google link nothing in the interface shows or removes.
-            //
-            // So: no cookie-based linking, ever (there is no "add a second
-            // Google account while signed in"). The cookie is dealt with
-            // first, by the route that tells its three cases apart: a valid
-            // session goes into the app, an ended one loses its cookie and
-            // lands on /login, one that cannot be checked gets a 503 and
-            // keeps its cookie. A string returned here ends the OAuth
-            // callback before NextAuth looks at the cookie: nothing is
-            // linked, created or signed in.
-            //
-            // First statement on purpose - before anything below reads or
-            // writes the database.
-            if (account?.type === "oauth" && (await requestCarriesSessionCookie())) {
-                return SESSION_COOKIE_FIRST_PATH;
-            }
-
-            if (account?.provider === "google" && user.email) {
-                // Require Google to confirm the email is verified before any linking
-                if (!(profile as { email_verified?: boolean })?.email_verified) {
-                    return false;
-                }
-
-                // A Google account we already know (matched on Google's
-                // permanent id, `sub`) signs straight in.
-                const existingAccount = await prisma.account.findUnique({
-                    where: {
-                        provider_providerAccountId: {
-                            provider: account.provider,
-                            providerAccountId: account.providerAccountId,
-                        },
-                    },
-                });
-                if (existingAccount) {
-                    return true;
-                }
-
-                // A Google account we have not seen before. Its email claim
-                // is trusted on its own only when Google hosts that mailbox
-                // (Gmail, or a Workspace domain). For any other address
-                // `email_verified` may be stale — the mailbox can have
-                // changed hands — so neither a new account nor a join with
-                // an existing one happens on Google's word. The visitor
-                // first proves the address with the emailed code; the Google
-                // account is linked right after (`lib/auth/google-pending.ts`).
-                // No session and no user row are created by this redirect.
-                if (!isGoogleAuthoritativeForEmail(profile)) {
-                    const params = new URLSearchParams({
-                        email:      user.email as string,
-                        googleLink: buildGooglePendingToken(account.providerAccountId, user.email as string),
-                    });
-                    return `/login?${params}`;
-                }
-
-                // From here Google hosts the mailbox, so signing in with this
-                // Google account proves the same thing the emailed code
-                // proves: control of the address. An account that already
-                // exists for the address is therefore joined, not duplicated,
-                // and no extra confirmation is asked for.
+            try {
+                // A return from Google is not processed for a browser that still
+                // carries a session cookie - any cookie NextAuth would read the
+                // session token from, valid or not, whatever its exact name.
                 //
-                // Exact address first, then the canonical form: for Gmail the
-                // same mailbox can be spelled with dots / +tags, and an
-                // account registered under another spelling must still be
-                // recognised here instead of getting a twin.
-                const existingUser =
-                    (await prisma.user.findUnique({
-                        where:  { email: user.email as string },
-                        select: { id: true, emailVerified: true },
-                    })) ??
-                    (await prisma.user.findUnique({
-                        where:  { emailNormalized: normalizeEmail(user.email as string) },
-                        select: { id: true, emailVerified: true },
-                    }));
-                if (existingUser) {
-                    // Link the Google account to the existing row - the row
-                    // itself, its id and everything attached to it stay as
-                    // they are. Only a still-empty `emailVerified` is filled
-                    // in (Google has just vouched for the address).
-                    await prisma.$transaction([
-                        prisma.user.update({
-                            where: { id: existingUser.id },
-                            data:  { emailVerified: existingUser.emailVerified ?? new Date() },
-                        }),
-                        // Only the link itself - no Google tokens (see
-                        // `linkAccount` above).
-                        prisma.account.create({ data: accountLink(existingUser.id, account) }),
-                    ]);
-                    user.id = existingUser.id;
+                // Left alone, NextAuth takes the user named inside that cookie
+                // (it only decodes it - the session registry is not asked) and
+                // LINKS a Google account it has not seen before to that user,
+                // then creates a fresh session. A revoked, expired or
+                // pre-registry cookie could be turned back into access that way,
+                // with a Google link nothing in the interface shows or removes.
+                //
+                // So: no cookie-based linking, ever (there is no "add a second
+                // Google account while signed in"). The cookie is dealt with
+                // first, by the route that tells its three cases apart: a valid
+                // session goes into the app, an ended one loses its cookie and
+                // lands on /login, one that cannot be checked gets a 503 and
+                // keeps its cookie. A string returned here ends the OAuth
+                // callback before NextAuth looks at the cookie: nothing is
+                // linked, created or signed in.
+                //
+                // First statement on purpose - before anything below reads or
+                // writes the database.
+                if (account?.type === "oauth" && (await requestCarriesSessionCookie())) {
+                    return SESSION_COOKIE_FIRST_PATH;
                 }
+
+                if (account?.provider === "google" && user.email) {
+                    // Require Google to confirm the email is verified before any linking
+                    if (!(profile as { email_verified?: boolean })?.email_verified) {
+                        return false;
+                    }
+
+                    // A Google account we already know (matched on Google's
+                    // permanent id, `sub`) signs straight in.
+                    const existingAccount = await prisma.account.findUnique({
+                        where: {
+                            provider_providerAccountId: {
+                                provider: account.provider,
+                                providerAccountId: account.providerAccountId,
+                            },
+                        },
+                    });
+                    if (existingAccount) {
+                        return true;
+                    }
+
+                    // A Google account we have not seen before. Its email claim
+                    // is trusted on its own only when Google hosts that mailbox
+                    // (Gmail, or a Workspace domain). For any other address
+                    // `email_verified` may be stale — the mailbox can have
+                    // changed hands — so neither a new account nor a join with
+                    // an existing one happens on Google's word. The visitor
+                    // first proves the address with the emailed code; the Google
+                    // account is linked right after (`lib/auth/google-pending.ts`).
+                    // No session and no user row are created by this redirect.
+                    if (!isGoogleAuthoritativeForEmail(profile)) {
+                        const params = new URLSearchParams({
+                            email:      user.email as string,
+                            googleLink: buildGooglePendingToken(account.providerAccountId, user.email as string),
+                        });
+                        return `/login?${params}`;
+                    }
+
+                    // From here Google hosts the mailbox, so signing in with this
+                    // Google account proves the same thing the emailed code
+                    // proves: control of the address. An account that already
+                    // exists for the address is therefore joined, not duplicated,
+                    // and no extra confirmation is asked for.
+                    //
+                    // Exact address first, then the canonical form: for Gmail the
+                    // same mailbox can be spelled with dots / +tags, and an
+                    // account registered under another spelling must still be
+                    // recognised here instead of getting a twin.
+                    const existingUser =
+                        (await prisma.user.findUnique({
+                            where:  { email: user.email as string },
+                            select: { id: true, emailVerified: true },
+                        })) ??
+                        (await prisma.user.findUnique({
+                            where:  { emailNormalized: normalizeEmail(user.email as string) },
+                            select: { id: true, emailVerified: true },
+                        }));
+                    if (existingUser) {
+                        // Link the Google account to the existing row - the row
+                        // itself, its id and everything attached to it stay as
+                        // they are. Only a still-empty `emailVerified` is filled
+                        // in (Google has just vouched for the address).
+                        await prisma.$transaction([
+                            prisma.user.update({
+                                where: { id: existingUser.id },
+                                data:  { emailVerified: existingUser.emailVerified ?? new Date() },
+                            }),
+                            // Only the link itself - no Google tokens (see
+                            // `linkAccount` above).
+                            prisma.account.create({ data: accountLink(existingUser.id, account) }),
+                        ]);
+                        user.id = existingUser.id;
+                    }
+                }
+                return true;
+            } catch (err) {
+                // NextAuth puts the message of whatever is thrown here into the
+                // address it sends the browser to. One fixed name goes out
+                // instead; nobody is signed in, and trying again is safe: the
+                // link is stored in one transaction or not at all.
+                console.error(`[auth] Google sign-in could not be checked (${errorKind(err)})`);
+                return `/login?error=${SIGN_IN_UNAVAILABLE}`;
             }
-            return true;
         },
 
         async jwt({ token, user, trigger, session }) {
@@ -403,7 +413,11 @@ export const authOptions: AuthOptions = {
             // fault — keep it out of the error log.
             const err = metadata instanceof Error ? metadata : (metadata as { error?: unknown })?.error;
             if (code === 'JWT_SESSION_ERROR' && err instanceof SessionRevokedError) return;
-            console.error(`[next-auth][error][${code}]`, metadata);
+            // Never the text: it can be the database's words, or the
+            // caller's - NextAuth builds errors out of the query string.
+            const refusal = err instanceof Error ? OAUTH_REFUSAL.exec(err.message)?.[0] : undefined;
+            const kind = storeErrorKind(err);
+            console.error(`[next-auth][error][${code}]`, refusal ? `${kind} ${refusal}` : kind);
         },
     },
 

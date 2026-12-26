@@ -1,3 +1,4 @@
+import { errorKind } from '@/lib/error-kind';
 import { prisma } from '@/lib/prisma';
 import {
   getMovieDetails,
@@ -1572,7 +1573,7 @@ export async function findTmdbMovieMatch(
   const result = await runTmdbMovieMatch(title, year);
   // Best-effort cache write: a failure is logged and never blocks the caller.
   void setMovieSearchCache(title, year, result).catch((err: unknown) => {
-    console.warn('[bulk-import] failed to write tmdb search cache:', err);
+    console.warn('[bulk-import] failed to write tmdb search cache:', errorKind(err));
   });
   return result;
 }

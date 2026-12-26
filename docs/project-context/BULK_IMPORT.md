@@ -431,11 +431,13 @@ only thing it stores is an outcome in the search cache.
   `event: done` with `{ added, alreadyInLibrary, noMatch, failed }`.
 
 **Sanitised errors.** A raw exception (a Prisma message with field
-names, a TMDb stack trace) never reaches the client from the import
-route: `friendlyErrorMessage` turns it into one of a few short
+names, a TMDb stack trace) never reaches the client from either route.
+In the import `friendlyErrorMessage` turns it into one of a few short
 sentences ("Database error while saving the row. ...", "TMDB lookup
 failed. ...", "Network error reaching TMDB.", "Unexpected error during
-import."), and the full error is logged on the server.
+import."), and the full error is logged on the server. A failed row of
+the preview always says "Could not check this title."; the log gets the
+class and code of the error, and the HTTP status of a refusal by TMDb.
 
 **When the client goes away.** No further group of 5 is started. Items
 already started run to their end and what they wrote stays; nothing

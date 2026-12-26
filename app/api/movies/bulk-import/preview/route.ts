@@ -11,6 +11,8 @@ import {
 } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { noStore } from '@/lib/no-store';
+import { errorKind } from '@/lib/error-kind';
+import { TmdbHttpError } from '@/lib/tmdb';
 
 // ─── POST /api/movies/bulk-import/preview ─────────────────────────────────────
 // Read-only dry run for the bulk-import folder flow. The dialog calls it on
@@ -156,12 +158,15 @@ export const POST = noStore(async function POST(request: Request) {
               tally(summary, result);
               send(null, result);
             } catch (err) {
-              const message = err instanceof Error ? err.message : 'Unknown error';
+              // The text of an error stays inside: it can name the
+              // database's address or a query.
+              const kind = err instanceof TmdbHttpError ? `${errorKind(err)} ${err.status}` : errorKind(err);
+              console.error('[bulk-import-preview] title not checked:', kind);
               summary.failed++;
               send(null, {
                 index,
                 status: 'failed',
-                error: message,
+                error: 'Could not check this title.',
               } satisfies PreviewItemResult);
             }
           }),

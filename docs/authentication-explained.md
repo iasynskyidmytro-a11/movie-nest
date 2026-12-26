@@ -118,6 +118,8 @@ Log out
    - **The Google account is already known** - matched on its permanent id `sub`, never on the email → signed in.
    - **Google does not host the address** → redirect to `/login?email=...&googleLink=...`: the address must first be confirmed with the emailed code (section 5). This redirect creates no user and no session.
    - **Google hosts the address** (`@gmail.com`, `@googlemail.com`, or a Google Workspace account whose `hd` claim matches the address's domain) → an existing account for the address (found by the exact address, then by the normalized one) is joined: one transaction creates the Google link and fills an empty `emailVerified`. With no account, NextAuth's adapter creates the user (with `emailNormalized` and `emailVerified` set) and the link.
+
+   If one of these checks fails with an error, the user lands on `/login?error=SignInUnavailable`, reads "Temporarily unavailable" and is not signed in. Only that name goes into the address; our line in the log (`[auth] Google sign-in could not be checked`) names the error by its class and code. A database that does not answer at all is noticed earlier: NextAuth looks for the Google account before it calls `signIn`, and that failure ends as its own fixed name, `/login?error=Callback`.
 4. The `jwt` callback creates the session row - the same as after a code.
 
 | Situation | What happens |
