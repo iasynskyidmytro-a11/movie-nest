@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import { Prisma } from '@prisma/client';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
 import {
@@ -91,15 +90,15 @@ interface BulkImportSummary {
 }
 
 export const POST = noStore(async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   // 429 when the limit refuses; 503 when it could not be checked.
-  const refusal = await limitRefusal({ scope: 'bulk-import', id: session.user.id }, 1, 60_000);
+  const refusal = await limitRefusal({ scope: 'bulk-import', id: userId }, 1, 60_000);
   if (refusal) return refusal;
 
   let body: { items?: unknown } | null;
@@ -115,7 +114,6 @@ export const POST = noStore(async function POST(request: Request) {
   }
 
   const items = validation.items;
-  const userId = session.user.id;
 
   // SSE stream - each per-item completion enqueues one `data:` event; final
   // `event: done` carries the aggregate summary, which the dialog shows.

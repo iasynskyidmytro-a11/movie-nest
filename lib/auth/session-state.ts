@@ -26,9 +26,9 @@ import { checkSession } from "@/lib/auth/sessions";
  * never trusted without that - and the id never goes onto the session
  * object, so it does not reach the browser.
  *
- * Everything that grants access to data still goes through
- * `getServerSession` (whose `session` callback asks the same registry, see
- * `lib/auth.ts`). Use this only where the difference matters.
+ * Everything else learns who is signed in through `getSessionUserId()` or
+ * `requireUserId()` (`lib/auth/require-user.ts`), which ask the same
+ * registry. Use this only where the difference matters.
  */
 export type SessionState =
     | { status: "none" }

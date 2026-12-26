@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { searchWithFallback } from '@/lib/media-search';
 
 // GET /api/search?query=...&year=...
@@ -16,8 +15,7 @@ export async function GET(request: Request) {
   // The middleware only decodes the cookie: it cannot turn away the session
   // of a deleted account, and a route with no check of its own is exposed
   // by any flaw that lets a request skip the middleware.
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import {
   getWatchProvidersForMediaItem,
@@ -49,8 +48,8 @@ function sliceForRegion(
 type Params = { params: Promise<{ mediaType: string; tmdbId: string }> };
 
 export const GET = noStore(async function GET(_request: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -64,7 +63,7 @@ export const GET = noStore(async function GET(_request: Request, { params }: Par
   }
 
   const user = await prisma.user.findUnique({
-    where:  { id: session.user.id as string },
+    where:  { id: userId },
     select: { region: true },
   });
   // User row should always exist for an authenticated session — falling back

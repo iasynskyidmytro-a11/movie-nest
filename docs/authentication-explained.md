@@ -196,8 +196,8 @@ The third case deliberately does not throw: NextAuth deletes the cookie on any t
 | Where | How | What it does |
 |---|---|---|
 | `proxy.ts` | `getToken()` | Decodes the cookie only; does not ask the registry |
-| Server components, API routes | `getServerSession(authOptions)` | Runs the `session` callback, so the registry is asked |
-| Pages under `app/(app)` | The `(app)` layout and `requireUserId()` | On a miss: redirect to `/session-expired` |
+| API routes | `getSessionUserId()` | Calls `getServerSession(authOptions)`, which runs the `session` callback, so the registry is asked. On a miss: `401` |
+| The `(app)` layout and the pages under it | `requireUserId()` | The same question. On a miss: redirect to `/session-expired` |
 | Client components | `useSession()` | Reads `/api/auth/session` - the same callback |
 | Session routes, `/session-expired`, the sign-out gate, account deletion | `readSessionState()` | Tells "ended" from "could not be checked"; hands the route the user id and the session id |
 

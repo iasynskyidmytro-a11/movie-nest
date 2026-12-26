@@ -365,7 +365,7 @@ set**:
   ended, after "Sign out from all devices" and after the time limits,
   another session still works, and what a route answers while the
   registry cannot be asked. Run it when `lib/auth.ts`,
-  `lib/auth/sessions.ts` or NextAuth changes;
+  `lib/auth/require-user.ts`, `lib/auth/sessions.ts` or NextAuth changes;
 - `__tests__/postgres/account-deletion-postgres.test.ts` - deleting an
   account with a library, a Google link and sessions: every row of the
   user is gone, the catalogue and other accounts stay, a second

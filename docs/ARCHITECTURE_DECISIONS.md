@@ -225,7 +225,7 @@ days after the sign-in and after 14 days without activity.
 
 **Implications.**
 
-- `getServerSession` / `requireUserId()` is the only way to learn who
+- `getSessionUserId()` / `requireUserId()` is the only way to learn who
   is signed in. The proxy only decodes the cookie: it decides
   redirects, never access to data.
 - A registry that cannot be asked is not a sign-out: the request is

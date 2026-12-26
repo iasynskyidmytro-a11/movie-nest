@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { parseLibraryId } from '@/lib/library-id';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
@@ -30,8 +29,8 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 export const POST = noStore(async function POST(request: Request) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -77,7 +76,7 @@ export const POST = noStore(async function POST(request: Request) {
 
         const userMediaRows = await prisma.userMedia.findMany({
             where: {
-                userId:     session.user.id,
+                userId,
                 inWishList: body.fromWishList,
                 mediaItem:  mediaItemOr.length === 1 ? mediaItemOr[0] : { OR: mediaItemOr },
             },

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
 import {
   getTopMoviesAllTime,
@@ -24,8 +23,8 @@ const ALLOWED_LIMITS = new Set<number>([10, 100, 500]);
 const DEFAULT_LIMIT  = 100;
 
 export const GET = noStore(async function GET(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -58,7 +57,7 @@ export const GET = noStore(async function GET(request: Request) {
 
     const tmdbIds = entries.map((e) => e.tmdbId);
     const libraryStatus = await getLibraryStatusByTmdbIds(
-      session.user.id,
+      userId,
       tmdbIds,
       'tv',
     );

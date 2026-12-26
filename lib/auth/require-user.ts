@@ -16,6 +16,28 @@ import { authOptions } from "@/lib/auth";
 export const SESSION_EXPIRED_PATH = "/session-expired";
 
 /**
+ * The signed-in user's id, or `null`. The one place that calls
+ * `getServerSession`: API routes ask here, pages through `requireUserId()`.
+ *
+ * Every call runs the `session` callback of `lib/auth.ts`, which asks the
+ * session registry. The answer is not remembered.
+ *
+ * `null` means that nobody may be let in, NOT that the session has ended.
+ * NextAuth answers it when there is no session cookie, when the cookie does
+ * not decode, and for whatever its callbacks throw - an ended session is
+ * such a throw. It answers the same when the registry could not be asked:
+ * the `session` callback then returns an empty session. A caller that has
+ * to tell these apart asks `readSessionState()` (`lib/auth/session-state.ts`).
+ *
+ * What `getServerSession` itself throws, such as for a configuration that
+ * NextAuth refuses, is a fault and not "nobody": it is not caught here.
+ */
+export async function getSessionUserId(): Promise<string | null> {
+    const session = await getServerSession(authOptions);
+    return session?.user?.id || null;
+}
+
+/**
  * The signed-in user's id, for server components under `app/(app)`.
  *
  * The `(app)` layout guards the first render, but layouts are not
@@ -25,7 +47,7 @@ export const SESSION_EXPIRED_PATH = "/session-expired";
  * (`__tests__/integration/app-pages-session-guard.test.ts` keeps it so).
  */
 export async function requireUserId(): Promise<string> {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) redirect(SESSION_EXPIRED_PATH);
-    return session.user.id;
+    const userId = await getSessionUserId();
+    if (!userId) redirect(SESSION_EXPIRED_PATH);
+    return userId;
 }

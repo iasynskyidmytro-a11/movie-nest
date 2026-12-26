@@ -176,7 +176,7 @@ contracts between the client and the server.
   (`lib/auth/sign-out-gate.ts`); the built-in `GET /api/auth/signout`
   page is switched off. The app's only callers are in `lib/log-out.ts`.
 - **The session routes** (`/api/account/sessions`, `.../[id]`,
-  `.../current`) use `readSessionState()` instead of `getServerSession`,
+  `.../current`) use `readSessionState()` instead of `getSessionUserId()`,
   because they must tell "ended" from "could not be checked". None of
   them touches the cookie. Ending the current session by its id is `409`
   (that one ends through Log out); ending a session twice is `404` the

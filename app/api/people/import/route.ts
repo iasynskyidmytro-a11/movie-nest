@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { getPersonDetails, getPersonCombinedCredits } from '@/lib/tmdb';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
@@ -17,8 +16,7 @@ function parseTmdbDate(value: unknown): Date | null {
 // Credits are fetched only to confirm they exist upstream (none are stored
 // here); creditsSyncedAt is stamped now.
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) return forbiddenResponse();

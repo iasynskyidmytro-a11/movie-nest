@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear } from '@/lib/tmdb';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
@@ -33,8 +32,8 @@ const ALLOWED_LIMITS = new Set<number>([10, 100]);
 const DEFAULT_LIMIT  = 10;
 
 export const GET = noStore(async function GET(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -88,7 +87,7 @@ export const GET = noStore(async function GET(request: Request) {
   if (snapshot != null) {
     console.log('TopMovieRanking snapshot used:', year, sort);
     try {
-      return await respondFromSnapshot(session.user.id, yearRaw, sort, snapshot);
+      return await respondFromSnapshot(userId, yearRaw, sort, snapshot);
     } catch (err) {
       console.error('[top-by-year] snapshot response build failed:', err);
       return NextResponse.json({ error: 'Internal error' }, { status: 500 });
@@ -99,7 +98,7 @@ export const GET = noStore(async function GET(request: Request) {
   // brand-new years not yet rebuilt.
   console.warn('Fallback to TMDB discover:', year, sort);
   try {
-    return await respondFromTmdbDiscover(session.user.id, yearRaw, year, sort, limit);
+    return await respondFromTmdbDiscover(userId, yearRaw, year, sort, limit);
   } catch (err) {
     console.error('[top-by-year] fallback build failed:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

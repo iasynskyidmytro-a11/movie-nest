@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
 import {
@@ -94,8 +93,8 @@ interface PreviewSummary {
 }
 
 export const POST = noStore(async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) {
@@ -104,7 +103,7 @@ export const POST = noStore(async function POST(request: Request) {
   // A rate-limit key of its own, so a preview cannot lock the user out of
   // the import that follows; more lenient, since a preview is read-only.
   // 429 when the limit refuses; 503 when it could not be checked.
-  const refusal = await limitRefusal({ scope: 'bulk-import-preview', id: session.user.id }, 3, 60_000);
+  const refusal = await limitRefusal({ scope: 'bulk-import-preview', id: userId }, 3, 60_000);
   if (refusal) return refusal;
 
   let body: { items?: unknown } | null;
@@ -120,7 +119,6 @@ export const POST = noStore(async function POST(request: Request) {
   }
 
   const items = validation.items;
-  const userId = session.user.id;
   let cancelled = false;
 
   const stream = new ReadableStream({
