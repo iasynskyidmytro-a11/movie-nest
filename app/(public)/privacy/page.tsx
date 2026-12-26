@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Container } from "@/components/ui/container";
+import { SkySheet } from "@/components/sky-sheet";
 import { ShieldCheck } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -10,12 +10,11 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
     return (
-        <div className="flex flex-col h-full overflow-y-auto bg-indigo-100 dark:bg-transparent">
-            <Container className="px-4 sm:px-6 lg:px-8 pt-8 pb-16">
+        <SkySheet className="px-4 sm:px-6 lg:px-8 pt-8 pb-16">
 
                 <Link
                     href="/"
-                    className="text-sm text-zinc-500 dark:text-zinc-400 hover:underline inline-block mb-4"
+                    className="text-sm text-zinc-600 dark:text-zinc-400 hover:underline inline-block mb-4"
                 >
                     ← Back to Home
                 </Link>
@@ -273,12 +272,11 @@ export default function PrivacyPage() {
                         </p>
                     </section>
 
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500 border-t border-gray-100 dark:border-zinc-800 pt-6">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 border-t border-gray-100 dark:border-zinc-800 pt-6">
                         Last updated: December 2026
                     </p>
 
                 </div>
-            </Container>
-        </div>
+        </SkySheet>
     );
 }

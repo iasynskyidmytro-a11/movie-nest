@@ -1,0 +1,74 @@
+/* The ground under the texts of components/sky-sheet.tsx: whole under the text of the column
+   (components/ui/container.tsx), and beside it it fades out into the sky. A window that is not
+   wider than the column has no such edges. */
+.sky-sheet {
+    --column: 1920px;
+    --side: calc(50% - var(--column) / 2);
+    /* The way out begins in the padding of the column, before the text. */
+    --whole: calc(var(--side) + clamp(0px, var(--side), 1.75rem));
+    --step: calc(max(20rem, var(--whole) * 1.45) / 16);
+    /* The curve t * t * (3 - 2 * t) in 16 steps: on the bright ground the eye sees every bend
+       of a coarser one as a vertical stripe. */
+    background-image: linear-gradient(
+        90deg,
+        rgb(255 255 255 / 0) calc(var(--whole) - var(--step) * 16),
+        rgb(255 255 255 / 0.009) calc(var(--whole) - var(--step) * 15),
+        rgb(255 255 255 / 0.0344) calc(var(--whole) - var(--step) * 14),
+        rgb(255 255 255 / 0.0738) calc(var(--whole) - var(--step) * 13),
+        rgb(255 255 255 / 0.125) calc(var(--whole) - var(--step) * 12),
+        rgb(255 255 255 / 0.1855) calc(var(--whole) - var(--step) * 11),
+        rgb(255 255 255 / 0.2531) calc(var(--whole) - var(--step) * 10),
+        rgb(255 255 255 / 0.3254) calc(var(--whole) - var(--step) * 9),
+        rgb(255 255 255 / 0.4) calc(var(--whole) - var(--step) * 8),
+        rgb(255 255 255 / 0.4746) calc(var(--whole) - var(--step) * 7),
+        rgb(255 255 255 / 0.5469) calc(var(--whole) - var(--step) * 6),
+        rgb(255 255 255 / 0.6145) calc(var(--whole) - var(--step) * 5),
+        rgb(255 255 255 / 0.675) calc(var(--whole) - var(--step) * 4),
+        rgb(255 255 255 / 0.7262) calc(var(--whole) - var(--step) * 3),
+        rgb(255 255 255 / 0.7656) calc(var(--whole) - var(--step) * 2),
+        rgb(255 255 255 / 0.791) calc(var(--whole) - var(--step) * 1),
+        rgb(255 255 255 / 0.8) calc(var(--whole) - var(--step) * 0),
+        rgb(255 255 255 / 0.8) calc(100% - var(--whole) + var(--step) * 0),
+        rgb(255 255 255 / 0.791) calc(100% - var(--whole) + var(--step) * 1),
+        rgb(255 255 255 / 0.7656) calc(100% - var(--whole) + var(--step) * 2),
+        rgb(255 255 255 / 0.7262) calc(100% - var(--whole) + var(--step) * 3),
+        rgb(255 255 255 / 0.675) calc(100% - var(--whole) + var(--step) * 4),
+        rgb(255 255 255 / 0.6145) calc(100% - var(--whole) + var(--step) * 5),
+        rgb(255 255 255 / 0.5469) calc(100% - var(--whole) + var(--step) * 6),
+        rgb(255 255 255 / 0.4746) calc(100% - var(--whole) + var(--step) * 7),
+        rgb(255 255 255 / 0.4) calc(100% - var(--whole) + var(--step) * 8),
+        rgb(255 255 255 / 0.3254) calc(100% - var(--whole) + var(--step) * 9),
+        rgb(255 255 255 / 0.2531) calc(100% - var(--whole) + var(--step) * 10),
+        rgb(255 255 255 / 0.1855) calc(100% - var(--whole) + var(--step) * 11),
+        rgb(255 255 255 / 0.125) calc(100% - var(--whole) + var(--step) * 12),
+        rgb(255 255 255 / 0.0738) calc(100% - var(--whole) + var(--step) * 13),
+        rgb(255 255 255 / 0.0344) calc(100% - var(--whole) + var(--step) * 14),
+        rgb(255 255 255 / 0.009) calc(100% - var(--whole) + var(--step) * 15),
+        rgb(255 255 255 / 0) calc(100% - var(--whole) + var(--step) * 16)
+    );
+}
+
+.dark .sky-sheet {
+    --ground: 0 0 0;
+    --strength: 0.6;
+    --fade: 14rem;
+    --left: var(--side);
+    --right: calc(50% + var(--column) / 2);
+    background-image: linear-gradient(
+        90deg,
+        rgb(var(--ground) / 0) calc(var(--left) - var(--fade)),
+        rgb(var(--ground) / calc(var(--strength) * 0.156)) calc(var(--left) - var(--fade) * 0.75),
+        rgb(var(--ground) / calc(var(--strength) * 0.5)) calc(var(--left) - var(--fade) * 0.5),
+        rgb(var(--ground) / calc(var(--strength) * 0.844)) calc(var(--left) - var(--fade) * 0.25),
+        rgb(var(--ground) / var(--strength)) var(--left),
+        rgb(var(--ground) / var(--strength)) var(--right),
+        rgb(var(--ground) / calc(var(--strength) * 0.844)) calc(var(--right) + var(--fade) * 0.25),
+        rgb(var(--ground) / calc(var(--strength) * 0.5)) calc(var(--right) + var(--fade) * 0.5),
+        rgb(var(--ground) / calc(var(--strength) * 0.156)) calc(var(--right) + var(--fade) * 0.75),
+        rgb(var(--ground) / 0) calc(var(--right) + var(--fade))
+    );
+}
+
+@media (max-height: 1080px) {
+    .sky-sheet { --column: 1500px; }
+}

@@ -356,3 +356,39 @@ export function PageSky() {
         </div>
     );
 }
+
+/** What the header hides of the pattern on other pages. Without one the edge of the window would cut a large star. */
+const UNDER_HEADER = 56;
+
+function lookAtScreen(root: HTMLElement): View {
+    const place = root.getBoundingClientRect();
+    const boxes = [...(root.parentElement?.querySelectorAll("[data-sky-clear]") ?? [])].map((content) => boxAround(content, place));
+    return {
+        width: place.width,
+        height: place.height,
+        top: UNDER_HEADER,
+        boxes,
+        // In a wide window a short way out would show as the edge of a black box.
+        veil: { boxes, distance: Math.max(160, place.width * 0.15) },
+        largeStars: Math.round((place.width * place.height) / LARGE_STAR_AREA),
+        nebulaScale: 4,
+    };
+}
+
+/**
+ * The background of the other pages before sign-in: the sky over the whole window, which
+ * does not scroll. It goes around the elements marked with `data-sky-clear`. They are
+ * measured when the page opens, so their size has to be there from the start. A page
+ * without marks gives its text a ground of its own (components/sky-sheet.tsx). The parent
+ * has to be a stacking context, as that of `PageSky`.
+ */
+export function ScreenSky({ alwaysDark = false }: { alwaysDark?: boolean }) {
+    const { forcedTheme, resolvedTheme } = useTheme();
+    const isLight = !alwaysDark && (forcedTheme ?? resolvedTheme) === "light";
+    const rootRef = useSky(lookAtScreen, isLight ? SKIES.light : SKIES.dark);
+    return (
+        <div ref={rootRef} aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden pointer-events-none">
+            <canvas className="absolute left-0 top-0" />
+        </div>
+    );
+}
