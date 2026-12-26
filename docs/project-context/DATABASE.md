@@ -16,6 +16,11 @@
 - Migrations are applied by `npm run db:migrate` (`prisma migrate
   deploy`) and by nothing else - not by `npm run build`, not by
   `npm start`. `prisma generate` runs in `postinstall`.
+- A statement of the web app has 8 seconds, then PostgreSQL cancels it;
+  migrations and scripts have no limit. A new query or bulk change of the app
+  has to stay well below that on a large library. Why, and what it does not
+  cover: `docs/ARCHITECTURE_DECISIONS.md`, "Statements of the web app have a
+  time limit".
 
 ### Local database
 

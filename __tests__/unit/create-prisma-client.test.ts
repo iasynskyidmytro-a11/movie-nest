@@ -17,6 +17,40 @@ vi.mock("@prisma/client", () => ({
 const factory   = () => import("@/lib/create-prisma-client");
 const appClient = async () => (await import("@/lib/prisma")).prisma;
 const shared    = globalThis as { prisma?: unknown };
+const SERVER_MARK = Symbol.for("movienest.server");
+// A made-up database. The password has characters that an address has to encode.
+const DATABASE = {
+    username:   "app",
+    password:   "not-a-real-p@ss/word",
+    host:       "db.test:6543",
+    path:       "/movienest",
+    parameters: { schema: "public", sslmode: "require", connection_limit: "7" },
+};
+
+/** The address of that database, with more parameters when they are named. */
+function address(more: Record<string, string> = {}): string {
+    const url = new URL(`postgresql://${DATABASE.host}${DATABASE.path}`);
+    url.username = DATABASE.username;
+    url.password = DATABASE.password;
+    url.search = new URLSearchParams({ ...DATABASE.parameters, ...more }).toString();
+    return url.toString();
+}
+
+/** The database that the only client was made for, taken apart. */
+function madeFor(): typeof DATABASE {
+    expect(made).toHaveLength(1);
+    const url = new URL((made[0] as { datasources: { db: { url: string } } }).datasources.db.url);
+    return {
+        username:   decodeURIComponent(url.username),
+        password:   decodeURIComponent(url.password),
+        host:       url.host,
+        path:       url.pathname,
+        parameters: Object.fromEntries(url.searchParams) as typeof DATABASE.parameters,
+    };
+}
+
+/** The same database, with these `options` and no other difference. */
+const withOptions = (options: string) => ({ ...DATABASE, parameters: { ...DATABASE.parameters, options } });
 
 beforeEach(() => {
     vi.resetModules();
@@ -26,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     delete shared.prisma;
 });
 
@@ -71,6 +106,38 @@ describe("createPrismaClient", () => {
         expect(made).toEqual([]);
     });
 
+    it.each([
+        ["the address given",    { url: address() }, undefined],
+        ["that of DATABASE_URL", {},                 address()],
+    ])("a time limit of a statement is added to %s, and nothing else in it changes", async (_label, settings, variable) => {
+        vi.stubEnv("DATABASE_URL", variable);
+        const { createPrismaClient } = await factory();
+
+        createPrismaClient({ ...settings, statementTimeoutMs: 1500 });
+
+        expect(madeFor()).toEqual(withOptions("-c statement_timeout=1500"));
+    });
+
+    it("options that the address already has are kept, after the time limit", async () => {
+        const { createPrismaClient } = await factory();
+
+        createPrismaClient({ url: address({ options: "-c lock_timeout=500" }), statementTimeoutMs: 1500 });
+
+        expect(madeFor()).toEqual(withOptions("-c statement_timeout=1500 -c lock_timeout=500"));
+    });
+
+    it.each([
+        ["missing",    undefined,                         [{}]],
+        ["unreadable", "postgresql://db.test:port/movie", [{ datasources: { db: { url: "postgresql://db.test:port/movie" } } }]],
+    ])("with a time limit too, an address that is %s is left for Prisma to report", async (_label, variable, expected) => {
+        vi.stubEnv("DATABASE_URL", variable);
+        const { createPrismaClient } = await factory();
+
+        createPrismaClient({ statementTimeoutMs: 1500 });
+
+        expect(made).toEqual(expected);
+    });
+
     it("every call makes a client of its own", async () => {
         const { createPrismaClient } = await factory();
 
@@ -97,6 +164,23 @@ describe("the client of the app (lib/prisma.ts)", () => {
 
         expect(made).toEqual([{ log: ["error"] }]);
         expect(shared.prisma).toBeUndefined();
+    });
+
+    it("in the process that server.js started a statement has 8 seconds", async () => {
+        vi.stubEnv("DATABASE_URL", address());
+        vi.stubGlobal(SERVER_MARK as unknown as string, {});
+
+        await appClient();
+
+        expect(madeFor()).toEqual(withOptions("-c statement_timeout=8000"));
+    });
+
+    it("in a script, which has no mark of server.js, a statement has no limit", async () => {
+        vi.stubEnv("DATABASE_URL", address());
+
+        await appClient();
+
+        expect(made).toEqual([{ log: ["query", "warn", "error"] }]);
     });
 });
 
