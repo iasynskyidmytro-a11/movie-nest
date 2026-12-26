@@ -124,21 +124,19 @@ const eslintConfig = defineConfig([
   // reworked, remove it from the list.
   {
     // Impure calls during render (Date.now(), Math.random()). Here:
-    // "added in the last N days" counters, a cooldown label, a ref's initial
-    // value.
+    // "added in the last N days" counters, a cooldown label.
     files: [
       "components/counters-bar.tsx",
       "components/dashboard.tsx",
       "components/discover-trending.tsx",
-      "components/how-it-works.tsx",
       "components/people-explorer.tsx",
     ],
     rules: { "react-hooks/purity": "off" },
   },
   {
-    // Reading or writing ref.current during render. Here: a paused
-    // progress bar's width, a store created once in a ref.
-    files: ["components/how-it-works.tsx", "contexts/media-status-context.tsx"],
+    // Reading or writing ref.current during render. Here: a store
+    // created once in a ref.
+    files: ["contexts/media-status-context.tsx"],
     rules: { "react-hooks/refs": "off" },
   },
   {

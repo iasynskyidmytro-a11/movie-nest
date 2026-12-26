@@ -72,8 +72,8 @@ routes enforce the same origin (`lib/request-security.ts`,
   semaphore (`TMDB_MAX_CONCURRENCY`, default 4), so a transient TMDb
   problem does not reach the user as an error.
 - **One process.** That semaphore, the sharing of requests already in
-  flight and the in-memory caches (trending, the people leaderboard, the
-  home page preview) assume one long-lived instance - the reason for the
+  flight and the in-memory caches (trending, the people leaderboard)
+  assume one long-lived instance - the reason for the
   hosting decision in `docs/ARCHITECTURE_DECISIONS.md`.
 - **Database first.** What was read from TMDb is stored and refreshed by
   a rule per field, and the search asks the local catalog before TMDb:

@@ -451,9 +451,9 @@ show that a session ended on the server is refused.
 
 `npm run test:e2e` builds the app, starts it through `server.js` as in
 production and opens it in Chromium, the one browser of CI. On a developer's
-desktop it takes about half a minute, six to ten seconds of it before the first
+desktop it takes a little under a minute, six to ten seconds of it before the first
 test. `npm run test:e2e:cross-browser` opens the same app in Firefox and WebKit,
-by hand only, about a minute and a half. It runs the tests marked
+by hand only, a little over two minutes. It runs the tests marked
 `inEveryBrowser` (`test.ts`): those of what the engine of a browser can change -
 the pages, the list and its layout, the windows, the journey through the library,
 and the theme of the home page and the sign-in pages: on a load, on a reload, by a
@@ -469,7 +469,8 @@ cheaper level can show the failure, and the reason why it takes a browser can
 be named. It adds to the other groups and proves nothing again that they
 prove. What a component, a route or a PostgreSQL test can show is tested
 there: refusals and late answers, the single combinations of filters, whatever
-needs an answer of TMDb.
+needs an answer of TMDb. The look of a page and its decoration - places, colours, the
+sky, the wall of posters - is checked by eye and gets no browser test.
 
 **Before the first run:** `npx playwright install chromium`, for the other run
 `npx playwright install firefox webkit` (once, and after every update of
@@ -490,7 +491,9 @@ Playwright):
 - *A catalogue of its own* (`catalogue.ts`): 64 made-up titles, a franchise and a
   director. The app of the stand cannot ask TMDb, so whatever an opened page
   would ask for has to be there. No title has a picture, and so no page asks
-  for one. A test that needs more adds it there.
+  for one. A test that needs more adds it there. The images of the home page and
+  the sign-in page have made-up addresses (`LANDING_IMAGES` in `stand.ts`), and
+  `test.ts` answers each of them with one dot.
 - *An environment of its own.* Every variable that a local `.env` file names
   is replaced or emptied, so no key, address or password of the developer
   reaches the app. Without a TMDb token `lib/tmdb.ts` sends nothing; the pages
@@ -513,9 +516,10 @@ works for a part of it only; the run in Firefox and WebKit uses one, the session
 that the sign-in in Chromium saved. A test that opens a browser context of its own
 closes it to the outside with `keepInside`.
 
-**The library** of the main account is put back before each test
-(`test.beforeEach(resetLibrary)`): sixty titles in Nest, none in Planned. So a
-test may change it, and the order of the tests does not matter.
+**The library** of the main account is put back before each test that opens it
+(`resetLibrary`, mostly as `test.beforeEach(resetLibrary)`): sixty titles in Nest,
+none in Planned. After the sign-in it is empty. So a test may change it, and the
+order of the tests does not matter.
 
 **Rules:**
 

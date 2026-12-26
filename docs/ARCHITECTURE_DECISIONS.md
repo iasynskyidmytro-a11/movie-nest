@@ -252,6 +252,43 @@ session again through `requireUserId()`.
 `app/(app)/` that calls `requireUserId()` first. The proxy stays the
 perimeter for requests without a cookie.
 
+## The pages before sign-in: one layout, no database
+
+**Decision.** The home page and the sign-in page stand in one layout,
+`app/(public)/(entry)/`, which holds the sky and the wall of posters. A page gives
+the first screen its text or its form; the parallel route `@below` gives
+what follows under it. Both are rendered on request. Where TMDB keeps
+their images stands in the environment variable `LANDING_IMAGES`.
+
+**Why.**
+
+- The router keeps a layout on a navigation and makes a page anew. With
+  a wall in each page the posters would jump back to the start of their
+  drift and load again on the way to the form.
+- The lower sections of the home page belong under the wall and not on
+  the sign-in page. Without `@below` they would have to stay there
+  hidden, with their text, their pictures and their links.
+- A static page is kept by the browser for minutes. A click on "Sign in"
+  by a visitor who has signed in meanwhile in another tab would not reach
+  `proxy.ts`, which sends them to their library.
+- Which images these are changes only when the owner chooses others. Read
+  from the catalogue, a decoration made the first page of every visitor
+  depend on the database: after a start without it there were no posters,
+  and one that did not answer held the page up.
+- The paths do not stand in the code: TMDB allows its data to be kept for
+  six months, and the history of a public repository keeps it for good.
+
+**Implications.**
+
+- No check of the session belongs in this layout: it is not rendered
+  again on the way between the two pages.
+- The variable is renewed by hand (`docs/project-context/FEATURES.md`,
+  "The images of the home page and the sign-in page").
+- The sky and the wall go by the height of the text of the home page also
+  where that text is not: `styles/landing.css` counts it (`--landing-text`),
+  and it is corrected when the text changes. No test compares the two: after such
+  a change both pages are looked at in a narrow, an upright and a wide window.
+
 ## Single-process runtime assumption
 
 **Decision.** The app runs as **one long-lived Node process**, and
@@ -261,8 +298,7 @@ NOT safe across multiple instances or a serverless fan-out:
 - the process-wide TMDb concurrency cap (`lib/tmdb.ts`);
 - the map that collapses concurrent refreshes of one person into one
   fetch (`lib/person-cache.ts`);
-- the in-memory caches: the people leaderboard, trending, the home page
-  preview.
+- the in-memory caches: the people leaderboard, trending.
 
 **Why.** The TMDb budget is shared by everything the process does, and
 one semaphore is the simplest correct throttle. Sharing a fetch and

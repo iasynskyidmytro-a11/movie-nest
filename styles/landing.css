@@ -1,0 +1,265 @@
+/* The landing page (app/(public)/(entry)): the wall and the fans of posters, and the
+   way a section comes up. What is different on the sign-in page: login.css. The setting of
+   the system stops all of it, the animation switch of the header the drift of the wall. */
+
+/* The whole first screen under the header (3.5rem and its line), whatever its size:
+   the rest of the page starts below it. */
+.landing-hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: calc(100svh - 3.5rem - 1px);
+    overflow: hidden;
+}
+
+/* Holds each sentence of the heading in one line. */
+.landing-hero-text {
+    max-width: min(39rem, 44vw);
+}
+
+/* Ends where the posters come out of the dark. */
+.landing-hero-text p {
+    max-width: min(33rem, 40vw);
+}
+
+/* What the text of the first screen takes: two lines of the heading, the lines of the
+   sentence, the gaps and the button. The sign-in page has no such text, and there the sky
+   and the wall go by this. When the text changes, so does this. */
+.landing-sky-page,
+[data-page="login"] .poster-wall {
+    --sentence: 3.5rem;
+    --padding: 0rem;
+    --landing-text: calc(2.12 * clamp(2.3rem, 4.3vw, 4.4rem) + var(--sentence) + 6.92rem + var(--padding));
+}
+
+/* The sentence is 40vw wide here, and a third and a fourth line come when that is less than
+   32.25rem and 23.2rem. A query cannot ask for it: that of a container leaves the scroll bar
+   out of the width, which vw does not, and that of the window does not know the rem of the page. */
+@media (min-width: 640px) and (orientation: landscape) {
+    .landing-sky-page {
+        --sentence: calc(3.5rem + clamp(0rem, (32.25rem - 40vw) * 1000, 1.75rem) + clamp(0rem, (23.2rem - 40vw) * 1000, 1.75rem));
+    }
+}
+
+@media (max-width: 639px), (orientation: portrait) {
+    .landing-sky-page,
+    [data-page="login"] .poster-wall {
+        --padding: 3rem;
+    }
+
+    @container (width < 34.2rem) {
+        .landing-sky-page,
+        [data-page="login"] .poster-wall { --sentence: 5.25rem; }
+    }
+
+    @container (width < 25.2rem) {
+        .landing-sky-page,
+        [data-page="login"] .poster-wall { --sentence: 7rem; }
+    }
+}
+
+/* The measures of the sky (components/starry-sky.tsx), which is that of the landing page on
+   the sign-in page as well: empty boxes in the place of its text and its cards, as high
+   together as the page. The part below the first screen is right to a few percent: it only
+   says how far the galaxy stretches. */
+.landing-sky {
+    container-type: inline-size;
+}
+
+.landing-sky-page {
+    --screen: calc(100svh - 3.5rem - 1px);
+    --hero: max(var(--screen), var(--landing-text));
+    --over-text: calc((var(--hero) - var(--landing-text)) / 2);
+    --under-text: var(--over-text);
+    --width: min(100cqw, 1920px);
+    --lower: calc(1.7 * var(--width) + 69rem);
+    height: calc(3.5rem + 1px + var(--hero) + var(--lower));
+    padding-top: calc(3.5rem + 1px + var(--over-text));
+}
+
+.landing-sky-text {
+    max-width: min(39rem, 44vw);
+    height: var(--landing-text);
+}
+
+/* Not as high as the cards, but higher than what the sign-in page shows of this place. */
+.landing-sky-cards {
+    height: 20rem;
+    margin-top: calc(var(--under-text) + 5rem);
+}
+
+@media (max-height: 1080px) {
+    .landing-sky-page { --width: min(100cqw, 1500px); }
+}
+
+@media (max-width: 1023px) {
+    .landing-sky-page { --lower: calc(2 * var(--width) + 136rem); }
+}
+
+@media (max-width: 767px) {
+    .landing-sky-page { --lower: calc(2.4 * var(--width) + 183rem); }
+}
+
+@media (max-width: 639px), (orientation: portrait) {
+    .landing-sky-page {
+        --hero: max(var(--screen), calc(12rem + var(--landing-text)));
+        --over-text: calc(var(--hero) - var(--landing-text));
+        --under-text: 0rem;
+    }
+
+    .landing-sky-text { max-width: 39rem; }
+}
+
+.poster-wall {
+    position: absolute;
+    inset: 0 0 0 36%;
+    container-type: size;
+    perspective: 1500px;
+    mask-image: linear-gradient(90deg, transparent, #000 26%, #000 88%, transparent), linear-gradient(transparent, #000 14%, #000 84%, transparent);
+    mask-composite: intersect;
+}
+
+.poster-wall-plane {
+    /* Grows with the wall: half of a column has to cover its height, or the drift
+       would show an empty end. */
+    --poster: max(11.5rem, 19cqh, 13cqw);
+    position: absolute;
+    inset: -35% -12%;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 1.1rem;
+    transform: rotateX(20deg) rotateZ(-13deg) rotateY(-9deg);
+}
+
+.poster-wall-plane > * {
+    flex: 0 0 var(--poster);
+}
+
+.poster-wall[data-still] .poster-wall-plane > * {
+    animation-play-state: paused;
+}
+
+/* The space between two posters belongs to the item, and a column is as high as its
+   posters: half of it is then exactly one round of the drift, without a jump. */
+.poster-wall-item {
+    position: relative;
+    padding-bottom: 1.1rem;
+    transition: transform .35s cubic-bezier(.22, 1, .36, 1);
+}
+
+.poster-wall-item img {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 14px 30px rgb(0 0 0 / .6);
+    transition: box-shadow .35s;
+}
+
+/* The badge is opaque: a blur behind it is not seen and costs frames. Its own layer
+   keeps the words sharp, as the tilted column is drawn in a lower resolution. */
+.poster-wall-item > span {
+    backdrop-filter: none;
+    will-change: opacity;
+}
+
+@media (hover: hover) {
+    .poster-wall-item:hover {
+        transform: scale(1.09);
+        z-index: 1;
+    }
+
+    .poster-wall-item:hover img {
+        box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 24px 50px rgb(0 0 0 / .8);
+    }
+}
+
+/* A narrow or an upright screen: the wall above the text, in all the height it leaves. */
+@media (max-width: 639px), (orientation: portrait) {
+    .landing-hero {
+        flex-direction: column;
+        justify-content: center;
+    }
+
+    .landing-hero-text {
+        max-width: 39rem;
+        padding-block: .5rem 2.5rem;
+    }
+
+    .landing-hero-text p {
+        max-width: 33rem;
+    }
+
+    .poster-wall {
+        position: relative;
+        inset: 0;
+        flex: 1 0 12rem;
+        align-self: stretch;
+    }
+
+    .poster-wall-plane {
+        --poster: max(7.5rem, 19cqh);
+    }
+}
+
+/* The sign-in page opened by its address: no poster is fetched before the form is there
+   (components/landing/posters.tsx). */
+.poster-wall[data-waits] {
+    content-visibility: hidden;
+}
+
+/* Fetched and drawn only when it comes near (components/landing/lower-part.tsx). The
+   height of both does not depend on what is inside, so nothing moves. */
+.landing-waits :is(.poster-fan, .app-picture) {
+    content-visibility: auto;
+}
+
+.poster-fan {
+    --step: 57%;
+    --turn: 5deg;
+    position: relative;
+    aspect-ratio: 2.1;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 78%, transparent);
+}
+
+/* --from-middle is the place of a poster in the fan, 0 in the middle. */
+.poster-fan img {
+    --aside: max(var(--from-middle), -1 * var(--from-middle));
+    position: absolute;
+    top: 12%;
+    left: 50%;
+    width: 30%;
+    z-index: calc(2 - var(--aside));
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 10px 30px rgb(0 0 0 / .7);
+    transform: translate(calc(-50% + var(--from-middle) * var(--step)), calc(var(--aside) * var(--aside) * 2.5%)) rotate(calc(var(--from-middle) * var(--turn)));
+    transition: transform .45s cubic-bezier(.22, 1, .36, 1);
+}
+
+@media (hover: hover) {
+    .group:hover .poster-fan {
+        --step: 62%;
+        --turn: 7deg;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poster-wall-item,
+    .poster-wall-item img,
+    .poster-fan img {
+        transition: none;
+    }
+}
+
+/* Follows the scroll and needs no script. A browser that does not know it shows the
+   section at once. */
+@supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+        .landing-rise {
+            animation: landing-rise linear both;
+            animation-timeline: view();
+            animation-range: entry 0% entry 45%;
+        }
+    }
+}
+
+@keyframes landing-rise {
+    from { opacity: 0; transform: translateY(2.5rem); }
+}

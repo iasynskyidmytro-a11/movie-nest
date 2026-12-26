@@ -47,6 +47,11 @@ export const SMTP_USER  = requiredInProd("SMTP_USER");
 export const SMTP_PASS  = requiredInProd("SMTP_PASS");
 export const FROM_EMAIL = requiredInProd("FROM_EMAIL");
 
+// ── Images of the pages before sign-in (optional, in production too) ───────
+// Where TMDB keeps them, one line for each: lib/landing-images.ts. Without it
+// those pages have no posters and work; the log says so when the server starts.
+export const LANDING_IMAGES = process.env.LANDING_IMAGES ?? "";
+
 // ── Rate limiter ───────────────────────────────────────────────────────────
 //
 // Read by a function, NOT at import: `next build` loads this file (with

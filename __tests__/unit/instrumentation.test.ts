@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // `instrumentation.ts → register()`: what happens once when a server
 // process starts - and what must NOT happen during a build or in the Edge
-// runtime. For the request limiter that is two things: its settings are
+// runtime. It also says which images the pages before sign-in have to do without.
+// For the request limiter that is two things: its settings are
 // checked (a wrong one makes the hook fail - Next.js then serves nothing), and the periodic cleanup of
 // expired counters is started - once per process.
 
-const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn() }));
+const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn(), LANDING_IMAGES: "" }));
 vi.mock("@/lib/env", () => env);
 
 const limiter = vi.hoisted(() => ({ startRateLimitCleanup: vi.fn(() => true) }));
@@ -24,7 +25,10 @@ async function register(vars: { NEXT_RUNTIME?: string; NEXT_PHASE?: string; NODE
     await instrumentation.register();
 }
 
+const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+
 beforeEach(() => {
+    warnings.mockClear();
     env.rateLimitConfig.mockReset();
     env.rateLimitConfig.mockReturnValue({ store: "memory", keySecret: null });
     limiter.startRateLimitCleanup.mockClear();
@@ -49,6 +53,13 @@ describe("register() - a server that starts", () => {
             expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
         },
     );
+
+    it("missing images are named in the log, and the server starts all the same", async () => {
+        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" });
+
+        expect(warnings).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("LANDING_IMAGES has none of them"));
+        expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
+    });
 
     it("a wrong client-address setting makes the hook fail as well", async () => {
         clientIp.checkClientIpSetup.mockImplementation(() => { throw new Error("[env] CLIENT_IP_TRUST must be set in production"); });
@@ -93,6 +104,7 @@ describe("register() - where nothing of the limiter may run", () => {
         expect(env.rateLimitConfig).not.toHaveBeenCalled();
         expect(clientIp.checkClientIpSetup).not.toHaveBeenCalled();
         expect(clientIp.startedThroughServer).not.toHaveBeenCalled();
+        expect(warnings).not.toHaveBeenCalled();
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
     });
 
