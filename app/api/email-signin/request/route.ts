@@ -70,9 +70,11 @@ function tooMany(code: SignInEmailLimitCode, retryAfterMs: number | null): NextR
 }
 
 /**
- * 503: a limit could not be checked (its store did not answer). Not 429 -
- * no limit was found exceeded - and never a pass: no email is sent without
- * both limits having counted the request.
+ * 503: a limit could not be checked (its store did not answer), or the site
+ * sends no more emails for now (`lib/mail-budget.ts`). Not 429 - the person
+ * exceeded no limit - and never a pass: no email is sent without every limit
+ * having counted the request. One answer for both: which it was is nobody's
+ * business.
  */
 function unavailable(): NextResponse {
     return NextResponse.json(
@@ -131,16 +133,17 @@ async function addressOfRefusedRequest(request: Request): Promise<string | null>
  *     request refused by the per-IP limit never uses up the address it
  *     names (it is only looked at, with `peek`).
  *
- * An email is sent only after BOTH have counted the request. If the store
- * of the limits fails anywhere on the way the answer is 503 and nothing is
- * sent; what was counted before stays counted (stricter, never looser).
+ * An email is sent only after BOTH have counted the request, and after it
+ * got a place in the limit of the whole site (`requestEmailSignIn`). If the
+ * store of the limits fails anywhere on the way the answer is 503 and nothing
+ * is sent; what was counted before stays counted (stricter, never looser).
  *
  * One thing is taken off again: a request the per-address limit counted,
  * when the send then failed at a point where the mail server was never
- * told the address (`recipientNeverSent`, `lib/mailer.ts`). Nothing was
- * sent and nothing can arrive, so the address does not pay for a mail
- * server that is down. The per-IP limit keeps the request in every case -
- * it counts attempts.
+ * told the address (`recipientNeverSent`, `lib/mailer.ts`), or was not tried
+ * because the site sends no more emails. Nothing was sent and nothing can
+ * arrive, so the address does not pay for it. The per-IP limit keeps the
+ * request in every case - it counts attempts.
  */
 export async function POST(request: Request) {
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -209,6 +212,10 @@ export async function POST(request: Request) {
                     await peekOrUnknown(addressKey(rawEmail), REQUESTS_PER_ADDRESS),
                 ]);
             return tooMany("too_many_wrong_codes", waitMs);
+        }
+        if (!result.ok && result.reason === "mail_closed") {
+            await giveBack?.();
+            return unavailable();
         }
         if (!result.ok) {
             // The address gets its request back only when the mail server

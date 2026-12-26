@@ -9,8 +9,8 @@ import { NextRequest } from "next/server";
  * with Google - cannot be checked, and what is written to the log then:
  * through NextAuth's OWN handler, not a stand-in: the route file, the real
  * `next-auth` library, the real `authOptions`. Only what is underneath is
- * replaced (the database client, the limiter, the code check, the session
- * registry, the exchange with Google).
+ * replaced (the database client, the limiter, the limit on emails, the code
+ * check, the session registry, the exchange with Google).
  *
  * Why it matters: NextAuth copies the message of whatever `authorize` or
  * the `signIn` callback throws into its answer
@@ -64,6 +64,8 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
     allow: vi.fn(),
 }));
+// The site's limit on emails, closed: a Google sign-in that needs no email neither asks it nor waits for it.
+vi.mock("@/lib/mail-budget", () => ({ reserveEmail: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/email-signin", () => ({
     redeemEmailSignInByCode:  vi.fn(),
     redeemEmailSignInByToken: vi.fn(),
@@ -83,6 +85,7 @@ vi.mock("@/lib/auth/sessions", async (importOriginal) => ({
 vi.mock("@/lib/auth/sign-out-gate", () => ({ gateSignOut: vi.fn(async () => null) }));
 
 import { allow } from "@/lib/rate-limit";
+import { reserveEmail } from "@/lib/mail-budget";
 import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
 import { createSession } from "@/lib/auth/sessions";
 
@@ -396,6 +399,7 @@ describe("the return from Google, through NextAuth's own handler", () => {
         expect(answer.status).toBe(302);
         expect(answer.error).toBeNull();
         expect(sessionCookieSet(answer)).toBe(true);
+        expect(reserveEmail).not.toHaveBeenCalled();
         expect(logText()).toBe("");
     });
 

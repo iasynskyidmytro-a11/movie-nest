@@ -66,6 +66,7 @@ vi.mock("next-auth", () => ({
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
 vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
+vi.mock("@/lib/mail-budget", () => ({ reserveEmail: async () => null }));
 // The caller's network address is not what these tests are about.
 vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id: "203.0.113.7" }) }));
 vi.mock("@/lib/auth/email-signin", () => ({ requestEmailSignIn: vi.fn(async () => ({ ok: true })) }));

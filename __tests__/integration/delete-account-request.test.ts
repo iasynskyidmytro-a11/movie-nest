@@ -19,7 +19,21 @@ vi.mock("@/lib/request-security",  () => ({
 // What the limit answers is the test's to say: null (go on), the 429, or
 // the 503 of a limit that could not be checked. How the real limiter gets
 // to these three: __tests__/unit/rate-limit.test.ts.
-vi.mock("@/lib/rate-limit", () => ({ limitRefusal: vi.fn(), limitRefusalReturnable: vi.fn() }));
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+    limitRefusal: vi.fn(),
+    limitRefusalReturnable: vi.fn(),
+}));
+// The limit on emails is the real one, counted in memory; a test can answer in its place.
+const site = vi.hoisted(() => ({ limit: 1000 }));
+vi.mock("@/lib/env", () => ({
+    rateLimitConfig: () => ({ store: "memory", keySecret: null }),
+    mailDailyLimit:  () => site.limit,
+}));
+vi.mock("@/lib/mail-budget", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/lib/mail-budget")>();
+    return { ...actual, reserveEmail: vi.fn(actual.reserveEmail) };
+});
 // Only the sending is replaced: what a failure is called, and what may be
 // said about it in a log, is the real code of lib/mailer.ts.
 vi.mock("@/lib/mailer", async (importOriginal) => ({
@@ -37,7 +51,8 @@ vi.mock("fs", () => ({
 import * as route from "@/app/api/account/delete/request/route";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
-import { limitRefusal, limitRefusalReturnable } from "@/lib/rate-limit";
+import { limitRefusal, limitRefusalReturnable, RateLimitUnavailableError } from "@/lib/rate-limit";
+import { reserveEmail } from "@/lib/mail-budget";
 import { sendEmail, MailSendError } from "@/lib/mailer";
 import { verifyDeleteToken } from "@/lib/auth/delete-token";
 
@@ -85,6 +100,7 @@ const giveBack = vi.fn(async (): Promise<"given_back" | "not_given_back"> => "gi
 // own, from the database, may be used.
 beforeEach(() => {
     vi.clearAllMocks();
+    site.limit = 1000;
     signedInAs(USER_ID, { email: "stale-session-address@example.com" });
     setUser({ email: USER_EMAIL });
     vi.mocked(isSameOrigin).mockReturnValue(true);
@@ -388,6 +404,22 @@ describe("POST /api/account/delete/request - a send that failed, and the two lim
         expect(await res.json()).toEqual({ error: "Email failed" });
         expect(giveBack).toHaveBeenCalledTimes(1);
         log.mockRestore();
+    });
+
+    it.each([
+        ["the site sends no emails: the mailbox gets its request back", () => { site.limit = 0; }, 1],
+        ["the site's limit cannot be checked: what was counted stays counted", () => {
+            vi.mocked(reserveEmail).mockRejectedValueOnce(new RateLimitUnavailableError("consume", new Error("down")));
+        }, 0],
+    ])("%s - 503, no email, no link", async (_what, close, givenBack) => {
+        close();
+
+        const res = await POST(makeRequest());
+
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: "Temporarily unavailable. Please try again later." });
+        expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
+        expect(giveBack).toHaveBeenCalledTimes(givenBack);
     });
 
     it("the email was sent: nothing is given back", async () => {

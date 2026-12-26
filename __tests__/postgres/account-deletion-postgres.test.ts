@@ -19,10 +19,11 @@ import { startBrowserRequests, signIn, send } from "../helpers/signed-in-request
  */
 
 vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
-// Loaded only because the sign-in code imports the request limiter; no limit is asked here.
+// The one limit asked here is the site's limit on emails, for the notice: counted in memory, far away.
 vi.mock("@/lib/env", () => ({
     rateLimitConfig: () => ({ store: "memory", keySecret: null }),
     clientIpConfig:  () => ({ trust: "none" }),
+    mailDailyLimit:  () => 1000,
 }));
 vi.mock("@/lib/mailer", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/mailer")>()),

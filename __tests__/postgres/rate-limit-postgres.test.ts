@@ -36,12 +36,14 @@ const shared = vi.hoisted(() => ({
     SECRET: "a-key-secret-for-the-postgres-tests-0123456789",
     ENTRY_SECRET: "entry-secret-for-the-postgres-tests-0123456789",
     trust:  { trust: "none" } as unknown,
+    mailLimit: 1000,
 }));
 vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
 vi.mock("@/lib/env", () => ({
     rateLimitConfig: () => ({ store: "postgres", keySecret: shared.SECRET }),
     // Whose word about a caller's address is believed - the test's to set.
     clientIpConfig:  () => shared.trust,
+    mailDailyLimit:  () => shared.mailLimit,
 }));
 vi.mock("@/lib/request-security", () => ({
     isSameOrigin:      () => true,
@@ -1406,6 +1408,9 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
         const boxKey   = (email: string) => keyOf(ADDRESS_SCOPE, emailLimitKey(email));
         const boxCount = async (email: string) => (await stored(boxKey(email)))?.count ?? null;
         const ipCount  = async (ip: string) => (await stored(keyOf(IP_SCOPE, ip)))?.count ?? null;
+        /** The limit on emails for the whole site: one row, whoever asks. */
+        const SITE = keyOf("mail:site", "all");
+        const siteCount = async () => (await stored(SITE))?.count ?? null;
         /** The mail settings of the app point at this port - of THIS computer - from now on. */
         const mailAt = (port: number) => {
             // These tests talk to a mail server made for them and to nothing else.
@@ -1422,6 +1427,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             await raw.$executeRaw`DELETE FROM "RateLimitCounter"`;
             await raw.$executeRaw`DELETE FROM "EmailSignIn"`;
             shared.trust = { trust: "none" };
+            shared.mailLimit = 1000;
             (await import("@/lib/client-ip")).resetClientIpForTests();
             ({ POST } = await import("@/app/api/email-signin/request/route"));
             actual = await vi.importActual<typeof import("@/lib/auth/email-signin")>("@/lib/auth/email-signin");
@@ -1490,6 +1496,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(answers.map((answer) => answer.status)).toEqual(Array(7).fill(502));
             for (const answer of answers) expect(answer.body).toEqual(FAILED);
             expect(await boxCount("person@example.com")).toBe(0);
+            expect(await siteCount()).toBe(0);
             expect(await ipCount(HOME)).toBe(7);                               // never given back
             if (broken) {
                 // The server's side of the wire: it was never told a sender or a recipient.
@@ -1529,6 +1536,7 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             // The same words as for a failure that IS given back: the answer does not tell them apart.
             for (const answer of answers.slice(0, 5)) expect(answer.body).toEqual(FAILED);
             expect(await boxCount("person@example.com")).toBe(5);
+            expect(await siteCount()).toBe(5);
             expect(await ipCount(HOME)).toBe(6);
             expect(stub.connections).toBe(5);                                  // the sixth never reached the mail server
             expect(stub.commands.includes("MAIL")).toBe(envelopeOnTheWire);
@@ -1611,12 +1619,13 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             await sleep(300);
             expect(await boxCount("person@example.com")).toBe(1);
             // The window ends (its end moved into the past - time is the database's) ...
-            await raw.$executeRaw`UPDATE "RateLimitCounter" SET "windowEndsAt" = clock_timestamp() - interval '1 second' WHERE "keyHash" = ${boxKey("person@example.com").hash}`;
+            await raw.$executeRaw`UPDATE "RateLimitCounter" SET "windowEndsAt" = clock_timestamp() - interval '1 second' WHERE "keyHash" IN (${boxKey("person@example.com").hash}, ${SITE.hash})`;
             // ... and another request opens the next one.
             const works = await startSmtp();
             mailAt(works.port);
             expect((await ask("person@example.com", OTHER)).status).toBe(200);
             const opened = await stored(boxKey("person@example.com"));
+            const openedSite = await stored(SITE);
 
             expect((await hanging).status).toBe(502);
 
@@ -1624,6 +1633,8 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             expect(opened!.count).toBe(1);
             expect(after!.count).toBe(1);                                      // not zero: that request was taken
             expect(after!.version).toBe(opened!.version);                      // the row was not even rewritten
+            expect(openedSite!.count).toBe(1);
+            expect((await stored(SITE))!.version).toBe(openedSite!.version);   // nor the site's
         });
 
         it("the give-back itself fails (the limiter's database stops answering between the send and the give-back): the same 502, nothing thrown - the request stays counted", async () => {
@@ -1652,8 +1663,9 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
 
             expect(first).toEqual({ status: 502, body: FAILED });
             expect(second).toEqual({ status: 502, body: FAILED });
-            expect(refused).toBe(2);                                           // asked once per request - never again
+            expect(refused).toBe(4);                                           // the site's place and the mailbox's, once per request - never again
             expect(await boxCount("person@example.com")).toBe(2);              // counted: stricter, never looser
+            expect(await siteCount()).toBe(2);
             expect(await ipCount(HOME)).toBe(2);
         });
 
@@ -1693,6 +1705,93 @@ describe("request limiter on PostgreSQL (TEST_DATABASE_URL)", () => {
             } finally {
                 await db.removeUsers();
             }
+        });
+
+        describe("the limit on emails for the whole site", () => {
+            const CLOSED = { status: 503, body: { error: "Sign-in by email is temporarily unavailable. Please try again later.", code: "sign_in_unavailable" } };
+
+            /** The app's database, every statement of it on one of two connection pools in turn: two instances. */
+            function twoInstances() {
+                let turn = 0;
+                appDatabase.client = new Proxy(raw, {
+                    get(_target, property): unknown {
+                        const client = turn++ % 2 ? raw : second;
+                        const value: unknown = client[property as keyof typeof client];
+                        return typeof value === "function" ? value.bind(client) : value;
+                    },
+                });
+            }
+
+            it("forty at the same moment, each for another address from another network address: exactly the limit leaves; the others get no code and keep their address's five", async () => {
+                shared.mailLimit = 12;
+                const stub = await startSmtp();
+                mailAt(stub.port);
+                twoInstances();
+
+                const answers = await withBounds("mail:site", 12, () =>
+                    Promise.all(Array.from({ length: 40 }, (_unused, i) => ask(`person${i}@example.com`, `203.0.113.${100 + i}`))));
+
+                const refused = answers.flatMap((answer, i) => (answer.status === 200 ? [] : [i]));
+                expect(refused).toHaveLength(28);
+                for (const i of refused) expect(answers[i]).toEqual(CLOSED);
+                expect(stub.messages).toHaveLength(12);
+                expect(await siteCount()).toBe(12);
+                expect(await raw.emailSignIn.count()).toBe(12);
+                for (const i of refused) expect([await boxCount(`person${i}@example.com`), await ipCount(`203.0.113.${100 + i}`)]).toEqual([0, 1]);
+                // One line at 80 % (the tenth) and one at the limit, not one for each refusal.
+                expect([...logged(warns), ...logged(errors)].filter((line) => line.includes("[mail-budget]"))).toEqual([
+                    expect.stringMatching(/^\[mail-budget\] 1[01] of 12 emails are used/),
+                    expect.stringMatching(/^\[mail-budget\] all 12 emails are used/),
+                ]);
+            });
+
+            it("sends that fail and sends that wait, at the same moment: never above the limit, and every place of a failed send comes back", async () => {
+                shared.mailLimit = 5;
+                const stub = await startSmtp({ greet: false });
+                mailAt(stub.port);
+
+                const answers = await withBounds("mail:site", 5, () =>
+                    Promise.all(Array.from({ length: 20 }, (_unused, i) => ask(`person${i}@example.com`, `203.0.113.${100 + i}`))));
+
+                expect(answers.filter((answer) => answer.status === 502)).toHaveLength(5);
+                expect(answers.filter((answer) => answer.status === 503)).toHaveLength(15);
+                expect(stub.connections).toBe(5);
+                expect(await siteCount()).toBe(0);
+            });
+
+            it("the limit is used up, or cannot be asked: the code and the link of an earlier email still sign in", async () => {
+                shared.mailLimit = 2;
+                const stub = await startSmtp();
+                mailAt(stub.port);
+                const [byCode, byLink] = [db.address("by-code"), db.address("by-link")];
+                try {
+                    expect([(await ask(byCode)).status, (await ask(byLink)).status]).toEqual([200, 200]);
+
+                    expect(await ask(byCode)).toEqual(CLOSED);                 // used up
+                    appDatabase.client = new Proxy(raw, {
+                        get(target, property): unknown {
+                            if (property === "$queryRaw") {
+                                return (strings: TemplateStringsArray, ...values: unknown[]) =>
+                                    values.includes("mail:site") ? Promise.reject(new Error("no answer")) : target.$queryRaw(strings, ...values);
+                            }
+                            const value: unknown = target[property as keyof typeof target];
+                            return typeof value === "function" ? value.bind(target) : value;
+                        },
+                    });
+                    expect(await ask(byLink)).toEqual(CLOSED);                 // cannot be asked
+                    appDatabase.client = raw;
+
+                    expect(stub.messages).toHaveLength(2);
+                    // Quoted-printable: a soft line break, and "=" itself.
+                    const [first, second] = stub.messages.map((message) => message.replace(/=\r\n/g, "").replace(/=3D/g, "="));
+                    const code  = /sign-in code: (\d{6})/.exec(first)![1];
+                    const token = /login\/link\?token=([\w-]+)/.exec(second)![1];
+                    expect((await actual.redeemEmailSignInByCode(byCode, code)).ok).toBe(true);
+                    expect((await actual.redeemEmailSignInByToken(token)).ok).toBe(true);
+                } finally {
+                    await db.removeUsers();
+                }
+            });
         });
 
         describe("POST /api/account/delete/request", () => {

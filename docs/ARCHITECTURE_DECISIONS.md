@@ -347,6 +347,35 @@ is not used.
   store is selected.
 - Do not bring Redis back for this without a new decision.
 
+## One limit on emails for the whole site
+
+**Decision.** Every email takes a place in one counter of the request
+limiter before it is sent (`lib/mail-budget.ts`). The limit is
+`MAIL_DAILY_LIMIT` in 24 hours, and production does not start to serve
+without it; `0` stops all mail. All kinds of email share the counter.
+
+**Why.**
+
+- The mail provider's quota belongs to the site, not to an address, and a
+  provider that finds it exceeded can stop all mail for a day.
+- The limiter already counts exactly across instances and gives a place
+  back safely. A second mechanism, or a store of its own, would add nothing.
+- No default in production: the number follows the provider, and a guess
+  would be either too high to protect or too low to sign in with.
+
+**Implications.**
+
+- The number is at most `(daily quota - reserve) / 2`. Half, because a
+  window starts with its first email, so two of them can meet inside one day
+  of the provider. The reserve is for what the counter does not see: a place
+  is taken shortly before its email leaves, and other mail of the same mail
+  account is not counted. This keeps a distance from the quota and does not
+  guarantee it.
+- With the limit used up, or its store silent, there is no sign-in by code
+  and no new deletion link. A code or link already sent still works, a
+  deletion already confirmed goes through without its notice, and Google
+  sign-in works where the address needs no code.
+
 ## Statements of the web app have a time limit
 
 **Decision.** PostgreSQL cancels a statement of the web app that runs longer

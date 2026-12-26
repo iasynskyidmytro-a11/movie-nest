@@ -198,6 +198,8 @@ is answered `500` and the reason is in the log.
   `NEXTAUTH_URL` and `NEXT_PUBLIC_APP_URL` - the public address, with
   `https://` and nothing after the host.
 - Working mail: sign-in by code and account deletion depend on it.
+- `MAIL_DAILY_LIMIT` - how many emails the site may send in 24 hours,
+  chosen from the mail provider's allowance as `.env.example` says.
 - `RATE_LIMIT_STORE=postgres` and a `RATE_LIMIT_KEY_SECRET` of at least
   32 characters that is not the value of `NEXTAUTH_SECRET`.
 - `CLIENT_IP_TRUST` and what its mode needs, matching what stands in

@@ -51,6 +51,7 @@ function appEnvironment(certificate: string, mailPort: number): NodeJS.ProcessEn
         RATE_LIMIT_STORE:      "postgres",
         RATE_LIMIT_KEY_SECRET: randomBytes(32).toString("hex"),
         CLIENT_IP_TRUST:       "none",
+        MAIL_DAILY_LIMIT:      "1000",
         GOOGLE_CLIENT_ID:      "not-a-real-client",
         GOOGLE_CLIENT_SECRET:  "not-a-real-secret",
         SMTP_HOST:             "localhost",

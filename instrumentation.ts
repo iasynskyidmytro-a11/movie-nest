@@ -26,6 +26,11 @@ export async function register() {
     // settings. The rules: `rateLimitConfig` in lib/env.ts.
     env.rateLimitConfig();
 
+    // The limit on emails: a wrong one stops the serving the same way.
+    if (env.mailDailyLimit() === 0) {
+        console.warn("[mail-budget] MAIL_DAILY_LIMIT is 0: no email is sent");
+    }
+
     // Whose word about a caller's network address is believed
     // (`readClientIpConfig` in lib/env.ts). A wrong setting stops the
     // serving the same way.

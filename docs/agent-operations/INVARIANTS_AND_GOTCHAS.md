@@ -206,8 +206,8 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   → `AUTH_AND_SECURITY.md → Client address`
 - **A counted request is given back once, by its own right**
   (`consumeReturnable()`), never retried, and only for the limits in
-  `RETURNABLE_SCOPES` - emails per mailbox. A limit per network address
-  or per account counts attempts. → `lib/rate-limit.ts`
+  `RETURNABLE_SCOPES` - emails per mailbox and of the whole site. A limit
+  per network address or per account counts attempts. → `lib/rate-limit.ts`
 - **The limits' form of an email address is not the account's** -
   `emailLimitKey()` is only the `id` of a request limit; accounts are
   found, created and linked by `normalizeEmail()`. → `lib/email-limit-key.ts`
@@ -228,6 +228,12 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
 
 → `AUTH_AND_SECURITY.md → Outgoing mail`; the code: `lib/mailer.ts`.
 
+- **Every email takes a place in the site's limit first** -
+  `reserveEmail()`, then `send` on what it gave, `release` in a `finally`.
+  Nothing else calls `sendEmail`. Ask before anything is changed that the
+  email was to announce: a new sign-in code replaces the pending one. What a
+  closed limit means is each caller's to say: no code and no confirmation
+  link, but a deletion that has happened stands. → `lib/mail-budget.ts`
 - **A mail error is never logged as it is** - the server's answer names
   the recipient. Log `describeMailFailure(err).text`; elsewhere in code
   that handles addresses, `errorKind(err)`. → `mail-log-safety.test.ts`

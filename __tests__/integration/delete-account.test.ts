@@ -23,6 +23,16 @@ vi.mock("@/lib/mailer", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/mailer")>()),
     sendEmail: vi.fn(),
 }));
+// The limit on emails is the real one, counted in memory; a test can answer in its place.
+const site = vi.hoisted(() => ({ limit: 1000 }));
+vi.mock("@/lib/env", () => ({
+    rateLimitConfig: () => ({ store: "memory", keySecret: null }),
+    mailDailyLimit:  () => site.limit,
+}));
+vi.mock("@/lib/mail-budget", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/lib/mail-budget")>();
+    return { ...actual, reserveEmail: vi.fn(actual.reserveEmail) };
+});
 vi.mock("@/lib/auth/session-state", () => ({ readSessionState: vi.fn() }));
 vi.mock("fs", () => ({
     default: { readFileSync: vi.fn().mockReturnValue("<html>deleted [footer-year]</html>") },
@@ -31,7 +41,9 @@ vi.mock("fs", () => ({
 import * as route from "@/app/api/account/delete/route";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/request-security";
+import { reserveEmail } from "@/lib/mail-budget";
 import { sendEmail } from "@/lib/mailer";
+import { RateLimitUnavailableError } from "@/lib/rate-limit";
 import { buildDeleteToken, DELETE_TOKEN_TTL_MS } from "@/lib/auth/delete-token";
 import { readSessionState } from "@/lib/auth/session-state";
 
@@ -87,6 +99,7 @@ afterAll(() => {
 // email after the deletion is sent.
 beforeEach(() => {
     vi.clearAllMocks();
+    site.limit = 1000;
     signedInAs(USER_ID, { email: USER_EMAIL });
     setUser(USER_EMAIL);
     vi.mocked(isSameOrigin).mockReturnValue(true);
@@ -334,11 +347,31 @@ describe("POST /api/account/delete", () => {
         expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([USER_EMAIL]);
     });
 
-    it("deletion fails: sendEmail is never called", async () => {
+    it.each([
+        ["the site sends no emails",        () => { site.limit = 0; },                                                                                              "the site sends no more emails for now"],
+        ["the limit cannot be checked",     () => { vi.mocked(reserveEmail).mockRejectedValueOnce(new RateLimitUnavailableError("consume", new Error("down"))); }, "the limit on emails could not be checked"],
+    ])("%s: the account is deleted and the cookie removed all the same - no notice, one line in the log", async (_what, close, reason) => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const deleted = setTxSuccess();
+        close();
+
+        const res = await POST(makeRequest({ token: validToken() }, "next-auth.session-token=abc"));
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ success: true });
+        expect(res.headers.getSetCookie()).toHaveLength(1);
+        expect(deleted).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
+        expect(log.mock.calls).toEqual([[`[account/delete] Deletion email not sent: ${reason}`]]);
+        log.mockRestore();
+    });
+
+    it("deletion fails: no place is taken for a notice, and none is sent", async () => {
         setTxFailure();
 
         await POST(makeRequest({ token: validToken() }));
 
+        expect(vi.mocked(reserveEmail)).not.toHaveBeenCalled();
         expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
     });
 });

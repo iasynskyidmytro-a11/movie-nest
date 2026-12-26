@@ -25,6 +25,8 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
     allow: vi.fn(),
 }));
+// The site's limit on emails, closed: a Google sign-in that needs no email neither asks it nor waits for it.
+vi.mock("@/lib/mail-budget", () => ({ reserveEmail: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/email-signin", () => ({
     redeemEmailSignInByCode:  vi.fn(),
     redeemEmailSignInByToken: vi.fn(),
@@ -53,6 +55,7 @@ import type { AdapterAccount, AdapterUser } from "next-auth/adapters";
 import type { JWT } from "next-auth/jwt";
 import { authOptions } from "@/lib/auth";
 import { allow } from "@/lib/rate-limit";
+import { reserveEmail } from "@/lib/mail-budget";
 import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
 import { linkPendingGoogleAccount, verifyGooglePendingToken } from "@/lib/auth/google-pending";
 import { SessionRevokedError } from "@/lib/auth/session-revoked";
@@ -370,11 +373,13 @@ describe("Google signIn callback", () => {
             where: { provider_providerAccountId: { provider: "google", providerAccountId: "google-sub-123" } },
         });
         expect(db.user.findUnique).not.toHaveBeenCalled();
+        expect(reserveEmail).not.toHaveBeenCalled();
     });
 
     it("no account for the address yet: allowed (a new account is created)", async () => {
         expect(await google({ email: "new@gmail.com", email_verified: true })).toBe(true);
         expect(db.account.create).not.toHaveBeenCalled();
+        expect(reserveEmail).not.toHaveBeenCalled();
     });
 
     // ── address Google hosts: joins the account that already exists ──────────
@@ -390,6 +395,7 @@ describe("Google signIn callback", () => {
         // The session is issued for the existing account, not for a new one.
         expect(user.id).toBe("user_existing");
         expect(db.user.create).not.toHaveBeenCalled();
+        expect(reserveEmail).not.toHaveBeenCalled();
     });
 
     it("Workspace address (hd matches) with an existing account: joins it", async () => {
@@ -399,6 +405,7 @@ describe("Google signIn callback", () => {
 
         expect(result).toBe(true);
         expect(db.account.create).toHaveBeenCalled();
+        expect(reserveEmail).not.toHaveBeenCalled();
     });
 
     it("joining stores the link only - none of the tokens Google returned", async () => {

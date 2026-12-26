@@ -452,7 +452,8 @@ through points 1-5 while writing the code, not after a bug report.
   (`lib/people-names.ts`), not comma-joined.
 - Rate-limit store **defaults to memory outside production only**.
   Production requires `RATE_LIMIT_STORE=postgres` +
-  `RATE_LIMIT_KEY_SECRET` (`AUTH_AND_SECURITY.md → Rate limiting`).
+  `RATE_LIMIT_KEY_SECRET` (`AUTH_AND_SECURITY.md → Rate limiting`), and
+  `MAIL_DAILY_LIMIT`, the limit on emails for the whole site.
 
 ---
 

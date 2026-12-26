@@ -20,13 +20,6 @@ process.env.NEXTAUTH_SECRET ??= "verify-email-signin-script-secret";
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
-import {
-    issueEmailSignIn,
-    redeemEmailSignInByCode,
-    redeemEmailSignInByToken,
-    MAX_ATTEMPTS_PER_CODE,
-    MAX_ATTEMPTS_PER_WINDOW,
-} from "@/lib/auth/email-signin";
 import { buildGooglePendingToken, linkPendingGoogleAccount } from "@/lib/auth/google-pending";
 
 const TAG = `verify-${randomBytes(4).toString("hex")}`;
@@ -38,15 +31,25 @@ function check(label: string, ok: boolean, detail = "") {
     if (!ok) failures++;
 }
 
-async function issue(email: string) {
-    const issued = await issueEmailSignIn(email);
-    if (!issued.ok) throw new Error(`could not issue for ${email}: ${issued.reason}`);
-    return issued;
-}
-
 const wrongCode = (right: string) => (right === "000000" ? "111111" : "000000");
 
 async function main() {
+    // Loaded here and not at the top: it reads the settings at import time
+    // (lib/env.ts), and the secret above is set only after the imports.
+    const {
+        issueEmailSignIn,
+        redeemEmailSignInByCode,
+        redeemEmailSignInByToken,
+        MAX_ATTEMPTS_PER_CODE,
+        MAX_ATTEMPTS_PER_WINDOW,
+    } = await import("@/lib/auth/email-signin");
+
+    async function issue(email: string) {
+        const issued = await issueEmailSignIn(email);
+        if (!issued.ok) throw new Error(`could not issue for ${email}: ${issued.reason}`);
+        return issued;
+    }
+
     // 1 ── one winner among parallel correct codes ─────────────────────────────
     {
         const email = addr("parallel-code");

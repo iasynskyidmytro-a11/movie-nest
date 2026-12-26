@@ -20,6 +20,8 @@ import { openTestDatabase, eventually, waitingForALock, type TestDatabase } from
  */
 
 vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
+// Loaded only because the sign-in code imports the limit on emails; no limit is asked here.
+vi.mock("@/lib/env", () => ({}));
 vi.mock("@/lib/mailer", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/mailer")>()),
     sendEmail: async () => { throw new Error("a database test sends no mail"); },

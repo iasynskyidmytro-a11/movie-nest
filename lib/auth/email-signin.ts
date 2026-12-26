@@ -4,7 +4,8 @@ import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizeEmail } from "@/lib/utils";
-import { sendEmail, describeMailFailure, type MailFailure } from "@/lib/mailer";
+import { reserveEmail, type MailReservation } from "@/lib/mail-budget";
+import { describeMailFailure, type MailFailure } from "@/lib/mailer";
 import { errorKind } from "@/lib/error-kind";
 
 /**
@@ -327,6 +328,7 @@ export async function redeemEmailSignInByToken(rawToken: string): Promise<Redeem
 
 /** Sends the code and the link. Throws a `MailSendError` when the mail was not sent, or may not have been. */
 export async function sendSignInEmail(
+    reservation: MailReservation,
     issued: { email: string; code: string; token: string },
     baseUrl: string,
     callbackUrl: string | null,
@@ -341,7 +343,7 @@ export async function sendSignInEmail(
         .replace(/\[sign-in-link\]/g, link)
         .replace(/\[footer-year\]/g, new Date().getFullYear().toString());
 
-    await sendEmail({
+    await reservation.send({
         to:      issued.email,
         subject: "Movie Nest: your sign-in code",
         html,
@@ -357,6 +359,9 @@ export type RequestResult =
     | { ok: true }
     // `retryAt`: when a new code can be requested again (see issueEmailSignIn).
     | { ok: false; reason: "locked"; retryAt?: Date }
+    // The site sends no more emails for now (`lib/mail-budget.ts`). No code was
+    // issued: the one from an earlier email still works.
+    | { ok: false; reason: "mail_closed" }
     // `outcome`: "not_accepted" - the mail server did not take the message,
     // for sure; "uncertain" - it may have, and the email may still arrive
     // (`lib/mailer.ts`). The code that was issued stays valid either way.
@@ -375,30 +380,41 @@ export async function requestEmailSignIn(
     baseUrl: string,
     callbackUrl: string | null,
 ): Promise<RequestResult> {
-    const issued = await issueEmailSignIn(rawEmail);
-    if (!issued.ok) return issued;
-
-    // Local development only: lets you sign in without a working mailbox.
-    // Never in production — a code in the logs is a code anyone with log
-    // access can use.
     const isDev = process.env.NODE_ENV === "development";
-    if (isDev) {
-        console.log(`[email-signin] DEV ONLY - code for ${issued.email}: ${issued.code}`);
-    }
+
+    // Before a code is issued: issuing replaces the pending one, and a person
+    // who gets no new email must be able to use the code they already have.
+    const reservation = await reserveEmail();
+    if (!reservation && !isDev) return { ok: false, reason: "mail_closed" };
 
     try {
-        await sendSignInEmail(issued, baseUrl, callbackUrl);
-    } catch (err) {
-        // Never the error itself: the mail server's answer is part of its
-        // message, and that answer names the recipient.
-        const failure = describeMailFailure(err);
-        console.error(`[email-signin] Failed to send the sign-in email: ${failure.text}`);
-        // The row stays: its counters must survive, and the code simply
-        // expires. In development the code above is still usable.
-        return isDev
-            ? { ok: true }
-            : { ok: false, reason: "mail_failed", outcome: failure.outcome, recipientNeverSent: failure.recipientNeverSent };
-    }
+        const issued = await issueEmailSignIn(rawEmail);
+        if (!issued.ok) return issued;
 
-    return { ok: true };
+        // Local development only: lets you sign in without a working mailbox.
+        // Never in production — a code in the logs is a code anyone with log
+        // access can use.
+        if (isDev) {
+            console.log(`[email-signin] DEV ONLY - code for ${issued.email}: ${issued.code}`);
+        }
+        if (!reservation) return { ok: true };
+
+        try {
+            await sendSignInEmail(reservation, issued, baseUrl, callbackUrl);
+        } catch (err) {
+            // Never the error itself: the mail server's answer is part of its
+            // message, and that answer names the recipient.
+            const failure = describeMailFailure(err);
+            console.error(`[email-signin] Failed to send the sign-in email: ${failure.text}`);
+            // The row stays: its counters must survive, and the code simply
+            // expires. In development the code above is still usable.
+            return isDev
+                ? { ok: true }
+                : { ok: false, reason: "mail_failed", outcome: failure.outcome, recipientNeverSent: failure.recipientNeverSent };
+        }
+
+        return { ok: true };
+    } finally {
+        await reservation?.release();
+    }
 }

@@ -76,7 +76,7 @@ function limits(answers: { ip?: ReturnType<typeof refused>; address?: ReturnType
     // question, put to the same stand-in - with the right when it counted.
     vi.mocked(consumeReturnable).mockImplementation(async (key, limit, windowMs) => {
         const verdict = await consume(key, limit, windowMs);
-        return { verdict, giveBack: verdict.allowed ? giveBack : null };
+        return { verdict, count: null, windowEndsAt: null, giveBack: verdict.allowed ? giveBack : null };
     });
 }
 
@@ -585,6 +585,17 @@ describe("POST /api/email-signin/request - a send that failed", () => {
         expect(statuses).toEqual([200, 429, 500]);
         expect(giveBack).not.toHaveBeenCalled();
         log.mockRestore();
+    });
+
+    it("the site sends no more emails: the answer of a limit that cannot be checked, without a time - and the address gets its request back", async () => {
+        vi.mocked(requestEmailSignIn).mockResolvedValue({ ok: false, reason: "mail_closed" });
+
+        const res = await POST(makeRequest({ email: "user@example.com" }));
+
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual(UNAVAILABLE);
+        expect(res.headers.get("Retry-After")).toBeNull();
+        expect(giveBack).toHaveBeenCalledTimes(1);
     });
 
     it("refused by the address's limit: there is no right at all, and nothing is tried", async () => {

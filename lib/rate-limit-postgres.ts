@@ -62,7 +62,7 @@ const ROWS_WARNING_EVERY_MS = 10 * 60 * 1000;
 
 type Database = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
-type ConsumeRow = { outcome: string; remaining_ms: number | null; window_ends_at?: Date | null };
+type ConsumeRow = { outcome: string; remaining_ms: number | null; window_ends_at?: Date | null; count?: number | null };
 type PeekRow    = { remaining_ms: number };
 
 async function withTimeout<T>(work: PromiseLike<T>): Promise<T> {
@@ -122,8 +122,9 @@ export class PostgresStore implements RateLimitStore {
 
     /**
      * The one deciding statement, for `consume` as well. A counted request
-     * also learns the end of the window it was counted in - read from the
-     * row the statement itself wrote, so it is that window and no other.
+     * also learns which one of its window it is and when that window ends -
+     * read from the row the statement itself wrote, so it is that window and
+     * no other, and of two requests at once each gets its own number.
      */
     async consumeCounted(key: StoreKey, limit: number, windowMs: number): Promise<CountedVerdict> {
         for (let attempt = 1; attempt <= CONSUME_MAX_TRIES; attempt++) {
@@ -147,13 +148,14 @@ export class PostgresStore implements RateLimitStore {
                              LATERAL (SELECT (c."windowEndsAt" <= t.ts OR c."count" >= ${limit}::int) AS fresh) f
                     )
                     WHERE c."count" < ${limit}::int OR c."windowEndsAt" <= clock_timestamp()
-                    RETURNING c."windowEndsAt"
+                    RETURNING c."windowEndsAt", c."count"
                 )
-                SELECT 'counted' AS outcome, CAST(NULL AS int) AS remaining_ms, "windowEndsAt" AS window_ends_at FROM counted
+                SELECT 'counted' AS outcome, CAST(NULL AS int) AS remaining_ms, "windowEndsAt" AS window_ends_at, "count" FROM counted
                 UNION ALL
                 SELECT 'blocked',
                        GREATEST(1, CAST(CEIL(EXTRACT(EPOCH FROM ("windowEndsAt" - clock_timestamp())) * 1000) AS int)),
-                       CAST(NULL AS timestamptz(3))
+                       CAST(NULL AS timestamptz(3)),
+                       CAST(NULL AS int)
                 FROM blocked
             `);
 
@@ -162,13 +164,17 @@ export class PostgresStore implements RateLimitStore {
                 // Without a usable end of the window the request is counted
                 // all the same - it only cannot be given back.
                 const end = row.window_ends_at;
-                return { verdict: OPEN, windowEndsAt: end instanceof Date && !Number.isNaN(end.getTime()) ? end : null };
+                return {
+                    verdict:      OPEN,
+                    count:        row.count ?? null,
+                    windowEndsAt: end instanceof Date && !Number.isNaN(end.getTime()) ? end : null,
+                };
             }
-            if (row?.outcome === "blocked") return { verdict: refused(Number(row.remaining_ms)), windowEndsAt: null };
+            if (row?.outcome === "blocked") return { verdict: refused(Number(row.remaining_ms)), count: null, windowEndsAt: null };
 
             // Lost the race for the last place.
             const now = await this.peek(key, limit);
-            if (!now.allowed) return { verdict: now, windowEndsAt: null };
+            if (!now.allowed) return { verdict: now, count: null, windowEndsAt: null };
             // ... and the window ended meanwhile: the request belongs to a new one.
         }
         // Three lost races in a row, each followed by a window that had just
