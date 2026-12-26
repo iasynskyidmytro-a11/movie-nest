@@ -65,7 +65,7 @@ Use these names exactly:
 - `UserMedia` — user-library edge
 - `Person` — shared person cache entry
 - `PersonCredit` — cached filmography row
-- **Nest** — owned/watched library
+- **Nest** — the personal collection, not a watch history
 - **Wishlist** — planned-to-watch queue. **UI label: "Planned"** —
   every user-visible string says "Planned" ("Add to Planned",
   "In Planned"); code, routes (`/wishlist`), API and DB (`inWishList`)

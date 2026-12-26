@@ -50,13 +50,19 @@ test.describe("signed in", inEveryBrowser, () => {
         });
     }
 
-    test("/guide opens with no error and answers a question", async ({ page }) => {
+    test("/guide opens with no error, its contents lead to a section and a question opens", async ({ page }) => {
         const errors = errorsOf(page);
         await page.goto("/guide");
 
-        await page.getByRole("button", { name: "What is the Nest and what goes in it?" }).click();
-        await expect(page.getByText("is your main movie and series library")).toBeVisible();
-        await expect(page).toHaveURL("/guide");
+        const link = page.getByRole("navigation", { name: "Guide contents" }).getByRole("link", { name: "FAQ" });
+        await link.click();
+        await expect(page).toHaveURL("/guide#faq");
+        await expect(link).toHaveAttribute("aria-current", "true");
+        const question = page.getByText("Can I undo a delete?");
+        await expect(question).toBeInViewport();
+
+        await question.click();
+        await expect(page.getByText("No. Add the title again.")).toBeVisible();
         expect(errors).toEqual([]);
     });
 });

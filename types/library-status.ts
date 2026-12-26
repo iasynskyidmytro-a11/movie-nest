@@ -1,4 +1,4 @@
-// App-level library status of one title: owned in Nest, queued in Wishlist, or
+// App-level library status of one title: kept in Nest, queued in Wishlist, or
 // neither. The flags are mutually exclusive; for malformed input (both true)
 // `inWishlist` wins, as in `mediaStatusToCollectionPartFields`
 // (contexts/deep-dive-context.tsx).

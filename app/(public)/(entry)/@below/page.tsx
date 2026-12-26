@@ -32,7 +32,7 @@ const LISTS = [
         color: "text-emerald-400",
         card: "border-emerald-400/30 from-emerald-500/25",
         title: "Your collection. Your way.",
-        text: "Keep the movies and shows you've watched, with their stories, cast, stills and your choice of artwork.",
+        text: "Keep the movies and shows that matter to you, with their stories, cast, stills and your choice of artwork.",
         fan: fans.nest,
     },
     {
@@ -56,7 +56,7 @@ const FEATURES = [
     },
     {
         title: "Complete your favorite franchises.",
-        text: "See what you've watched, what you've planned and what's missing — all in release order.",
+        text: "See what's in your collection, what you've planned and what's missing — all in release order.",
         picture: franchisesPicture,
         small: franchisesSmall,
         alt: "A trilogy with two of its three films in the Nest",

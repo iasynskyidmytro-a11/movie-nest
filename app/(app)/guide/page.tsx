@@ -1,4 +1,4 @@
-import { GuideContent } from "@/components/guide-content";
+import { Guide } from "@/components/guide/guide";
 import { requireUserId } from "@/lib/auth/require-user";
 
 // The `(app)` layout checks the session on a full page load only: on a
@@ -6,5 +6,5 @@ import { requireUserId } from "@/lib/auth/require-user";
 // itself (see lib/auth/require-user.ts).
 export default async function GuidePage() {
     await requireUserId();
-    return <GuideContent />;
+    return <Guide />;
 }

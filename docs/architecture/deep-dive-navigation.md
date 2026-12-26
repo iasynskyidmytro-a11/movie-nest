@@ -183,10 +183,10 @@ there, so the next change toward mixed media does not silently break it.
 ## 5. Library status model
 
 The app-level type is `TLibraryStatus = { inNest, inWishlist }`
-(`types/library-status.ts`): a title is either in Nest (owned) or on
+(`types/library-status.ts`): a title is either in Nest (kept) or on
 Wishlist (queued), never both. For malformed input with both flags true,
 `inWishlist` wins. It is two flags and not one enum so that an action
-can branch on more than "is owned" without the contract growing.
+can branch on more than "is in the library" without the contract growing.
 
 The API / wire shape is intentionally **different** -
 `{ inLibrary, inWatchList, inWishList }` on `CollectionPayload` parts
@@ -203,7 +203,7 @@ Translation happens at explicit boundary helpers:
 | title payload → status | `DeepDiveMovieContent` | Only when the entry carries no `initialStatus`: `inNest = inWatchList && !inWishList`, `inWishlist = inWishList`. The title route sets neither field per user, so both come out `false` |
 
 The `inLibrary` wire field does NOT mean the same on every endpoint
-(owned in Nest on some, any library row on the ranking ones); the
+(in Nest on some, any library row on the ranking ones); the
 derivation per source is in `media-status-architecture.md`.
 
 ## 6. Status propagation

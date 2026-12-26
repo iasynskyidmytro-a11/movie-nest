@@ -1,0 +1,55 @@
+/* The User Guide (components/guide): what its classes cannot say. */
+
+.guide-scroller {
+    --under-contents: rgb(219 228 255 / .86);
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    scrollbar-color: #c0c0c0 transparent;
+    /* The bar of the contents ends where the scroll bar begins: its colour goes on under that. */
+    background: linear-gradient(var(--under-contents), var(--under-contents)) no-repeat top / 100% calc(3rem + 1px);
+}
+
+.dark .guide-scroller {
+    --under-contents: rgb(18 18 18 / .86);
+    scrollbar-color: #3f3f46 #1a1a1a;
+}
+
+/* A card of the three lists: the colour of the list fading into that of the card. */
+.guide-card {
+    --card: rgb(255 255 255 / .85);
+    border-color: color-mix(in srgb, var(--tint) 32%, transparent);
+    background: linear-gradient(color-mix(in srgb, var(--tint) 20%, var(--card)), var(--card));
+}
+
+.dark .guide-card {
+    --card: #09090b;
+    background: linear-gradient(color-mix(in srgb, var(--tint) 24%, var(--card)), var(--card) 85%);
+}
+
+/* Five posters in a fan as wide as the card, the middle one in front. Like that of the
+   home page (styles/landing.css), but it does not open under the mouse. */
+.guide-fan {
+    position: relative;
+    aspect-ratio: 2.1;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 78%, transparent);
+}
+
+/* --from-middle is the place of a poster in the fan, 0 in the middle. */
+.guide-fan img {
+    --aside: max(var(--from-middle), -1 * var(--from-middle));
+    position: absolute;
+    top: 12%;
+    left: 50%;
+    width: 30%;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: .75rem;
+    z-index: calc(2 - var(--aside));
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .5), 0 10px 26px rgb(30 27 75 / .4);
+    transform: translate(calc(-50% + var(--from-middle) * 57%), calc(var(--aside) * var(--aside) * 2.5%)) rotate(calc(var(--from-middle) * 5deg));
+}
+
+.dark .guide-fan img {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 10px 30px rgb(0 0 0 / .7);
+}

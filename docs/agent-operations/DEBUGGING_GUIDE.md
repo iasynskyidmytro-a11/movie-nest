@@ -48,7 +48,9 @@
   database has no part in it. How the setting is made:
   `docs/project-context/FEATURES.md`, "The images of the home page and the
   sign-in page". With a complete setting TMDB does not have the image any
-  more, or the browser cannot reach its image host.
+  more, or the browser cannot reach its image host. The same holds for the
+  User Guide with `GUIDE_IMAGES` and `[guide-images]`: "The images of the
+  User Guide" there.
 
 ## Sign-in
 

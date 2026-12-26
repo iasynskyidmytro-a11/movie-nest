@@ -2,12 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // `instrumentation.ts → register()`: what happens once when a server
 // process starts - and what must NOT happen during a build or in the Edge
-// runtime. It also says which images the pages before sign-in have to do without.
+// runtime. It also says which images the pages before sign-in and the User Guide have to do without.
 // For the request limiter that is two things: its settings are
 // checked (a wrong one makes the hook fail - Next.js then serves nothing), and the periodic cleanup of
 // expired counters is started - once per process.
 
-const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn(), LANDING_IMAGES: "" }));
+const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn(), LANDING_IMAGES: "", GUIDE_IMAGES: "" }));
 vi.mock("@/lib/env", () => env);
 
 const limiter = vi.hoisted(() => ({ startRateLimitCleanup: vi.fn(() => true) }));
@@ -57,7 +57,10 @@ describe("register() - a server that starts", () => {
     it("missing images are named in the log, and the server starts all the same", async () => {
         await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" });
 
-        expect(warnings).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("LANDING_IMAGES has none of them"));
+        expect(warnings.mock.calls).toEqual([
+            [expect.stringContaining("LANDING_IMAGES has none of them")],
+            [expect.stringContaining("GUIDE_IMAGES has none of them")],
+        ]);
         expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
     });
 
