@@ -58,11 +58,13 @@ test.describe("signed in", inEveryBrowser, () => {
         await link.click();
         await expect(page).toHaveURL("/guide#faq");
         await expect(link).toHaveAttribute("aria-current", "true");
-        const question = page.getByText("Can I undo a delete?");
+        // What the server has sent can stay in the page, hidden, for a moment after React has
+        // rendered the page itself: the text can be there twice, and once for a person.
+        const question = page.getByText("Can I undo a delete?").filter({ visible: true });
         await expect(question).toBeInViewport();
 
         await question.click();
-        await expect(page.getByText("No. Add the title again.")).toBeVisible();
+        await expect(page.getByText("No. Add the title again.").filter({ visible: true })).toBeVisible();
         expect(errors).toEqual([]);
     });
 });
