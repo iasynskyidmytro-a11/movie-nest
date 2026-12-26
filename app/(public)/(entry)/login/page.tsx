@@ -9,13 +9,15 @@ import { EmailCodeSignIn } from "@/components/email-code-sign-in";
 import { HEADING } from "@/components/landing/shared";
 import { GoogleAuthButton } from "@/components/ui/google-auth-button";
 import { SeparatorWithText } from "@/components/ui/separator-with-text";
+import { UNAVAILABLE_MESSAGE } from "@/lib/retry-after";
 
-// `?error=` values NextAuth sends back here after a failed Google sign-in
-// (`pages.error` in lib/auth.ts).
+// `?error=` values a failed Google sign-in comes back with: NextAuth's own
+// (`pages.error`) and that of our `signIn` callback, both in lib/auth.ts.
 const ERROR_MESSAGES: Record<string, string> = {
     AccessDenied:          "Google did not confirm this email address. Sign in with a code sent to your email instead.",
     OAuthAccountNotLinked: "We could not connect this Google account. Sign in with a code sent to your email instead.",
     RateLimit:             "Too many attempts. Please try again later.",
+    SignInUnavailable:     UNAVAILABLE_MESSAGE,
 };
 const ERROR_FALLBACK = "An authentication error occurred. Please try again.";
 

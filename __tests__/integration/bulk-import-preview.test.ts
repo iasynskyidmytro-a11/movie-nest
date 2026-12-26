@@ -307,17 +307,29 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
     expect(prisma.mediaItem.findUnique).not.toHaveBeenCalled();
   });
 
-  it('reports the row as failed when the TMDB search fails', async () => {
-    vi.mocked(searchMovieByTitle).mockRejectedValueOnce(
-      new TmdbHttpError(503, '/search/movie'),
-    );
+  it.each([
+    ['the TMDB search', 'TmdbHttpError 503', () =>
+      vi.mocked(searchMovieByTitle).mockRejectedValueOnce(new TmdbHttpError(503, '/search/movie'))],
+    ['the database', 'PrismaClientInitializationError P1001', () =>
+      vi.mocked(findMovieByTitleYear).mockRejectedValueOnce(
+        Object.assign(new Error("Can't reach database server at `db.internal.example:5432`"), {
+          name: 'PrismaClientInitializationError',
+          code: 'P1001',
+        }),
+      )],
+  ])('reports the row as failed when %s fails, without the text of the error', async (_what, kind, fail) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fail();
 
     const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020 }] }));
     const events = await drainSse(res);
 
     // The stream itself is fine: the failure belongs to the row.
     expect(res.status).toBe(200);
-    expect(events[0].data).toMatchObject({ index: 0, status: 'failed' });
+    expect(events[0].data).toEqual({ index: 0, status: 'failed', error: 'Could not check this title.' });
+    // The reason is for the server's log, by its kind.
+    expect(logged.mock.calls).toEqual([['[bulk-import-preview] title not checked:', kind]]);
+    logged.mockRestore();
     expect(events[events.length - 1]).toMatchObject({
       event: 'done',
       data: { matched: 0, noMatch: 0, failed: 1 },

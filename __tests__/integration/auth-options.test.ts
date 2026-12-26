@@ -38,8 +38,9 @@ vi.mock("@/lib/auth/google-pending", async (importOriginal) => ({
 // The session registry is replaced here: its own logic is covered by
 // `__tests__/unit/sessions.test.ts` and, against PostgreSQL, by
 // `user-sessions-postgres.test.ts`. What is tested below is how NextAuth's
-// callbacks use it.
-vi.mock("@/lib/auth/sessions", () => ({
+// callbacks use it. How it names a failure for the log stays real.
+vi.mock("@/lib/auth/sessions", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/auth/sessions")>()),
     createSession:               vi.fn(),
     checkSession:                vi.fn(),
     revokeSession:               vi.fn(),
@@ -55,7 +56,7 @@ import { allow } from "@/lib/rate-limit";
 import { redeemEmailSignInByCode, redeemEmailSignInByToken } from "@/lib/auth/email-signin";
 import { linkPendingGoogleAccount, verifyGooglePendingToken } from "@/lib/auth/google-pending";
 import { SessionRevokedError } from "@/lib/auth/session-revoked";
-import { checkSession, cleanupExpiredSessionsIfDue, createSession, revokeSession } from "@/lib/auth/sessions";
+import { checkSession, cleanupExpiredSessionsIfDue, createSession, revokeSession, SessionStoreUnavailableError } from "@/lib/auth/sessions";
 import { cookies, headers } from "next/headers";
 import { SESSION_EXPIRED_PATH } from "@/lib/auth/require-user";
 
@@ -585,9 +586,12 @@ describe("Google signIn callback - the browser still carries a session cookie", 
 
     it("the cookies cannot be read: the sign-in fails - 'could not look' is not 'there is none'", async () => {
         vi.mocked(cookies).mockRejectedValue(new Error("cookies() was called outside a request scope"));
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-        await expect(google({ email: "new@gmail.com", email_verified: true })).rejects.toThrow();
+        expect(await google({ email: "new@gmail.com", email_verified: true })).toBe("/login?error=SignInUnavailable");
         nothingTouched();
+        expect(logged).toHaveBeenCalledTimes(1);
+        logged.mockRestore();
     });
 });
 
@@ -951,13 +955,23 @@ describe("logger", () => {
         error.mockRestore();
     });
 
-    it("any other failure is", () => {
+    it("any other failure is: its kind and the name of an OAuth refusal, never the rest of its text", () => {
         const error = vi.spyOn(console, "error").mockImplementation(() => {});
+        const failure = (name: string, message: string, code?: string) => Object.assign(new Error(message), { name, code });
 
-        logError("JWT_SESSION_ERROR", new Error("JWT invalid"));
-        logError("SIGN_OUT_EVENT_ERROR", new Error("Session store unavailable: revoke"));
+        logError("JWT_SESSION_ERROR", failure("JWEDecryptionFailed", "decryption operation failed"));
+        logError("SIGN_OUT_EVENT_ERROR", new SessionStoreUnavailableError("revoke", failure("PrismaClientKnownRequestError", "Can't reach db.internal.example:5432", "P1001")));
+        logError("OAUTH_CALLBACK_HANDLER_ERROR", new SessionStoreUnavailableError("create", new Error("no answer from the database in 3000 ms")));
+        logError("OAUTH_CALLBACK_ERROR", { error: failure("OAuthCallbackError", "invalid_client (Unauthorized)"), providerId: "google" });
+        logError("OAUTH_CALLBACK_ERROR", { error: failure("OAuthCallbackError", "state mismatch, expected abc, got def"), providerId: "google" });
 
-        expect(error).toHaveBeenCalledTimes(2);
+        expect(error.mock.calls).toEqual([
+            ["[next-auth][error][JWT_SESSION_ERROR]", "JWEDecryptionFailed"],
+            ["[next-auth][error][SIGN_OUT_EVENT_ERROR]", "PrismaClientKnownRequestError P1001"],
+            ["[next-auth][error][OAUTH_CALLBACK_HANDLER_ERROR]", "Error (timed out)"],
+            ["[next-auth][error][OAUTH_CALLBACK_ERROR]", "OAuthCallbackError invalid_client"],
+            ["[next-auth][error][OAUTH_CALLBACK_ERROR]", "OAuthCallbackError"],
+        ]);
         error.mockRestore();
     });
 });

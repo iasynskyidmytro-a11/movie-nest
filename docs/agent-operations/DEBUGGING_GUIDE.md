@@ -110,6 +110,19 @@
   `/login?error=AccessDenied` means Google did not report the email as
   verified. The `signIn` callback in `lib/auth.ts` is the diagnostic
   point.
+- **Google sign-in ends with "Temporarily unavailable"** - a check of ours
+  failed with an error. Look for `[auth] Google sign-in could not be
+  checked (...)` in the server log; the brackets hold the class and code of
+  the error.
+- **Google sign-in ends with "An authentication error occurred"** - a step
+  of NextAuth itself failed, its own first question to the database
+  included. Look for `[next-auth][error][...]`: the class and code of the
+  error follow, `(timed out)` when the session registry got no answer, and
+  the OAuth name of a refusal when there is one. After `OAuthCallbackError`
+  the name is Google's answer to the app (`invalid_client`: a wrong client
+  id or secret). After a plain `Error` it comes from the address the browser
+  came back with (`access_denied`: cancelled by the person); anybody can
+  open such an address, so on its own it proves nothing.
 - **Google account not linked after the code** - linking is best effort
   (`lib/auth/google-pending.ts → linkPendingGoogleAccount`). It is
   skipped when the pending token is older than 15 minutes, belongs to

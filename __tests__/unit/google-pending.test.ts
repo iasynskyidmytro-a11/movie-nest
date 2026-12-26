@@ -133,12 +133,14 @@ describe("linkPendingGoogleAccount", () => {
     });
 
     it("database failure: reported as not linked, never thrown into the sign-in", async () => {
-        db.account.create.mockRejectedValue(new Error("connection reset"));
+        db.account.create.mockRejectedValue(Object.assign(new Error("Can't reach database server at db.internal.example:5432"), { code: "P1001" }));
         const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
         const outcome = await linkPendingGoogleAccount(USER, buildGooglePendingToken(SUB, EMAIL));
 
         expect(outcome).toBe("ignored");
+        // The kind of the error: its text can name the database's address.
+        expect(error.mock.calls).toEqual([["[google-pending] could not link the Google account:", "Error P1001"]]);
         error.mockRestore();
     });
 });

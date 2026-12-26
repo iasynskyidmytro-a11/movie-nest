@@ -121,7 +121,6 @@ describe("every other NextAuth action is left alone", () => {
         ["the Google callback",          ["callback", "google"]],
         ["starting a Google sign-in",    ["signin", "google"]],
         ["the session update",           ["session"]],
-        ["the client log endpoint",      ["_log"]],
     ])("POST %s: straight to NextAuth, the gate is not even consulted", async (_name, segments) => {
         const request = post(segments.join("/"));
         const ctx = context(...segments);

@@ -674,15 +674,17 @@ describe('findTmdbMovieMatch - the search cache', () => {
   it('still returns the match when the cache write fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(prisma.tmdbSearchCache.upsert).mockRejectedValue(
-      new Error('connection lost'),
+      Object.assign(new Error("Can't reach database server at db.internal.example:5432"), { code: 'P1001' }),
     );
     tmdbFinds({ withYear: [{ id: 1001, title: 'Inception' }] });
 
     const result = await findTmdbMovieMatch('Inception', 2010);
 
     expect(result).toMatchObject({ status: 'matched', id: 1001 });
-    // The write is not waited for: its failure arrives later and is only logged.
+    // The write is not waited for: its failure arrives later and is only logged,
+    // by its kind - the text of it can name the database's address.
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(warn).toHaveBeenCalledWith('[bulk-import] failed to write tmdb search cache:', 'Error P1001');
   });
 });
 

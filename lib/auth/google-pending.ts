@@ -1,3 +1,4 @@
+import { errorKind } from "@/lib/error-kind";
 import { prisma } from "@/lib/prisma";
 import { normalizeEmail } from "@/lib/utils";
 import { signToken, readTokenSubject, verifyToken } from "@/lib/auth/signed-token";
@@ -80,10 +81,7 @@ export async function linkPendingGoogleAccount(
         });
         return "linked";
     } catch (err) {
-        console.error(
-            "[google-pending] could not link the Google account:",
-            err instanceof Error ? err.message : err,
-        );
+        console.error("[google-pending] could not link the Google account:", errorKind(err));
         return "ignored";
     }
 }
