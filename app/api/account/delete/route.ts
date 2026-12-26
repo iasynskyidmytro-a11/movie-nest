@@ -2,7 +2,9 @@ import { getSessionUserId } from "@/lib/auth/require-user";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
 import { NextRequest, NextResponse } from "next/server";
-import { sendEmail, describeMailFailure } from "@/lib/mailer";
+import { reserveEmail } from "@/lib/mail-budget";
+import { describeMailFailure } from "@/lib/mailer";
+import { RateLimitUnavailableError } from "@/lib/rate-limit";
 import { verifyDeleteToken, type DeleteTokenFailure } from "@/lib/auth/delete-token";
 import { clearSessionCookies } from "@/lib/auth/session-cookie";
 import { readSessionState } from "@/lib/auth/session-state";
@@ -90,23 +92,36 @@ export const POST = noStore(async function POST(request: NextRequest) {
     // To the address the account had in the database, read above. The session
     // holds the one from the sign-in.
     try {
-        const templatePath = path.join(process.cwd(), "emails", "account-deleted.html");
-        const html = fs.readFileSync(templatePath, "utf8")
-            .replace("[footer-year]", new Date().getFullYear().toString());
-        await sendEmail({
-            to: user.email,
-            subject: "Your Movie Nest account has been deleted",
-            html,
-            // Deletion is a hard delete: nothing can be restored, so the
-            // notice must not promise that support can help. Keep this
-            // text in step with emails/account-deleted.html.
-            text: "Your Movie Nest account has been permanently deleted. Your library and account data were removed and cannot be restored.\n\nIf you performed this action, no further steps are required.\n\nIf this was not you, someone else was able to sign in as you. Change the password of your email account right away, and of your Google account if you sign in with Google.",
-        });
+        const reservation = await reserveEmail();
+        if (reservation) {
+            try {
+                const templatePath = path.join(process.cwd(), "emails", "account-deleted.html");
+                const html = fs.readFileSync(templatePath, "utf8")
+                    .replace("[footer-year]", new Date().getFullYear().toString());
+                await reservation.send({
+                    to: user.email,
+                    subject: "Your Movie Nest account has been deleted",
+                    html,
+                    // Deletion is a hard delete: nothing can be restored, so the
+                    // notice must not promise that support can help. Keep this
+                    // text in step with emails/account-deleted.html.
+                    text: "Your Movie Nest account has been permanently deleted. Your library and account data were removed and cannot be restored.\n\nIf you performed this action, no further steps are required.\n\nIf this was not you, someone else was able to sign in as you. Change the password of your email account right away, and of your Google account if you sign in with Google.",
+                });
+            } finally {
+                await reservation.release();
+            }
+        } else {
+            console.error("[account/delete] Deletion email not sent: the site sends no more emails for now");
+        }
     } catch (err) {
         // The account is gone whatever happens to this notice. Only the
         // kind of the failure is logged: the error object itself holds
         // the address of the account that was just deleted.
-        console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`);
+        if (err instanceof RateLimitUnavailableError) {
+            console.error("[account/delete] Deletion email not sent: the limit on emails could not be checked");
+        } else {
+            console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`);
+        }
     }
 
     const response = NextResponse.json({ success: true });

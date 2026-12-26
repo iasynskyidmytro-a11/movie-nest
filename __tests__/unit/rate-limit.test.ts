@@ -647,8 +647,8 @@ describe("rate limit - giving a counted request back", () => {
         expect(await placesLeft({ scope: "delete-request:email", id: "a" }, 2)).toBe(1);
     });
 
-    it("only limits that count emails per mailbox: a limit per network address or per account cannot even ask - and nothing is counted for trying", async () => {
-        expect([...limiter.RETURNABLE_SCOPES].sort()).toEqual(["delete-request:email", "email-signin:request:email"]);
+    it("only limits that count emails - of a mailbox, of the site: a limit per network address or per account cannot even ask - and nothing is counted for trying", async () => {
+        expect([...limiter.RETURNABLE_SCOPES].sort()).toEqual(["delete-request:email", "email-signin:request:email", "mail:site"]);
 
         for (const scope of ["email-signin:request:ip", "delete-request:user", "email-signin:redeem:ip", "test"]) {
             await expect(limiter.consumeReturnable({ scope, id: "x" }, 1, HOUR)).rejects.toThrow(RangeError);

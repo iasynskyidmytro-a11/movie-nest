@@ -140,6 +140,42 @@ export function rateLimitConfig(): RateLimitConfig {
     return (rateLimitConfigRead ??= readRateLimitConfig());
 }
 
+// ── Limit on emails for the whole site (lib/mail-budget.ts) ────────────────
+//
+// Read by a function and checked at server start, for the same reasons as the
+// limiter's settings.
+//
+//  - MAIL_DAILY_LIMIT - how many emails the site sends in 24 hours, a whole
+//      number; 0 stops all mail. Required in production, where the number
+//      depends on the mail provider and nothing is assumed. How it is chosen:
+//      `.env.example`.
+
+const MAIL_DAILY_LIMIT_OUTSIDE_PRODUCTION = 100;
+
+export function readMailDailyLimit(
+    env: Record<string, string | undefined> = process.env,
+): number {
+    // An empty value is a missing one, not the 0 that stops all mail.
+    const raw = env.MAIL_DAILY_LIMIT?.trim() || undefined;
+    if (raw === undefined) {
+        if (env.NODE_ENV === "production") {
+            throw new Error("[env] Missing required env var in production: MAIL_DAILY_LIMIT (emails in 24 hours; 0 stops all mail)");
+        }
+        return MAIL_DAILY_LIMIT_OUTSIDE_PRODUCTION;
+    }
+    if (!/^\d{1,6}$/.test(raw)) {
+        throw new Error(`[env] Invalid MAIL_DAILY_LIMIT="${raw}". A whole number from 0 to 999999 is expected.`);
+    }
+    return Number(raw);
+}
+
+let mailDailyLimitRead: number | undefined;
+
+/** The limit on emails, read and checked once per process. Throws on a wrong setting. */
+export function mailDailyLimit(): number {
+    return (mailDailyLimitRead ??= readMailDailyLimit());
+}
+
 // ── Client address (lib/client-ip.ts) ──────────────────────────────────────
 //
 // Whose word about the caller's network address is believed. Read by a

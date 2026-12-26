@@ -14,6 +14,7 @@ This document explains how sign-in and sessions work in the project, in plain la
 | **Session registry** (`UserSession` table, `lib/auth/sessions.ts`) | One row per sign-in. Decides on every read whether a session is still valid |
 | **Prisma + PostgreSQL** | Users, Google links, pending email sign-ins, the session registry, request-limit counters |
 | **`lib/mailer.ts`** (Nodemailer) | Sends the sign-in email and the account-deletion emails, only over TLS |
+| **`lib/mail-budget.ts`** | The limit on emails for the whole site; every email takes a place in it first |
 | **`proxy.ts`** | Next.js 16's name for middleware: a first filter on every request |
 | **Request limits** (`lib/rate-limit.ts`) | Against code guessing and email spam; the counters live in PostgreSQL in production |
 
@@ -71,6 +72,7 @@ Log out
 1. The user types an email on `/login` and presses "Send code".
 2. `POST /api/email-signin/request` (public, same-origin check):
    - counts the request against two limits: per network address and per mailbox (table below);
+   - takes a place in the limit on emails for the whole site. Without one it stops here, and the code and the link of an earlier email keep working;
    - stores one `EmailSignIn` row for the mailbox. A new request replaces the code and the link in place, so an earlier email stops working;
    - emails a 6-digit code and a link to `/login/link?token=...`. If the address already has an account, the email goes to the account's stored address;
    - answers the same way whether the address has an account or not.
@@ -104,7 +106,7 @@ Log out
 - **Nothing usable is stored.** The code is kept as an HMAC-SHA-256 under a key derived from `NEXTAUTH_SECRET`, salted with the address (six digits could be brute-forced from a plain hash). The link token is 256 random bits, kept as a SHA-256 hash.
 - **Only fixed error names leave `authorize` for the browser:** `EmailCodeInvalid`, `EmailCodeExpired`, `EmailCodeLocked`, `EmailLinkInvalid`, `EmailLinkExpired`, `RateLimit`, `SignInUnavailable`. Anything unexpected, such as a database error, becomes `SignInUnavailable` and is logged by its error class and code only.
 
-**The answers of `POST /api/email-signin/request`:** `200` - the email was sent (in development also when the send failed, see section 11); `400` - the body is not JSON or the email is not valid; `403` - another site; `429` - a limit is used up, or too many wrong codes, with `Retry-After` and a countdown in the form when the time is known; `502` - the email could not be sent; `503` - the limits could not be checked, nothing was sent; `500` - anything unexpected. A request whose email certainly never reached the mail server is given back to the per-mailbox limit; the per-network-address limit keeps it in every case.
+**The answers of `POST /api/email-signin/request`:** `200` - the email was sent (in development also when the send failed, see section 11); `400` - the body is not JSON or the email is not valid; `403` - another site; `429` - a limit is used up, or too many wrong codes, with `Retry-After` and a countdown in the form when the time is known; `502` - the email could not be sent; `503` - the limits could not be checked, or the site sends no more emails for now; nothing was sent; `500` - anything unexpected. A request whose email certainly never reached the mail server is given back to the per-mailbox limit and to the site's; the per-network-address limit keeps it in every case.
 
 ---
 
@@ -232,7 +234,7 @@ On a `503` or no answer nothing is cleared, and the message "Sign-out not confir
 
 Deletion belongs to the sign-in story because it asks for the same kind of proof: control of the mailbox.
 
-1. Settings → Danger Zone → "Delete Account" → "Send confirmation email" → `POST /api/account/delete/request` (session, same-origin). Limits: 3 per hour per account and 3 per hour per mailbox. It emails a link to `/settings/delete-account?token=...` to the account's stored address, and deletes and stores nothing. If the email cannot be sent, the answer is `502`.
+1. Settings → Danger Zone → "Delete Account" → "Send confirmation email" → `POST /api/account/delete/request` (session, same-origin). Limits: 3 per hour per account and 3 per hour per mailbox. It emails a link to `/settings/delete-account?token=...` to the account's stored address, and deletes and stores nothing. If the email cannot be sent, the answer is `502`; when the site sends no more emails for now, or a limit could not be checked, it is `503`. There is no way to delete an account without this email.
 2. The page checks the token at once and shows the confirmation button. A visitor who is not signed in goes to `/login` and comes back after signing in.
 3. The button sends `{ token }` to `POST /api/account/delete`, which checks everything again at that moment and deletes the user.
 
@@ -247,7 +249,7 @@ Deletion belongs to the sign-in story because it asks for the same kind of proof
 | The account is already gone | `401 Unauthorized` |
 | The session could not be checked | `503`, the cookie is kept |
 
-**What a deletion does.** It is a hard delete - nothing can be restored. Deleting the `User` row removes by cascade its `Account` rows (the Google link), its `UserSession` rows (every session on every device ends) and its library rows (`UserMedia`, `UserMovieCollection`). A notice email is sent on a best-effort basis. The success answer also removes this browser's session cookie; a failed deletion leaves the cookie alone.
+**What a deletion does.** It is a hard delete - nothing can be restored. Deleting the `User` row removes by cascade its `Account` rows (the Google link), its `UserSession` rows (every session on every device ends) and its library rows (`UserMedia`, `UserMovieCollection`). A notice email is sent on a best-effort basis: it needs a place in the site's limit like every email, and without one the deletion stands all the same. The success answer also removes this browser's session cookie; a failed deletion leaves the cookie alone.
 
 ---
 
@@ -273,6 +275,8 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 **Request limits in PostgreSQL.** In production `RATE_LIMIT_STORE` must be `postgres` (`lib/env.ts`): one counter per key, shared by all instances and kept across restarts. Fixed windows: a refused request never makes the wait longer. If a limit cannot be checked, the request is refused (`503`, or `SignInUnavailable` for a code or link) - never let through. `RATE_LIMIT_KEY_SECRET` must be at least 32 characters and differ from `NEXTAUTH_SECRET`.
 
+**A limit on emails for the whole site** (`lib/mail-budget.ts`, `MAIL_DAILY_LIMIT`): one counter in the same table, 24 hours from the first email, `0` stops all mail. The place is taken before the send, so requests at the same moment cannot go over the limit; it comes back only when the mail server was certainly never told the recipient. How the number follows from the mail provider's quota: `docs/ARCHITECTURE_DECISIONS.md`, "One limit on emails for the whole site". Google sign-in on an address Google hosts sends no email and is not touched by it.
+
 **The caller's network address** is worked out in one place, `lib/client-ip.ts`, from the connection address that `server.js` records. Headers such as `X-Forwarded-For` are never read; a proxy in front of the app is trusted only as configured (`CLIENT_IP_TRUST`). An IPv6 caller is counted per /64. When no trustworthy address can be established, the limited request is refused rather than counted under a shared key.
 
 **Hashed codes and tokens.** Sign-in codes are stored as keyed HMACs, link tokens as SHA-256 hashes (section 3). The pending Google token and the deletion token are signed with keys derived from `NEXTAUTH_SECRET`, one per purpose, so a token of one kind never passes as another, and a NextAuth session token passes as none of them.
@@ -291,7 +295,7 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 ## 11. Current limitations and important nuances
 
-**Email delivery is on the critical path.** If outgoing mail fails, nobody who relies on the emailed code can sign in, a first Google sign-in on an address Google does not host cannot be finished, and no account can be deleted. The routes answer `502` rather than pretend the email was sent.
+**Email delivery is on the critical path.** If outgoing mail fails, nobody who relies on the emailed code can sign in, a first Google sign-in on an address Google does not host cannot be finished, and no account can be deleted. The routes answer `502` rather than pretend the email was sent. The same holds, with `503`, while the site's own limit on emails is closed.
 
 **The database is a single dependency.** The session registry and the request limits both live in PostgreSQL. When it does not answer, nobody is let in - but nobody is signed out either, and the same sessions work again once it is back.
 

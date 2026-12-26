@@ -45,17 +45,17 @@ export type RateLimitKey = { scope: string; id: string };
 export type StoreKey = { scope: string; hash: Buffer };
 
 /**
- * A verdict, and for a request that WAS counted the end of the window it
- * was counted in - what names that window when the count is given back
- * (`giveBack`). `null` when nothing was counted, and for a store that
- * cannot give anything back.
+ * A verdict, and for a request that WAS counted: which one of its window it
+ * is (`count`), and the end of that window - what names it when the count is
+ * given back (`giveBack`). Both `null` when nothing was counted, and
+ * `windowEndsAt` for a store that cannot give anything back.
  */
-export type CountedVerdict = { verdict: RateLimitVerdict; windowEndsAt: Date | null };
+export type CountedVerdict = { verdict: RateLimitVerdict; count: number | null; windowEndsAt: Date | null };
 
 export interface RateLimitStore {
     /** Counts the request against `key` and says whether it may go on. */
     consume(key: StoreKey, limit: number, windowMs: number): Promise<RateLimitVerdict>;
-    /** `consume`, decided in exactly the same way, that also names the window of a counted request. */
+    /** `consume`, decided in exactly the same way, that also names the count and the window of a counted request. */
     consumeCounted(key: StoreKey, limit: number, windowMs: number): Promise<CountedVerdict>;
     /**
      * Takes one count off `key` - only in the window that ends at
@@ -175,11 +175,11 @@ class MemoryStore implements RateLimitStore {
         const entry = this.map.get(id);
         if (!entry || now >= entry.resetAt) {
             this.map.set(id, { count: 1, resetAt: now + windowMs });
-            return { verdict: OPEN, windowEndsAt: new Date(now + windowMs) };
+            return { verdict: OPEN, count: 1, windowEndsAt: new Date(now + windowMs) };
         }
-        if (entry.count >= limit) return { verdict: { allowed: false, retryAfterMs: entry.resetAt - now }, windowEndsAt: null };
+        if (entry.count >= limit) return { verdict: { allowed: false, retryAfterMs: entry.resetAt - now }, count: null, windowEndsAt: null };
         entry.count++;
-        return { verdict: OPEN, windowEndsAt: new Date(entry.resetAt) };
+        return { verdict: OPEN, count: entry.count, windowEndsAt: new Date(entry.resetAt) };
     }
 
     async giveBack(key: StoreKey, windowEndsAt: Date): Promise<boolean> {
@@ -366,10 +366,11 @@ export async function limitRefusal(
 // Giving a counted request back
 // ---------------------------------------------------------------------------
 //
-// A limit on EMAILS PER MAILBOX counts the request before the email is sent.
-// When the send then fails before the mail server was told who the message
-// is for, nothing can arrive, and the request is taken off the count again
-// so that a broken mail server does not lock people out of their address.
+// A limit on EMAILS - per mailbox, or for the whole site (`lib/mail-budget.ts`) -
+// counts the request before the email is sent. When the send then fails before
+// the mail server was told who the message is for, or is not tried at all,
+// nothing can arrive, and the request is taken off the count again so that a
+// broken mail server does not lock people out of their address.
 //
 // The rules, and where each is kept:
 //
@@ -392,10 +393,11 @@ export async function limitRefusal(
 // WHEN a request is given back is the caller's decision, from what
 // `lib/mailer.ts` says about the failed send.
 
-/** The limits a counted request may be given back to: emails per mailbox, and nothing else. */
+/** The limits a counted request may be given back to: those that count emails, and nothing else. */
 export const RETURNABLE_SCOPES: ReadonlySet<string> = new Set([
     "email-signin:request:email",
     "delete-request:email",
+    "mail:site",
 ]);
 
 export type GiveBackResult = "given_back" | "not_given_back";
@@ -404,7 +406,7 @@ export type GiveBackResult = "given_back" | "not_given_back";
 export type GiveBack = () => Promise<GiveBackResult>;
 
 /** `giveBack` is null when the request was not counted (refused), or the store cannot give anything back. */
-export type ReturnableVerdict = { verdict: RateLimitVerdict; giveBack: GiveBack | null };
+export type ReturnableVerdict = CountedVerdict & { giveBack: GiveBack | null };
 
 /**
  * `consume` for a limit of `RETURNABLE_SCOPES`: the same decision, and for a
@@ -417,8 +419,9 @@ export async function consumeReturnable(key: RateLimitKey, limit: number, window
     }
     const limiter = await store();
     const hashed  = storeKey(key);
-    const { verdict, windowEndsAt } = await limiter.consumeCounted(hashed, limit, windowMs);
-    if (!verdict.allowed || windowEndsAt === null) return { verdict, giveBack: null };
+    const counted = await limiter.consumeCounted(hashed, limit, windowMs);
+    const { verdict, windowEndsAt } = counted;
+    if (!verdict.allowed || windowEndsAt === null) return { ...counted, giveBack: null };
 
     let used = false;
     const giveBack: GiveBack = async () => {
@@ -437,7 +440,7 @@ export async function consumeReturnable(key: RateLimitKey, limit: number, window
             return "not_given_back";
         }
     };
-    return { verdict, giveBack };
+    return { ...counted, giveBack };
 }
 
 /** `limitRefusal` for a limit of `RETURNABLE_SCOPES`: the answer to send, or null and the right to give the request back. */

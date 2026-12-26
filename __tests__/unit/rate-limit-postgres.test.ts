@@ -243,16 +243,16 @@ describe("PostgreSQL store - cleanup in batches", () => {
 
 describe("PostgreSQL store - giving a counted request back", () => {
     const END = new Date(Date.UTC(2026, 11, 6, 12, 0, 0, 123));
-    const countedIn = (end: unknown) => [{ outcome: "counted", remaining_ms: null, window_ends_at: end }];
+    const countedIn = (end: unknown) => [{ outcome: "counted", remaining_ms: null, window_ends_at: end, count: 3 }];
     const down = () => Object.assign(new Error("Can't reach database server at `db.internal.example:5432`"), {
         name: "PrismaClientInitializationError",
         code: "P1001",
     });
 
-    it("a counted request learns the end of its window - from the row the one statement wrote, with no second question", async () => {
+    it("a counted request learns its number in the window and the window's end - from the row the one statement wrote, with no second question", async () => {
         const { store, asked } = database({ consume: [countedIn(END)] });
 
-        expect(await store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: true, retryAfterMs: 0 }, windowEndsAt: END });
+        expect(await store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: true, retryAfterMs: 0 }, count: 3, windowEndsAt: END });
         expect(asked).toEqual(["consume"]);
     });
 
@@ -268,8 +268,8 @@ describe("PostgreSQL store - giving a counted request back", () => {
         const closed = database({ consume: [blocked(42_000)] });
         const lost   = database({ consume: [LOST], peek: [peekBlocked(5000)] });
 
-        expect(await closed.store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: false, retryAfterMs: 42_000 }, windowEndsAt: null });
-        expect(await lost.store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: false, retryAfterMs: 5000 }, windowEndsAt: null });
+        expect(await closed.store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: false, retryAfterMs: 42_000 }, count: null, windowEndsAt: null });
+        expect(await lost.store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: false, retryAfterMs: 5000 }, count: null, windowEndsAt: null });
     });
 
     it.each([
@@ -280,7 +280,7 @@ describe("PostgreSQL store - giving a counted request back", () => {
     ])("a counted row whose end cannot be used (%s): counted all the same - it only cannot be given back", async (_what, end) => {
         const { store } = database({ consume: [countedIn(end)] });
 
-        expect(await store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: true, retryAfterMs: 0 }, windowEndsAt: null });
+        expect(await store.consumeCounted(KEY, 5, HOUR)).toEqual({ verdict: { allowed: true, retryAfterMs: 0 }, count: 3, windowEndsAt: null });
     });
 
     it("one statement; a place came back when exactly one row was changed", async () => {

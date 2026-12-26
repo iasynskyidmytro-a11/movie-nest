@@ -8,6 +8,7 @@ import { codeOf as code } from "../helpers/source-code";
 
 const FILES = [
     "lib/mailer.ts",
+    "lib/mail-budget.ts",
     "lib/auth/email-signin.ts",
     "app/api/email-signin/request/route.ts",
     "app/api/account/delete/request/route.ts",
@@ -55,11 +56,15 @@ describe("the mail code and the console", () => {
     it("the calls that exist are the ones that were read", () => {
         expect(all.map(({ file, call }) => `${file}: ${call.replace(/\s+/g, " ")}`)).toEqual([
             'lib/mailer.ts: console.log("Email sent:", sent.messageId)',
+            "lib/mail-budget.ts: console.warn(`[mail-budget] ${count} of ${limit} emails are used; the window ends at ${windowEndsAt.toISOString()}`)",
+            "lib/mail-budget.ts: console.error(`[mail-budget] all ${limit} emails are used; the window ends at ${new Date(usedUpQuietUntil).toISOString()}`)",
             'lib/auth/email-signin.ts: console.error("[email-signin] stale-row sweep failed:", errorKind(err))',
             "lib/auth/email-signin.ts: console.log(`[email-signin] DEV ONLY - code for ${issued.email}: ${issued.code}`)",
             "lib/auth/email-signin.ts: console.error(`[email-signin] Failed to send the sign-in email: ${failure.text}`)",
             'app/api/email-signin/request/route.ts: console.error("Email sign-in request error:", errorKind(err))',
             "app/api/account/delete/request/route.ts: console.error(`[account/delete/request] Failed to send confirmation email: ${failure.text}`)",
+            'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the site sends no more emails for now")',
+            'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the limit on emails could not be checked")',
             "app/api/account/delete/route.ts: console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`)",
         ]);
     });
@@ -84,7 +89,8 @@ describe("the mail code and the console", () => {
         ]);
         // ...and that one line is behind the development check, which is NODE_ENV and nothing else.
         const signin = code("lib/auth/email-signin.ts");
-        expect(signin).toMatch(/const isDev = process\.env\.NODE_ENV === "development";\s*if \(isDev\) \{\s*console\.log\(`\[email-signin\] DEV ONLY/);
+        expect(signin).toMatch(/const isDev = process\.env\.NODE_ENV === "development";/);
+        expect(signin).toMatch(/if \(isDev\) \{\s*console\.log\(`\[email-signin\] DEV ONLY/);
     });
 
     it("the mail library is never asked to log the conversation itself", () => {

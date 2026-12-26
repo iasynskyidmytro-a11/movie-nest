@@ -104,6 +104,15 @@
   `address-header-missing` / `-repeated`: the trusted proxy did not
   overwrite its header. The nickname change answers `503` for the same
   reasons. A `[rate-limit]` line instead points at the limiter's store.
+  `[mail-budget] all ... emails are used`: the site's limit on emails was
+  reached. This line and the one at 80 % show the places taken at the moment
+  they were written: when a failed send gives its place back, the limit can
+  be open again before the time in the line. Each is written once for a
+  window and process: look further back than the first refusal somebody
+  reports, and expect no second line when the limit closes again.
+  `MAIL_DAILY_LIMIT is 0`, at the start of the server: all mail is stopped.
+  A changed `MAIL_DAILY_LIMIT` counts from the next start, also inside a
+  window.
 - **Google sign-in lands on `/login` asking for a code** - not a
   failure: Google does not host that address, so it is confirmed with
   the emailed code first (`lib/auth/google-authority.ts`).

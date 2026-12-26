@@ -44,6 +44,12 @@ vi.mock("@/lib/mailer", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/mailer")>()),
     sendEmail: vi.fn(),
 }));
+// The limit on emails is the real one, counted in memory; how high it is, is the test's to say.
+const site = vi.hoisted(() => ({ limit: 1000 }));
+vi.mock("@/lib/env", () => ({
+    rateLimitConfig: () => ({ store: "memory", keySecret: null }),
+    mailDailyLimit:  () => site.limit,
+}));
 vi.mock("fs", () => ({
     default: {
         readFileSync: vi.fn().mockReturnValue("<html>[sign-in-code] <a href=\"[sign-in-link]\">go</a> [footer-year]</html>"),
@@ -61,7 +67,9 @@ import {
     MAX_ATTEMPTS_PER_WINDOW,
     ATTEMPT_WINDOW_MS,
 } from "@/lib/auth/email-signin";
+import { reserveEmail } from "@/lib/mail-budget";
 import { sendEmail, MailSendError } from "@/lib/mailer";
+import { resetRateLimitForTests } from "@/lib/rate-limit";
 
 const EMAIL = "user@example.com";
 
@@ -74,6 +82,8 @@ afterAll(() => {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    resetRateLimitForTests();
+    site.limit = 1000;
     db.$transaction.mockImplementation(async (body: (client: typeof tx) => Promise<unknown>) => body(tx));
     db.user.findUnique.mockResolvedValue(null);
     db.user.findFirst.mockResolvedValue(null);
@@ -454,7 +464,7 @@ describe("sign-in email", () => {
     it("carries the code and a /login/link URL with the token, in html and text", async () => {
         vi.mocked(sendEmail).mockResolvedValue(undefined);
 
-        await sendSignInEmail({ email: EMAIL, code: "424242", token: "tok_en-1" }, "https://nest.example", null);
+        await sendSignInEmail((await reserveEmail())!, { email: EMAIL, code: "424242", token: "tok_en-1" }, "https://nest.example", null);
 
         const mail = vi.mocked(sendEmail).mock.calls[0][0];
         expect(mail.to).toBe(EMAIL);
@@ -469,7 +479,7 @@ describe("sign-in email", () => {
     it("carries the return address in the link when one was given", async () => {
         vi.mocked(sendEmail).mockResolvedValue(undefined);
 
-        await sendSignInEmail({ email: EMAIL, code: "424242", token: "tok" }, "https://nest.example", "/settings?x=1");
+        await sendSignInEmail((await reserveEmail())!, { email: EMAIL, code: "424242", token: "tok" }, "https://nest.example", "/settings?x=1");
 
         const mail = vi.mocked(sendEmail).mock.calls[0][0];
         expect(mail.html).toContain("callbackUrl=%2Fsettings%3Fx%3D1");
@@ -562,6 +572,41 @@ describe("sign-in email", () => {
             retryAt: new Date(windowStartedAt.getTime() + ATTEMPT_WINDOW_MS + 1),
         });
         expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("requestEmailSignIn: the site sends no more emails - nothing is asked of the database or written, whoever the address belongs to: the pending code stays as it was", async () => {
+        site.limit = 0;
+
+        const result = await requestEmailSignIn(EMAIL, "https://nest.example", null);
+
+        expect(result).toEqual({ ok: false, reason: "mail_closed" });
+        for (const table of [db.emailSignIn, db.user]) for (const call of Object.values(table)) expect(call).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("requestEmailSignIn: an address that is locked and a code that cannot be stored take no place of the site's limit", async () => {
+        site.limit = 1;
+        db.emailSignIn.findUnique.mockResolvedValueOnce({ windowAttempts: MAX_ATTEMPTS_PER_WINDOW, windowStartedAt: new Date() });
+        db.emailSignIn.upsert.mockRejectedValueOnce(new Error("the database of the codes is down"));
+
+        expect(await requestEmailSignIn(EMAIL, "https://nest.example", null)).toMatchObject({ ok: false, reason: "locked" });
+        await expect(requestEmailSignIn(EMAIL, "https://nest.example", null)).rejects.toThrow("the database of the codes is down");
+
+        expect(await requestEmailSignIn(EMAIL, "https://nest.example", null)).toEqual({ ok: true });
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("requestEmailSignIn: in development a code is issued and printed also when the site sends no emails", async () => {
+        site.limit = 0;
+        vi.stubEnv("NODE_ENV", "development");
+        const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+        expect(await requestEmailSignIn(EMAIL, "https://nest.example", null)).toEqual({ ok: true });
+
+        expect(log.mock.calls.flat().join()).toMatch(/DEV ONLY - code for user@example\.com: \d{6}/);
+        expect(sendEmail).not.toHaveBeenCalled();
+        log.mockRestore();
+        vi.unstubAllEnvs();
     });
 
     it("requestEmailSignIn: never prints the code outside development", async () => {

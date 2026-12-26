@@ -18,7 +18,7 @@ async function loadEnv(vars: Vars = {}): Promise<Env> {
     vi.unstubAllEnvs();
     vi.stubEnv("DATABASE_URL", "postgresql://user:password@127.0.0.1:1/none");
     vi.stubEnv("NEXTAUTH_SECRET", NEXTAUTH_SECRET);
-    for (const name of ["RATE_LIMIT_STORE", "RATE_LIMIT_KEY_SECRET"]) vi.stubEnv(name, undefined as unknown as string);
+    for (const name of ["RATE_LIMIT_STORE", "RATE_LIMIT_KEY_SECRET", "MAIL_DAILY_LIMIT"]) vi.stubEnv(name, undefined as unknown as string);
     for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value as string);
     return import("@/lib/env");
 }
@@ -143,5 +143,28 @@ describe("limiter settings - when they are read", () => {
         vi.stubEnv("RATE_LIMIT_STORE", "postgres");
         expect(env.rateLimitConfig()).toBe(first);
         expect(first.store).toBe("memory");
+    });
+});
+
+describe("the limit on emails for the whole site - MAIL_DAILY_LIMIT", () => {
+    it.each([["0", 0], ["200", 200], [" 200 ", 200]])("%j is %i", async (value, limit) => {
+        const { readMailDailyLimit } = await loadEnv();
+
+        expect(readMailDailyLimit({ NODE_ENV: "production", MAIL_DAILY_LIMIT: value })).toBe(limit);
+    });
+
+    it.each([undefined, "", "  "])("%j in production: refused, naming the variable - an empty value is not the 0 that stops all mail", async (value) => {
+        const { readMailDailyLimit } = await loadEnv();
+
+        expect(() => readMailDailyLimit({ NODE_ENV: "production", MAIL_DAILY_LIMIT: value })).toThrow("[env] Missing required env var in production: MAIL_DAILY_LIMIT");
+        expect(readMailDailyLimit({ NODE_ENV: "development", MAIL_DAILY_LIMIT: value })).toBe(100);
+    });
+
+    it.each(["-1", "1.5", "1e3", "200 a day", "off", "1000000"])("%j: refused everywhere", async (value) => {
+        const { readMailDailyLimit } = await loadEnv();
+
+        for (const NODE_ENV of ["production", "development"]) {
+            expect(() => readMailDailyLimit({ NODE_ENV, MAIL_DAILY_LIMIT: value })).toThrow("[env] Invalid MAIL_DAILY_LIMIT");
+        }
     });
 });

@@ -62,7 +62,9 @@
 - A request whose limit could not be checked (the limiter's store did
   not answer, or - for a limit counted per network address - the
   caller's address could not be established) returns **503** - never
-  429, and it is never let through unchecked.
+  429, and it is never let through unchecked. The same **503** answers a
+  request for an email when the site sends no more emails for now
+  (`lib/mail-budget.ts`): the caller exceeded nothing.
 - A session that could not be checked returns **503** on the routes
   that must tell "ended" from "unknown" (the session routes, with
   `Retry-After`; account deletion) - never 401, never success.
@@ -89,9 +91,11 @@ Two answers add fields, and clients rely on them:
   absent: a client must not make up a number. Every other limited route
   answers `{ "error": "Too many requests. Please try again later." }`.
 - **Its `503`** is `{ error, code: "sign_in_unavailable" }` with no
-  `Retry-After`: a limit could not be checked, and nothing was sent.
-  What a limit had counted before the failure stays counted - stricter,
-  never looser.
+  `Retry-After`: a limit could not be checked, or the site sends no more
+  emails for now - the answer does not say which. Nothing was sent, and a
+  code or a link from an earlier email still works. What a limit had
+  counted before it could not be checked stays counted - stricter, never
+  looser.
 
 Where the code departs from the contract today (behaviour, not a rule to
 copy): `GET /api/movies` answers `[]` with status 500; `GET
@@ -190,8 +194,10 @@ contracts between the client and the server.
   failure at the very last step can leave the deletion done, and the
   next call then answers `401`. The deletion is a hard delete and final.
 - **An email request that the mail server was certainly never told the
-  address of** is given back to the mailbox's limit, never to the limit
-  per network address or per account.
+  address of** is given back to the mailbox's limit and to the site's,
+  never to the limit per network address or per account.
+- **The notice after an account deletion decides nothing.** The deletion is
+  answered `200` also when the site sends no more emails.
 - **A nickname** with a disallowed character is refused, never stripped.
   The rule is `lib/nickname.ts`; the session token takes a nickname from
   the browser by the same rule.

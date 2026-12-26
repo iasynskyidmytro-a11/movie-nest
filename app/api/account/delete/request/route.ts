@@ -1,9 +1,15 @@
 import { getSessionUserId } from "@/lib/auth/require-user";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
-import { limitRefusal, limitRefusalReturnable } from "@/lib/rate-limit";
+import {
+    limitRefusal,
+    limitRefusalReturnable,
+    rateLimitUnavailableResponse,
+    RateLimitUnavailableError,
+} from "@/lib/rate-limit";
 import { buildDeleteToken } from "@/lib/auth/delete-token";
-import { sendEmail, describeMailFailure } from "@/lib/mailer";
+import { reserveEmail, type MailReservation } from "@/lib/mail-budget";
+import { describeMailFailure } from "@/lib/mailer";
 import { emailLimitKey } from "@/lib/email-limit-key";
 import { appBaseUrl } from "@/lib/app-url";
 import { NextRequest, NextResponse } from "next/server";
@@ -57,6 +63,20 @@ export const POST = noStore(async function POST(request: NextRequest) {
     const perMailbox = await limitRefusalReturnable({ scope: "delete-request:email", id: emailLimitKey(user.email) }, 3, 60 * 60 * 1000);
     if (perMailbox.refusal) return perMailbox.refusal;
 
+    // The limit of the whole site. Without this email there is no deletion, and
+    // a closed limit opens no other way to one: the person asks again later.
+    let reservation: MailReservation | null;
+    try {
+        reservation = await reserveEmail();
+    } catch (err) {
+        if (err instanceof RateLimitUnavailableError) return rateLimitUnavailableResponse();
+        throw err;
+    }
+    if (!reservation) {
+        await perMailbox.giveBack?.();
+        return rateLimitUnavailableResponse();
+    }
+
     try {
         const token      = buildDeleteToken(userId, user.email);
         const baseUrl    = appBaseUrl();
@@ -67,7 +87,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
             .replace(/\[confirm-link\]/g, confirmUrl)
             .replace(/\[footer-year\]/g, new Date().getFullYear().toString());
 
-        await sendEmail({
+        await reservation.send({
             to:      user.email,
             subject: "Movie Nest: confirm account deletion",
             html,
@@ -90,6 +110,8 @@ export const POST = noStore(async function POST(request: NextRequest) {
         // does not change the answer.
         if (failure.outcome === "not_accepted" && failure.recipientNeverSent) await perMailbox.giveBack?.();
         return NextResponse.json({ error: "Email failed" }, { status: 502 });
+    } finally {
+        await reservation.release();
     }
 
     return NextResponse.json({ ok: true });

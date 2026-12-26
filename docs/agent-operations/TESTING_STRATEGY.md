@@ -342,9 +342,10 @@ set**:
   trusted addresses. Its last part runs both routes that send mail
   with the real mail library against a mail server made for the test
   (`__tests__/helpers/smtp-stub.ts`): which failed sends give the
-  address its request back and which do not. Run it when
-  `lib/rate-limit.ts`, `lib/rate-limit-postgres.ts`,
-  `lib/client-ip.ts`, `lib/mailer.ts`, a route that sends mail, the
+  address its request back and which do not, and the limit on emails for
+  the whole site under requests at the same moment. Run it when
+  `lib/rate-limit.ts`, `lib/rate-limit-postgres.ts`, `lib/client-ip.ts`,
+  `lib/mailer.ts`, `lib/mail-budget.ts`, a route that sends mail, the
   `RateLimitCounter` model or a migration changes. A pretend database
   cannot stand in for it: it was this file that found a statement
   PostgreSQL refused although every test with a pretend database
