@@ -157,14 +157,16 @@
   deploy** - the `UserSession` table is missing: its migration was not
   applied (`npx prisma migrate status`, then `npm run db:migrate`).
   Nothing is lost; sessions work again as soon as the table exists.
-- **A few `401` / `503` right after the database came back** - the
-  connection pool still held connections to the old server; each fails
-  one request and is replaced. Nothing was signed out.
-- **Everything is `401` / `503` for several seconds after the database
-  came back, log full of `P1017` "Server has closed the connection"** -
-  the database restarted within about 15 seconds of the app process
-  starting. It ends by itself; nothing was signed out. A script that
-  stops the database right after starting the app must wait for that.
+- **`401` / `503` right after the database came back, `P1017` "Server has
+  closed the connection" in the log** - the connection pool still holds
+  connections to the old server. Most fail one request each and are
+  replaced. One that fails while a statement is being prepared is not
+  thrown away and fails again, until Prisma 6 checks it: only when its
+  last check is 15 seconds old. So the refusals can go on for about that
+  long, above all when the app has only just started. They end by
+  themselves: nothing was signed out, and the app needs no restart. A
+  script that restarts the database right after starting the app must
+  allow for that.
 - **`409` from `POST /api/auth/signout`** - something called NextAuth's
   sign-out directly while the session was still valid. Refused on
   purpose (`lib/auth/sign-out-gate.ts`); sign out through `logOut()` in
@@ -192,6 +194,13 @@
   `[env] ...` or `[server] start the app with npm start ...`.
 - **`[server] port 3000 is already in use`** - `server.js` does not move
   to another port by itself: stop the other server, or pass `-p <port>`.
+- **A request fails after about 8 seconds, the log says `canceling statement
+  due to statement timeout` (`57014`)** - PostgreSQL cancelled a statement of
+  the app. Nothing of its transaction was stored. Either it waited for a lock
+  (`pg_stat_activity`, `wait_event_type = 'Lock'`; `pg_blocking_pids()` names
+  the holder - often a migration or a script), or the query is too slow for
+  this machine. `docs/ARCHITECTURE_DECISIONS.md`, "Statements of the web app
+  have a time limit".
 - **Pages open, but every change is answered `403`** - the app is open
   at another address than `NEXT_PUBLIC_APP_URL` names: another port, a
   second hostname, `127.0.0.1` in place of `localhost`. A script that

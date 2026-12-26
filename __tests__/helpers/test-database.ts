@@ -134,8 +134,8 @@ export type TestDatabase = {
     /** What `prisma migrate deploy` said, and the comparison of the result with schema.prisma. */
     migrate: CliResult;
     drift: CliResult;
-    /** One more connection pool on the same database: a second instance of the app. */
-    connect(): PrismaClient;
+    /** One more connection pool on the same database: a second instance of the app, with its time limit of a statement when one is named. */
+    connect(settings?: { statementTimeoutMs?: number }): PrismaClient;
     /**
      * Runs `body` in a transaction on a connection of its own. What `body`
      * locks there - a table, a row, a row it has inserted - stays locked for
@@ -198,8 +198,8 @@ export async function openTestDatabase(file: string): Promise<TestDatabase> {
     const start = `${file}-${Math.random().toString(36).slice(2, 10)}.`;
     const addresses = { startsWith: start, endsWith: `@${TEST_USER_EMAIL_DOMAIN}` };
     const address = (label: string) => `${start}${label}@${TEST_USER_EMAIL_DOMAIN}`;
-    const connect = () => {
-        const client = createPrismaClient({ url: TEST_URL, log: [] });
+    const connect = (settings: { statementTimeoutMs?: number } = {}) => {
+        const client = createPrismaClient({ url: TEST_URL, log: [], ...settings });
         clients.push(client);
         return client;
     };

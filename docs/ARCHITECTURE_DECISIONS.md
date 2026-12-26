@@ -347,6 +347,64 @@ is not used.
   store is selected.
 - Do not bring Redis back for this without a new decision.
 
+## Statements of the web app have a time limit
+
+**Decision.** PostgreSQL cancels a statement of the web app that runs longer
+than 8 seconds, its wait for a lock included (`statement_timeout`). The limit
+travels in the `options` of the address the app's client connects with
+(`lib/prisma.ts`, `lib/create-prisma-client.ts`), and only in the process that
+`server.js` has started. Migrations, backups and scripts have no limit, also
+the scripts that use the app's client. There is no `socket_timeout` and no
+time limit of our own around the calls of Prisma.
+
+**Why the server cancels.** Its answer is true. The statement has ended, its
+transaction is rolled back as a whole, the connection can be used again, and
+the same action can simply be repeated.
+
+**Why not `socket_timeout` of Prisma** (tried on 6.8.2):
+
+- It does not cover the preparation of a statement or the reading of rows.
+- When it runs out on `BEGIN`, the connection goes back to the pool as a good
+  one. The database then opens the transaction after all, and the next request
+  writes into it: the app reports success, no other connection sees the row,
+  and it is lost when the connection closes.
+
+**Why no time limit in the app** (a race around a call, a Prisma extension).
+It ends the wait and not the statement, and Prisma 6 cannot cancel one:
+
+- A write reported as failed was stored later: a single one, a list of
+  operations, and an interactive transaction that was waiting for its `COMMIT`.
+- A second try with another value was overwritten by the first one arriving
+  late.
+- An import that would have sat a pause of the database out reported titles as
+  failed.
+- Connections do not become free any sooner.
+
+The session registry and the request limiter do have such limits, 3 and 2
+seconds: what they write does no harm when it arrives late
+(`lib/auth/sessions.ts`, `lib/rate-limit-postgres.ts`).
+
+**Why 8 seconds.** More than the 5 s of an interactive transaction, less than
+the 10 s a query waits for a free connection, and well above the slowest
+statement of the app, measured one at a time on a large made-up library.
+
+**Implications.**
+
+- The limit is one of a statement. A transaction, a request or an import can
+  take longer than 8 seconds.
+- It counts on a server that works. A database that has stopped answering, or
+  a network that has gone silent, is not covered: a query already sent waits.
+- The value depends on the machine and is measured again on the one that is to
+  serve the app.
+- An `options` that the address has itself comes later and wins.
+- A pooler in front of the database has to accept `options`. With one that
+  refuses them the app cannot connect, and no setting leaves them out: the code
+  has to change. The limit then belongs in the pooler or on a database role that
+  only the web app uses, as migrations and scripts under the same role would get
+  it too.
+- While blocked statements hold every connection, a request with a session is
+  refused after 3 s by the check of the session, not after 8.
+
 ## The app runs behind its own HTTP server
 
 **Decision.** Movie Nest is started through `server.js`, a Next.js
