@@ -28,7 +28,7 @@ export function GoogleAuthButton() {
         <Button
             type="button"
             onClick={() => void handleGoogleAuth()}
-            className="h-12 w-full rounded-xl border border-zinc-700 bg-zinc-900/90 text-[0.95rem] font-medium text-white hover:bg-white hover:text-black"
+            className="h-12 w-full rounded-xl bg-white text-[0.95rem] font-medium text-black hover:bg-zinc-200"
         >
             <GoogleIcon className="mr-2 h-5 w-5" />
             Continue with Google
