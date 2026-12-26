@@ -1,17 +1,14 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
-import { LandingInfo } from "@/components/landing-info";
-import { PublicNav } from "@/components/public-nav";
-import { PageSky } from "@/components/starry-sky";
-import { Footer } from "@/components/footer";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { EmailCodeSignIn } from "@/components/email-code-sign-in";
+import { HEADING } from "@/components/landing/shared";
 import { GoogleAuthButton } from "@/components/ui/google-auth-button";
 import { SeparatorWithText } from "@/components/ui/separator-with-text";
-import { EmailCodeSignIn } from "@/components/email-code-sign-in";
 
 // `?error=` values NextAuth sends back here after a failed Google sign-in
 // (`pages.error` in lib/auth.ts).
@@ -21,6 +18,8 @@ const ERROR_MESSAGES: Record<string, string> = {
     RateLimit:             "Too many attempts. Please try again later.",
 };
 const ERROR_FALLBACK = "An authentication error occurred. Please try again.";
+
+const LINK = "text-zinc-300 underline underline-offset-2 transition-colors hover:text-amber-400";
 
 /**
  * The one way in: a code (and a link) sent to the email address, or Google.
@@ -34,7 +33,8 @@ const ERROR_FALLBACK = "An authentication error occurred. Please try again.";
  * /login/code, /signup, /forgot-password, /reset-password and /verify-email
  * redirect here (next.config.js).
  */
-function LoginContent() {
+export default function Login() {
+    const hydrated = useHydrated();
     const router = useRouter();
     const searchParams = useSearchParams();
     // Arrived from a Google sign-in that needs the address confirmed: the
@@ -59,45 +59,31 @@ function LoginContent() {
     }, []);
 
     return (
-        <div className="min-h-screen bg-black flex flex-col">
-            <div className="relative z-10 flex flex-col min-h-screen">
-                <PageSky />
-                <PublicNav hideAuthLinks />
-                <main className="flex-1 flex flex-col items-center justify-center px-4 py-12">
-                    <div data-sky-clear className="flex flex-col items-center w-full">
-                        <LandingInfo />
-                        <motion.div
-                            key="login-container"
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="mt-10 w-full max-w-sm space-y-3"
-                        >
-                            <EmailCodeSignIn />
-                            {!finishingGoogle && (
-                                <>
-                                    <SeparatorWithText text="or" />
-                                    <GoogleAuthButton className="w-full bg-zinc-900/90 border-zinc-700 text-white hover:bg-white hover:text-black transition-all duration-300" />
-                                </>
-                            )}
-                            <p className="text-center text-xs text-zinc-500">
-                                By continuing, you agree to our{" "}
-                                <Link href="/terms" className="underline underline-offset-2 hover:text-zinc-300 transition-colors">Terms of Service</Link>
-                                {" "}and{" "}
-                                <Link href="/privacy" className="underline underline-offset-2 hover:text-zinc-300 transition-colors">Privacy Policy</Link>.
-                            </p>
-                        </motion.div>
+        <>
+            <main className="login-block pointer-events-auto">
+                <h1 className={`${HEADING} login-heading`}>
+                    Sign in to <span className="text-amber-400">your Nest.</span>
+                </h1>
+                {/* Only with its scripts. Before them an address typed here would be lost, and Enter
+                    would load the page again without `callbackUrl`. */}
+                {hydrated && (
+                    <div className="login-form">
+                        <EmailCodeSignIn />
+                        {!finishingGoogle && (
+                            <>
+                                <SeparatorWithText text="or" className="login-or" />
+                                <GoogleAuthButton />
+                            </>
+                        )}
+                        <p className="mt-4 text-sm text-zinc-400 text-pretty">
+                            By continuing, you agree to our{" "}
+                            <Link href="/terms" className={LINK}>Terms of Service</Link>
+                            {" "}and{" "}
+                            <Link href="/privacy" className={LINK}>Privacy Policy</Link>.
+                        </p>
                     </div>
-                </main>
-                <Footer />
-            </div>
-        </div>
-    );
-}
-
-export default function Login() {
-    return (
-        <Suspense fallback={null}>
-            <LoginContent />
-        </Suspense>
+                )}
+            </main>
+        </>
     );
 }

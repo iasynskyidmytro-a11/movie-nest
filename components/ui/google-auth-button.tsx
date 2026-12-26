@@ -5,11 +5,7 @@ import { toast } from "@/hooks/use-toast";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 
-interface GoogleAuthButtonProps {
-    className?: string;
-}
-
-export function GoogleAuthButton({ className = '' }: GoogleAuthButtonProps) {
+export function GoogleAuthButton() {
     const searchParams = useSearchParams();
 
     const handleGoogleAuth = async () => {
@@ -32,12 +28,10 @@ export function GoogleAuthButton({ className = '' }: GoogleAuthButtonProps) {
         <Button
             type="button"
             onClick={() => void handleGoogleAuth()}
-            className={`w-full relative flex items-center justify-center bg-white hover:bg-gray-50 text-black border border-zinc-300 transition-all duration-300 ${className}`}
+            className="h-12 w-full rounded-xl border border-zinc-700 bg-zinc-900/90 text-[0.95rem] font-medium text-white hover:bg-white hover:text-black"
         >
-            <div className="flex items-center">
-                <GoogleIcon className="h-5 w-5 mr-2" />
-                <span>Continue with Google</span>
-            </div>
+            <GoogleIcon className="mr-2 h-5 w-5" />
+            Continue with Google
         </Button>
     );
 }

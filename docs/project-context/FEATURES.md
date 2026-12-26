@@ -13,8 +13,8 @@
 
 | Page | What it is for | What it loads |
 |---|---|---|
-| `/` | Landing page for visitors who are not signed in | A catalogue preview kept in the server's memory (§ 11) |
-| `/login`, `/login/link` | The one sign-in page, and the page the emailed link opens (§ 10) | Nothing |
+| `/` | Landing page for visitors who are not signed in | Nothing. Where its images lie stands in a setting of the server (§ 11) |
+| `/login`, `/login/link` | The one sign-in page, and the page the emailed link opens (§ 10) | Nothing. `/login` shows the posters of the landing page |
 | `/nest`, `/wishlist` | The library: owned / watched titles, and planned ones. The interface says **Planned**; code, routes and the database say `wishlist` | The list columns of the page's rows; the details of a title when it is opened |
 | `/discover` | Search the catalogue and TMDb, add titles; "Trending this week" | The library as `{ id, inWishList }` for the badges; search and trending on demand |
 | `/top-movies` | Tops of movies and series (the route name is kept for the stability of links) | One list per choice of the toggles |
@@ -667,7 +667,13 @@ What the user sees:
   10 minutes; an address without an account gets one on its first
   sign-in. "Continue with Google" is the other way in. Because the first
   sign-in creates the account, the notice about the Terms and the
-  Privacy Policy is on this page.
+  Privacy Policy is on this page, under the form; its footer does not
+  repeat the two links. The first screen is that of the landing page with
+  the form in place of the text (§ 11).
+- The form is there only once its scripts run: a field shown earlier would
+  lose what was typed into it, and a button would send the address in the
+  address bar. The heading comes with the page. The form begins at one height
+  in every state, so that nothing jumps when a message appears.
 - "Send a new code" kills the previous one. A code that expired or ran
   out of tries disables "Sign in" and points at "Send a new code".
 - A request refused with a waiting time shows it and counts it down in
@@ -700,24 +706,33 @@ What the user sees:
 
 ## 11. Other pages
 
-- **The landing page `/`** is rendered on request, never at build time:
-  a build must not need the database. Its "How it works" block is shown
-  only with a complete catalogue preview - four lists, all non-empty;
-  otherwise the whole block is left out and nothing else changes.
+- **The landing page `/` and the sign-in page `/login`** need no database and
+  share their first screen: the header, the sky and the wall of posters are the
+  same elements on both. The wall goes on drifting on the way from one page to the
+  other, in the same place, and nothing of it is loaded again; on any other page it
+  is gone (`app/(public)/(entry)/layout.tsx`; why it is built so:
+  `docs/ARCHITECTURE_DECISIONS.md`, "The pages before sign-in"). When `/login` is
+  opened by its address, its posters wait until the form is ready.
 
-  | Situation | What the visitor sees |
-  |---|---|
-  | data loaded | the block |
-  | database unreachable, an earlier result still in memory | the block, with the remembered posters |
-  | database unreachable, nothing in memory yet | no block |
-  | catalogue empty, or one of the four lists empty | no block |
-  | database back / data complete again | the block returns by itself |
-
-  The preview is read once an hour per server process, however many
-  visitors there are. After a failure or an incomplete result a new
-  attempt is made every 30 seconds; a failed or incomplete refresh never
-  discards a complete result already in memory (`lib/home-preview.ts`).
-  "Create your Nest", "Get started" and "Sign in" all lead to `/login`.
+  The posters of the wall and of the three fans are the titles chosen by hand in
+  `lib/landing-images.ts` and no others. They load straight from TMDB's image host;
+  where it keeps them is a setting of the server ("The images of the home page and
+  the sign-in page" below).
+  The marks "In Nest" and "Planned" on the wall are made up and the same for
+  everybody. The pictures of the app hold its interface alone. Where a
+  poster, a frame or a photo belongs they are see-through, and the real one is loaded
+  from TMDB and lies below (`lib/landing-pictures.ts`): images of TMDB may be
+  shown, but not kept in this repository.
+  Each of these pictures has a copy 1240px wide (`*-small.webp`), which is
+  loaded where it has enough pixels for the screen. A new picture needs a new
+  copy made with `sharp`: `sharpen({ sigma: 0.5 })` after the reduction, WebP with
+  `quality: 90, smartSubsample: true`. Without the first its letters are softer
+  than those of the large file, without the second the thin coloured ones are
+  paler.
+  Until the page has loaded, the fans and the pictures of the app are fetched
+  only when they come near, so that on a slow line the first screen does not
+  wait for them; after that they come without scrolling.
+  Signing in and signing up are one page, so every button leads to `/login`.
 - **`/guide`** is static.
 - **`/terms`, `/privacy`** are static and describe passwordless sign-in
   and permanent self-service deletion. TMDB wants its attribution in a
@@ -727,11 +742,44 @@ What the user sees:
 - **`/auth/redirect`** is where a sign-in lands; it always leads to
   `/nest`.
 
+### The images of the home page and the sign-in page
+
+The setting `LANDING_IMAGES` says where TMDB keeps the 70 images of these pages,
+one line for each: `movie:598 poster <file>.jpg`. It is optional. A line that is
+missing or wrong costs its own image only: the wall and the fans close the gap, a
+place in a picture of the app stays dark, and without the setting there are no
+posters at all. The rest of both pages stays as it is. What is missing stands in the
+log of the server, once at its start, after `[landing-images]`.
+
+**To set it, and to renew it:**
+
+1. `npx tsx scripts/landing-images.ts`, on a computer whose `.env` leads to a
+   database with the catalogue. The script only reads. It asks TMDB whether each image
+   is still there and prints the text; `| clip` puts it into the clipboard on Windows.
+   When an image is missing, or was read from TMDB more than 180 days ago, it names it,
+   prints no text and ends with an error.
+2. Put the text into `LANDING_IMAGES`: in `.env.local` over several lines, in double
+   quotes; at the host as the value of the variable. Never into a file that Git
+   tracks: TMDB allows its data to be kept for six months (`DATABASE.md`, "Cache TTL
+   policy"), and Git keeps it for good.
+3. Start the server again: the setting is read at its start.
+
+**It is renewed by hand, at the latest on the day that the script names**, 180 days
+after the oldest of the images was read from TMDB. Nothing reminds of it. When the
+catalogue itself was not refreshed meanwhile, the script names the same day again, and
+after that day it gives no text: refresh those titles first.
+
+Another title on the wall, in a fan or in a picture: change the lists in
+`lib/landing-images.ts` or `lib/landing-pictures.ts`, then set the variable anew.
+
 ## 12. UI conveniences worth knowing
 
 - **Theme and animations**: dark by default, no "system" theme; the user
   can switch animations off for the whole app. Both toggles are in the
-  header. The home page, `/login` and the pages under it are always dark,
+  header. On the home page and on `/login` the switch stops the wall of posters
+  where it is, and the logo. While the animations are on, the
+  wall never stops, also not under the mouse. When the system asks for less
+  motion, the wall and the logo stand still whatever the switch says. The home page, `/login` and the pages under it are always dark,
   from the first frame. That changes nothing about the theme the user has
   chosen: it stays saved and is back on every other page, `/terms` and
   `/privacy` among them, from the first frame as well. An address under
@@ -748,20 +796,21 @@ What the user sees:
   Esc when no dialog is open.
 - **The background and the VHS overlay** are pure visual layers with no
   state of the app.
-- **The background is a galaxy**: a nebula that never moves, and white,
-  blue, yellow and red stars before it. After sign-in it
-  lies on both sides of the panels and goes on under them, where the nebula
-  fades out and the stars get fewer; those stars never move. On the home page and on `/login`
-  it lies behind the whole page and scrolls with it; the stars go around
-  the texts, the buttons and the form, and the nebula fades out behind
-  them. After sign-in the sky is a still picture with small stars, so that it
-  does not draw the eye from the panels. On the pages before sign-in the
-  stars are larger and fewer, and a passing mouse pushes the bright ones;
-  they flare up, slow down and stay where they stopped, until the page is
-  loaded again or the window changes its size. With the animations
-  switched off, or with reduced motion asked for by the system, they do
-  not react to the mouse. In the light theme the sky after sign-in is a
-  dusk, because white stars do not show on the pale colour of the page; it
+- **The background is a galaxy**: a nebula, and white, blue, yellow and
+  red stars before it, most of them small, some large and with rays. It is a
+  still picture on every page, so that it does not draw the eye from what
+  lies on it. After sign-in it lies on both
+  sides of the panels and goes on under them, where the nebula fades out
+  and the stars get fewer. On the home page and on `/login` it lies behind
+  the whole page and scrolls with it; the bright stars go around the texts, the
+  cards and the buttons of the home page, and the nebula fades out behind them.
+  A faint cloud of its own lies on the left of the first screen, also under the
+  text, where the nebula does not reach.
+  `/login` has the same sky, star by star, and nothing of it changes on the way
+  between the two: so it does not go around the form, and a star can lie behind
+  a word there. Beside the
+  panels there are about as many large stars as `/login` has in the same
+  window. In the light theme the sky after sign-in is a dusk, because white stars do not show on the pale colour of the page; it
   fades out under the panels like the nebula, so a text beside them or
   near their edge needs a light ground of its own there. It also shows
   through the edges of the translucent panels and takes contrast from what

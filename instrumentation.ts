@@ -39,6 +39,10 @@ export async function register() {
         );
     }
 
+    const { missingLandingImages } = await import("./lib/landing-images");
+    const missingImages = missingLandingImages(env.LANDING_IMAGES);
+    if (missingImages) console.warn(missingImages);
+
     // Expired counters of the request limits are removed by a timer in this
     // process - one per process, however often this is reached.
     const { startRateLimitCleanup } = await import("./lib/rate-limit");

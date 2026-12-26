@@ -192,13 +192,24 @@ export function EmailCodeSignIn() {
         }
     }
 
-    const inputClass = "bg-zinc-900/90 border-zinc-700 text-white placeholder:text-zinc-500";
-    const primaryClass = "w-full bg-amber-400 text-black hover:bg-amber-500 transition-all duration-300";
+    const inputClass = "login-field h-12 rounded-xl border-zinc-700 bg-zinc-900/90 px-4 text-white placeholder:text-zinc-500 focus-visible:border-amber-400 focus-visible:ring-1 focus-visible:ring-amber-400 focus-visible:ring-offset-0";
+    const primaryClass = "h-12 w-full rounded-xl bg-amber-400 text-[0.95rem] font-semibold text-black hover:bg-amber-300";
+    const textClass = "text-[0.95rem] text-zinc-300 text-pretty";
+    const noteClass = "text-sm text-zinc-400 text-pretty";
+    const linkClass = "text-zinc-300 transition-colors hover:text-amber-400 disabled:opacity-50 disabled:hover:text-zinc-300";
+
+    const messages = (
+        <>
+            {error && <p className="text-sm text-red-400 text-pretty">{error}</p>}
+            {sendBlockText && <p className="text-sm text-red-400 text-pretty">{sendBlockText}</p>}
+            {notice && <p className="text-sm text-zinc-300 text-pretty">{notice}</p>}
+        </>
+    );
 
     const googleNotice = pendingGoogle && (
-        <p className="rounded-md border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-sm text-zinc-300">
+        <p className={textClass}>
             One more step. Google signed you in as{" "}
-            <span className="text-amber-400 break-all">{presetEmail}</span>, but this address is not
+            <span className="[overflow-wrap:anywhere] text-amber-400">{presetEmail}</span>, but this address is not
             hosted by Google, so we need to confirm it is yours. We&apos;ll email you a code - after
             that, signing in with Google works right away.
         </p>
@@ -208,7 +219,7 @@ export function EmailCodeSignIn() {
         return (
             <form
                 onSubmit={(e) => { e.preventDefault(); void sendCode(false); }}
-                className="space-y-3"
+                className="grid gap-3"
                 noValidate
             >
                 {googleNotice}
@@ -224,13 +235,12 @@ export function EmailCodeSignIn() {
                     // eslint-disable-next-line jsx-a11y/no-autofocus -- the only field of a page that exists to sign in
                     autoFocus={!pendingGoogle}
                 />
-                {error && <p className="text-sm text-red-400">{error}</p>}
-                {sendBlockText && <p className="text-sm text-red-400">{sendBlockText}</p>}
+                {messages}
                 <Button type="submit" disabled={busy || sendBlocked} className={primaryClass}>
                     {busy ? "Sending..." : "Send code"}
                 </Button>
                 {!pendingGoogle && (
-                    <p className="text-center text-xs text-zinc-500">
+                    <p className={noteClass}>
                         We&apos;ll email you a 6-digit code and a sign-in link. No password needed - a new
                         address gets an account on the first sign-in.
                     </p>
@@ -240,9 +250,9 @@ export function EmailCodeSignIn() {
     }
 
     return (
-        <form onSubmit={(e) => void submitCode(e)} className="space-y-3" noValidate>
-            <p className="text-sm text-zinc-300">
-                We sent a 6-digit code to <span className="text-amber-400 break-all">{email}</span>. It works
+        <form onSubmit={(e) => void submitCode(e)} className="grid gap-3" noValidate>
+            <p className={textClass}>
+                We sent a 6-digit code to <span className="[overflow-wrap:anywhere] text-amber-400">{email}</span>. It works
                 for 10 minutes.
             </p>
             <Input
@@ -253,24 +263,22 @@ export function EmailCodeSignIn() {
                 maxLength={6}
                 value={code}
                 onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                className={`${inputClass} text-center text-lg tracking-[0.4em]`}
+                className={`${inputClass} login-code`}
                 disabled={busy}
                 // eslint-disable-next-line jsx-a11y/no-autofocus -- the only thing to do in this step is to type the code here
                 autoFocus
             />
-            {error && <p className="text-sm text-red-400">{error}</p>}
-            {sendBlockText && <p className="text-sm text-red-400">{sendBlockText}</p>}
-            {notice && <p className="text-sm text-zinc-300">{notice}</p>}
+            {messages}
             {/* Not held back by a refused "send": a code that has already arrived can still be used. */}
             <Button type="submit" disabled={busy || codeDead} className={primaryClass}>
                 {busy ? "Please wait..." : "Sign in"}
             </Button>
-            <div className="flex justify-between items-center text-sm">
+            <div className="flex justify-between text-sm">
                 <button
                     type="button"
                     onClick={() => void sendCode(true)}
                     disabled={busy || sendBlocked}
-                    className="text-zinc-400 hover:text-amber-400 disabled:opacity-60 transition-colors"
+                    className={linkClass}
                 >
                     Send a new code
                 </button>
@@ -279,13 +287,13 @@ export function EmailCodeSignIn() {
                         type="button"
                         onClick={() => { setStep("email"); setCode(""); setError(""); setNotice(""); setCodeDead(false); }}
                         disabled={busy}
-                        className="text-zinc-400 hover:text-amber-400 disabled:opacity-60 transition-colors"
+                        className={linkClass}
                     >
                         Use another email
                     </button>
                 )}
             </div>
-            <p className="text-center text-xs text-zinc-500">
+            <p className={noteClass}>
                 The email also has a &quot;Sign in&quot; button - it signs in on the device where you press it.
             </p>
         </form>

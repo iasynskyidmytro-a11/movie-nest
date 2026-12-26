@@ -1,8 +1,8 @@
-/* Raleway for the glitch title, served by the app itself, so that no page
-   asks Google for it. The file is the Latin part of
-   Raleway 700 exactly as Google Fonts serves it (v37) - the texts drawn
-   with it are fixed and Latin ("Movie Nest", "404"); any other character
-   falls back to sans-serif. License: fonts/Raleway-OFL.txt. */
+/* Raleway for the glitch title and the headings of the landing page, served
+   by the app itself, so that no page asks Google for it. The file is the
+   Latin part of Raleway 700 exactly as Google Fonts serves it (v37) - the
+   texts drawn with it are fixed and Latin; any other character falls back
+   to sans-serif. License: fonts/Raleway-OFL.txt. */
 @font-face {
     font-family: 'Raleway';
     font-style: normal;
@@ -87,28 +87,6 @@ nav .glitch-text:before {
     color: #fff;
 }
 
-.landing-title .glitch-text {
-    background-color: transparent;
-    color: #111;
-}
-
-.landing-title .glitch-text:after,
-.landing-title .glitch-text:before {
-    background-color: transparent;
-    color: #111;
-}
-
-.dark .landing-title .glitch-text {
-    background-color: transparent;
-    color: #fff;
-}
-
-.dark .landing-title .glitch-text:after,
-.dark .landing-title .glitch-text:before {
-    background-color: transparent;
-    color: #fff;
-}
-
 .glitch-text:after {
     left: 2px;
     text-shadow: -1px 0 #ff1b1b;
@@ -124,6 +102,13 @@ nav .glitch-text:before {
 .glitch-text.no-animation:after,
 .glitch-text.no-animation:before {
     display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .glitch-text:after,
+    .glitch-text:before {
+        display: none;
+    }
 }
 
 @keyframes glitch1 {

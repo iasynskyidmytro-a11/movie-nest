@@ -42,11 +42,13 @@
     and `data` sections first, then `post-data` with the public schema on
     the search path - and apply the migration to the result. A dump that
     holds the migration is restored by a plain `pg_restore`.
-- **The home page has no "How it works" block** - there is no complete
-  catalogue preview: the database could not be read and nothing was in
-  memory yet, or one of the block's four lists is empty. Look for
-  `[home-preview]` in the server log; a new attempt is made every 30
-  seconds and the block returns by itself.
+- **The home page and the sign-in page have no posters, or some are
+  missing** - `LANDING_IMAGES` is not set, or it lacks those images. The
+  server says at its start which: `[landing-images]` in the log. The
+  database has no part in it. How the setting is made:
+  `docs/project-context/FEATURES.md`, "The images of the home page and the
+  sign-in page". With a complete setting TMDB does not have the image any
+  more, or the browser cannot reach its image host.
 
 ## Sign-in
 

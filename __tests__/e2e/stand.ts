@@ -4,6 +4,7 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import { parse } from "dotenv";
+import { LANDING_IMAGE_NAMES } from "@/lib/landing-images";
 import { removeTestCertificate, startTlsSmtp, testCertificate } from "../helpers/smtp-tls-stub";
 import { APP_PORT, APP_URL, OUTBOX_PORT, RESULTS_FOLDER } from "./addresses";
 import { fillCatalogue } from "./catalogue";
@@ -60,6 +61,8 @@ function appEnvironment(certificate: string, mailPort: number): NodeJS.ProcessEn
         NODE_EXTRA_CA_CERTS:   certificate,
         // Without a token `lib/tmdb.ts` stops before it sends anything.
         TMDB_API_TOKEN:        "",
+        // Made-up files: the browser gets each of them from `keepInside` (test.ts).
+        LANDING_IMAGES:        LANDING_IMAGE_NAMES.map((name, i) => `${name} file${i}.jpg`).join("\n"),
     };
 }
 

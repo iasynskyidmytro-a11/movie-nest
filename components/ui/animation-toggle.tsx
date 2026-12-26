@@ -20,6 +20,7 @@ export function AnimationToggle() {
             onClick={toggleAnimations}
             className="p-2 rounded-md text-black hover:text-indigo-700 hover:bg-transparent hover:scale-110 dark:text-zinc-400 dark:hover:text-amber-400 transition-all"
             aria-label="Toggle animations"
+            aria-pressed={animationsEnabled}
           >
             {animationsEnabled
               ? <Zap className="h-5 w-5" />

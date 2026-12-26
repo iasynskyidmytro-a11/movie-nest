@@ -135,7 +135,7 @@ test.describe("a guest with the light theme saved", inEveryBrowser, () => {
         await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
         await expectDarkAllAlong(page, "/login");
 
-        await page.getByRole("contentinfo").getByRole("link", { name: "Privacy Policy" }).click();
+        await page.getByRole("main").getByRole("link", { name: "Privacy Policy" }).click();
         await expect(page.getByRole("heading", { name: "Privacy Policy" }).first()).toBeVisible();
         await expectLightAllAlong(page, "/privacy");
         await page.goBack();

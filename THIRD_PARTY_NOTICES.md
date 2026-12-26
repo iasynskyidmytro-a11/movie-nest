@@ -154,10 +154,14 @@ otherwise approved by TMDB.
 - `public/tmdb-logo.svg` is one of the
   [approved logos](https://www.themoviedb.org/about/logos-attribution) of TMDB
   and is not changed.
-- The screenshots in `docs/screenshots/` show facts that came through TMDB,
-  among others titles, names, dates, genres, ratings and amounts. The posters,
-  stills, portraits, descriptions and the biography in them did not: the
-  drawings and the texts in their place were made for Movie Nest.
+- The screenshots in `docs/screenshots/` and the pictures of the app's interface
+  in `components/landing/pictures/` show facts that came through TMDB, among
+  others titles, names, dates, genres, ratings and amounts. The descriptions and
+  the biographies in them did not: those texts were written for Movie Nest.
+- They hold no poster, still or portrait. The screenshots have drawings in their
+  place, made for Movie Nest. The pictures of the interface are transparent there:
+  the home page lays the images of TMDB under them, which the browser loads from
+  TMDB's own server.
 
 ## Trademarks
 

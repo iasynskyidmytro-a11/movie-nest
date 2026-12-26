@@ -1,0 +1,186 @@
+/* The sign-in page (app/(public)/(entry)/login): the form over the wall of posters of the
+   landing page (landing.css). The wall is the same element on both pages and has to keep
+   its place and its size on the way between them. */
+
+[data-page="login"] {
+    --screen: calc(100svh - 3.5rem - 1px); /* under the header */
+    --form: 29.5rem;                       /* the height of the form in its first state */
+    --footer: 3.4rem;
+    /* The form begins at one height in every state. What is longer grows downwards, and
+       neither the heading nor the field moves when a message appears. */
+    --form-top: max(1.75rem, calc((var(--screen) - var(--form) - var(--footer)) / 2));
+}
+
+/* The form gives the height of the page, the wall reaches under the footer. */
+[data-page="login"] .landing-hero {
+    flex: 1 0 auto;
+    align-items: flex-start;
+    min-height: 0;
+    overflow: visible;
+}
+
+[data-page="login"] .poster-wall {
+    bottom: auto;
+    height: var(--screen);
+    overflow: clip;
+}
+
+/* The dark behind the form where it lies on posters. A part of the wall, so that it ends with it. */
+[data-page="login"] .poster-wall::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.login-block {
+    max-width: min(39rem, 44vw);
+    margin-top: var(--form-top);
+    padding-bottom: 2rem;
+}
+
+.login-form {
+    max-width: 29rem;
+}
+
+.login-heading {
+    margin-bottom: 1.75rem;
+    font-size: clamp(2.3rem, 4.3vw, 4.4rem);
+}
+
+.login-heading span {
+    display: block;
+}
+
+.login-field {
+    font-size: 1rem;
+}
+
+.login-code {
+    text-align: center;
+    font-size: 1.25rem;
+    letter-spacing: .4em;
+}
+
+.login-code::placeholder {
+    font-size: 1rem;
+    letter-spacing: normal;
+}
+
+.login-or {
+    padding-block: .6rem;
+}
+
+.login-footer {
+    background: linear-gradient(rgb(9 9 11 / .72), rgb(9 9 11 / .92));
+}
+
+/* A phone on its side. */
+@media (orientation: landscape) and (max-height: 30rem) {
+    [data-page="login"] {
+        --form-top: 1.75rem;
+    }
+
+    .login-heading {
+        margin-bottom: 1rem;
+        font-size: 1.7rem;
+    }
+
+    .login-heading span {
+        display: inline;
+    }
+}
+
+@media (orientation: landscape) and (max-width: 1100px) {
+    [data-page="login"] .poster-wall::after {
+        background: linear-gradient(90deg, rgb(0 0 0 / .85) calc(8vw + 1.5rem), transparent calc(8vw + 8rem));
+    }
+}
+
+/* A narrow or an upright screen: the form at the lower edge of the first screen, over the
+   end of the wall. */
+@media (max-width: 639px), (orientation: portrait) {
+    [data-page="login"] {
+        --form: 25.5rem;
+        --form-top: max(1rem, calc(var(--screen) - var(--form)));
+        container-type: inline-size;
+    }
+
+    [data-page="login"] .landing-hero {
+        justify-content: flex-start;
+    }
+
+    /* The landing page gives the wall what its text leaves (--landing-text in landing.css). */
+    [data-page="login"] .poster-wall {
+        position: absolute;
+        height: max(12rem, calc(var(--screen) - var(--landing-text)));
+    }
+
+    [data-page="login"] .poster-wall::after {
+        background: linear-gradient(0deg, rgb(0 0 0 / .85) 3.5rem, transparent 11rem);
+    }
+
+    .login-block {
+        max-width: none;
+        padding-bottom: 1.25rem;
+    }
+
+    .login-form {
+        max-width: 33rem;
+    }
+
+    .login-heading {
+        margin-bottom: 1rem;
+        font-size: 1.9rem;
+    }
+
+    .login-heading span {
+        display: inline;
+    }
+
+    /* Safari on a phone zooms into a field with smaller letters. */
+    .login-field {
+        font-size: max(1rem, 16px);
+    }
+}
+
+@media (min-width: 640px) and (orientation: portrait) {
+    [data-page="login"] {
+        --form: 27.5rem;
+    }
+
+    [data-page="login"] .poster-wall::after {
+        background: linear-gradient(0deg, rgb(0 0 0 / .9) 7rem, transparent 15rem);
+    }
+
+    .login-heading {
+        margin-bottom: 1.25rem;
+        font-size: 2.3rem;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .login-block,
+    [data-page="login"] .poster-wall::after {
+        animation: login-in .35s ease-out;
+    }
+}
+
+@keyframes login-in {
+    from { opacity: 0; }
+}
+
+/* A message (components/ui/toaster.tsx) on a small screen: under the header and not over
+   it, and beside the form on a phone on its side. */
+@media (max-width: 767px), (orientation: portrait) {
+    body:has([data-page="login"]) [role="region"] > ol {
+        inset: calc(3.5rem + 1px) 0 auto auto;
+        padding: .75rem;
+    }
+}
+
+@media (max-width: 767px) and (orientation: landscape) {
+    body:has([data-page="login"]) [role="region"] > ol {
+        width: 54vw;
+    }
+}

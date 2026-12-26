@@ -306,27 +306,6 @@
   }
 }
 
-/* ── How it works ────────────────────────────────────── */
-@keyframes hiw-progress {
-  from { width: 0% }
-  to   { width: 100% }
-}
-
-@keyframes hiw-fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.hiw-fade-in {
-  animation: hiw-fade-in 0.3s ease forwards;
-}
-
-:root      { --progress-color: #4f46e5; }
-.dark      { --progress-color: #fbbf24; }
-
-@media (prefers-reduced-motion: reduce) {
-  .hiw-fade-in { animation: none; }
-}
 
 /* The app's own cursors, in the colour of the theme - indigo in the light
    one, amber in the dark one: an arrowhead, a pointing hand over anything

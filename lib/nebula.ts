@@ -13,16 +13,32 @@ export interface NebulaColors {
     opacity: number;
 }
 
+/** A cloud of its own beside the band: its middle, and how far it reaches from there. */
+export interface Glow {
+    x: number;
+    y: number;
+    radiusX: number;
+    radiusY: number;
+}
+
 /** A part of the sky, from `left` on, in a field of `width` by `height`. */
 interface NebulaPlace {
     left: number;
     width: number;
     height: number;
     veil: Veil;
+    glow?: Glow;
 }
 
 /** The size of the largest clouds, in CSS pixels. */
 const CLOUD_SIZE = 230;
+
+/** The brightest part of the glow, next to 1 in the middle of the band. */
+const GLOW_LIGHT = 0.62;
+/** What is left of the glow under a text: with nothing there it would be a frame around a black box. */
+const GLOW_UNDER_TEXT = 0.35;
+/** So many radii from its middle the glow is too faint for any pixel, however the clouds bend it. */
+const GLOW_REACH = 2.4;
 
 /**
  * Returns a function that paints the galaxy into RGBA pixels, which have to be empty.
@@ -37,9 +53,9 @@ export function createNebulaPainter() {
     let kept: { key: string; shape: Float64Array } | null = null;
 
     return (pixels: Uint8ClampedArray, columns: number, scale: number, place: NebulaPlace, colors: NebulaColors) => {
-        const { left, width, height, veil } = place;
+        const { left, width, height, veil, glow } = place;
         const edges = veil.boxes.flatMap((box) => [box.left, box.top, box.right, box.bottom]);
-        const key = [pixels.length, columns, scale, left, width, height, veil.distance, ...edges].join();
+        const key = [pixels.length, columns, scale, left, width, height, veil.distance, ...edges, glow?.x, glow?.y, glow?.radiusX, glow?.radiusY].join();
         if (kept?.key !== key) kept = { key, shape: shapeNebula(pixels.length / 4, columns, scale, place) };
         colorNebula(pixels, kept.shape, colors);
     };
@@ -50,13 +66,14 @@ export function createNebulaPainter() {
  * of the clouds, and how much of the heart is in it. A pixel without light shows nothing.
  * In 64 bits: rounded to 32, a few pixels of some sizes get another colour.
  */
-function shapeNebula(count: number, columns: number, scale: number, { left, width, height, veil }: NebulaPlace) {
+function shapeNebula(count: number, columns: number, scale: number, { left, width, height, veil, glow }: NebulaPlace) {
     const shape = new Float64Array(count * 3);
     for (let index = 0; index < count; index++) {
         const x = left + (index % columns) * scale;
         const y = Math.floor(index / columns) * scale;
         const shown = skyLeftAt(veil, x, y);
-        if (shown === 0) continue;
+        const inGlow = glow && Math.abs(x - glow.x) < GLOW_REACH * glow.radiusX && Math.abs(y - glow.y) < GLOW_REACH * glow.radiusY;
+        if (shown === 0 && !inGlow) continue;
 
         const u = x / CLOUD_SIZE;
         const v = y / CLOUD_SIZE;
@@ -76,7 +93,14 @@ function shapeNebula(count: number, columns: number, scale: number, { left, widt
         const spots = rise(0.5, 0.66, detail) * heart * 0.5;
 
         const light = (band * (0.26 + 0.74 * cloud) + 0.35 * heart + 0.1 * cloud) * (1 - threads) * (1 - spots);
-        shape[index * 3] = Math.min(1, light) * shown;
+        let glowLight = 0;
+        if (inGlow) {
+            const across = (x - glow.x) / glow.radiusX + (bendX - 0.5) * 1.1;
+            const down = (y - glow.y) / glow.radiusY + (bendY - 0.5) * 1.1;
+            const wisps = (0.16 + 0.84 * cloud) * (0.5 + 0.5 * rise(0, 0.11, Math.abs(detail - 0.5)));
+            glowLight = GLOW_LIGHT * Math.exp(-1.8 * (across * across + down * down)) * wisps * (GLOW_UNDER_TEXT + (1 - GLOW_UNDER_TEXT) * shown);
+        }
+        shape[index * 3] = Math.min(1, Math.min(1, light) * shown + glowLight);
         shape[index * 3 + 1] = rise(0.4, 0.6, clouds(u * 0.9 + 30, v * 0.9 + 12));
         shape[index * 3 + 2] = heart * (0.35 + 0.5 * cloud);
     }
