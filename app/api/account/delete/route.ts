@@ -1,5 +1,4 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getSessionUserId } from "@/lib/auth/require-user";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
 import { NextRequest, NextResponse } from "next/server";
@@ -35,8 +34,8 @@ const TOKEN_ERRORS: Record<DeleteTokenFailure, string> = {
 export const POST = noStore(async function POST(request: NextRequest) {
     if (!isSameOrigin(request)) return forbiddenResponse();
 
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         // "Nobody" has two meanings, and here the difference is shown to
         // the person: a session that could not be checked because the
         // database did not answer has NOT ended, and must not be reported
@@ -61,7 +60,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
     // Read fresh on every call: the checks below must hold at the moment of
     // deletion, not at the moment the confirmation page was rendered.
     const user = await prisma.user.findUnique({
-        where:  { id: session.user.id },
+        where:  { id: userId },
         select: { email: true },
     });
 
@@ -75,39 +74,39 @@ export const POST = noStore(async function POST(request: NextRequest) {
     if (!token) {
         return NextResponse.json({ error: "Email confirmation required" }, { status: 400 });
     }
-    const check = verifyDeleteToken(token, { userId: session.user.id, email: user.email });
+    const check = verifyDeleteToken(token, { userId, email: user.email });
     if (!check.valid) {
         return NextResponse.json({ error: TOKEN_ERRORS[check.reason] }, { status: 400 });
     }
 
     try {
         await prisma.$transaction(async (tx) => {
-            await tx.user.delete({ where: { id: session.user.id } });
+            await tx.user.delete({ where: { id: userId } });
         });
     } catch {
         return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
     }
 
-    if (session.user.email) {
-        try {
-            const templatePath = path.join(process.cwd(), "emails", "account-deleted.html");
-            const html = fs.readFileSync(templatePath, "utf8")
-                .replace("[footer-year]", new Date().getFullYear().toString());
-            await sendEmail({
-                to: session.user.email,
-                subject: "Your Movie Nest account has been deleted",
-                html,
-                // Deletion is a hard delete: nothing can be restored, so the
-                // notice must not promise that support can help. Keep this
-                // text in step with emails/account-deleted.html.
-                text: "Your Movie Nest account has been permanently deleted. Your library and account data were removed and cannot be restored.\n\nIf you performed this action, no further steps are required.\n\nIf this was not you, someone else was able to sign in as you. Change the password of your email account right away, and of your Google account if you sign in with Google.",
-            });
-        } catch (err) {
-            // The account is gone whatever happens to this notice. Only the
-            // kind of the failure is logged: the error object itself holds
-            // the address of the account that was just deleted.
-            console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`);
-        }
+    // To the address the account had in the database, read above. The session
+    // holds the one from the sign-in.
+    try {
+        const templatePath = path.join(process.cwd(), "emails", "account-deleted.html");
+        const html = fs.readFileSync(templatePath, "utf8")
+            .replace("[footer-year]", new Date().getFullYear().toString());
+        await sendEmail({
+            to: user.email,
+            subject: "Your Movie Nest account has been deleted",
+            html,
+            // Deletion is a hard delete: nothing can be restored, so the
+            // notice must not promise that support can help. Keep this
+            // text in step with emails/account-deleted.html.
+            text: "Your Movie Nest account has been permanently deleted. Your library and account data were removed and cannot be restored.\n\nIf you performed this action, no further steps are required.\n\nIf this was not you, someone else was able to sign in as you. Change the password of your email account right away, and of your Google account if you sign in with Google.",
+        });
+    } catch (err) {
+        // The account is gone whatever happens to this notice. Only the
+        // kind of the failure is logged: the error object itself holds
+        // the address of the account that was just deleted.
+        console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`);
     }
 
     const response = NextResponse.json({ success: true });

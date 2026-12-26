@@ -139,9 +139,12 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   cookie only names it. The rules (30 days after the sign-in, 14 days
   idle) are in `lib/auth/sessions.ts`, which imports nothing from
   NextAuth.
-- **`getServerSession` / `requireUserId()` is the only way to learn who
-  is signed in** - `getToken` skips the registry. The one exception is
-  `lib/auth/session-state.ts`, which asks the registry itself.
+- **`getSessionUserId()` (API routes) / `requireUserId()` (pages) is the
+  only way to learn who is signed in** - `getToken` skips the registry.
+  The one exception is `lib/auth/session-state.ts`, which asks the
+  registry itself. A `null` of `getSessionUserId()` does not say that the
+  session has ended: it is also the answer when the registry could not be
+  asked. → `lib/auth/require-user.ts`
 - **The `session` callback never throws when the registry cannot be
   asked** (it returns an empty object) - a throw makes NextAuth delete
   the cookie, and a database restart would sign everybody out. It throws

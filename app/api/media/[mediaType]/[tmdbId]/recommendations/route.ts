@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { limitRefusal } from '@/lib/rate-limit';
 import {
@@ -47,14 +46,14 @@ const EMPTY_LIBRARY_STATUS: RecommendationItem['libraryStatus'] = {
 };
 
 export const GET = noStore(async function GET(_req: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
   // 429 when the limit refuses; 503 when it could not be checked.
   const refusal = await limitRefusal(
-    { scope: 'recommendations', id: session.user.id },
+    { scope: 'recommendations', id: userId },
     RATE_LIMIT_MAX,
     RATE_LIMIT_WINDOW_MS,
   );
@@ -89,7 +88,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       }),
     ]);
 
-    const items = await attachLibraryStatus(recommendations, session.user.id);
+    const items = await attachLibraryStatus(recommendations, userId);
 
     const response: RecommendationsPayload = {
       sourceTmdbId:    tmdbId,

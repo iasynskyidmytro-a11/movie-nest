@@ -1,5 +1,4 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getSessionUserId } from "@/lib/auth/require-user";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
 import { limitRefusal, limitRefusalReturnable } from "@/lib/rate-limit";
@@ -21,13 +20,13 @@ import { noStore } from "@/lib/no-store";
 export const POST = noStore(async function POST(request: NextRequest) {
     if (!isSameOrigin(request)) return forbiddenResponse();
 
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const user = await prisma.user.findUnique({
-        where:  { id: session.user.id },
+        where:  { id: userId },
         select: { email: true },
     });
 
@@ -43,7 +42,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
     //
     // 429 when the limit refuses; 503 when the limit could not be checked -
     // the email is not sent without the check.
-    const refusal = await limitRefusal({ scope: "delete-request:user", id: session.user.id }, 3, 60 * 60 * 1000);
+    const refusal = await limitRefusal({ scope: "delete-request:user", id: userId }, 3, 60 * 60 * 1000);
     if (refusal) return refusal;
 
     // The same number per MAILBOX, whichever account asks: an account that
@@ -59,7 +58,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
     if (perMailbox.refusal) return perMailbox.refusal;
 
     try {
-        const token      = buildDeleteToken(session.user.id, user.email);
+        const token      = buildDeleteToken(userId, user.email);
         const baseUrl    = appBaseUrl();
         const confirmUrl = `${baseUrl}/settings/delete-account?token=${encodeURIComponent(token)}`;
 

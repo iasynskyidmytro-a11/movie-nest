@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
 
@@ -17,8 +16,8 @@ import { noStore } from '@/lib/no-store';
 // Edits of selected ids go through POST /api/movies/watchlist/sync.
 
 export const PATCH = noStore(async function PATCH(request: Request) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -37,7 +36,7 @@ export const PATCH = noStore(async function PATCH(request: Request) {
 
         const result = await prisma.userMedia.updateMany({
             where: {
-                userId:      session.user.id,
+                userId,
                 inWishList:  body.inWishList,
                 inWatchList: !body.inWatchList,
             },

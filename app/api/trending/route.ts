@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { getCachedTrending } from '@/lib/trending-cache';
 
 // ─── GET /api/trending ────────────────────────────────────────────────────────
@@ -17,8 +16,7 @@ import { getCachedTrending } from '@/lib/trending-cache';
 // Response: { fetchedAt: number, items: TrendingItem[] }
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 

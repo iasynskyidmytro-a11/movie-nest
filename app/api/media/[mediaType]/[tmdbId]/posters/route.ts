@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { getPostersForMediaItem, type MediaTypeKey } from '@/lib/media-item-service';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/posters ──────────────────────────────
@@ -25,8 +24,7 @@ const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
 type Params = { params: Promise<{ mediaType: string; tmdbId: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 

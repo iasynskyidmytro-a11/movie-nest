@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import {
   getOrCreateMediaItem,
   formatMediaItem,
@@ -18,8 +17,7 @@ interface Params {
 // (mediaType, tmdbId) without ever creating a UserMedia row. Backed by
 // getOrCreateMediaItem, so the catalog row gets cached on first preview.
 export async function GET(_req: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 

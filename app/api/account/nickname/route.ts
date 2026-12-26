@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { limitRefusal } from '@/lib/rate-limit';
@@ -21,8 +20,8 @@ const REFUSALS = {
 };
 
 export const PATCH = noStore(async function PATCH(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) return forbiddenResponse();
@@ -47,7 +46,7 @@ export const PATCH = noStore(async function PATCH(request: Request) {
 
   try {
     await prisma.user.update({
-      where: { id: session.user.id },
+      where: { id: userId },
       data:  { nickname },
     });
   } catch (err) {

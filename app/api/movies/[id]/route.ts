@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { fetchPeopleForMedia } from '@/lib/media-item-service';
 import { parseLibraryId } from '@/lib/library-id';
 import { formatUserMedia, type UserMediaWithMediaItem } from '@/lib/format-user-media';
@@ -39,15 +38,15 @@ async function resolveUserMedia(
 // selected; the /nest and /wishlist pages send only list-shape fields.
 
 export const GET = noStore(async function GET(_request: Request, { params }: Params) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
 
     try {
         const { id: movieId } = await params;
 
-        const result = await resolveUserMedia(movieId, session.user.id);
+        const result = await resolveUserMedia(movieId, userId);
         if (result.kind === 'not-found') {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }
@@ -83,8 +82,8 @@ function parseRestoredBucketEnteredAt(
 }
 
 export const PATCH = noStore(async function PATCH(request: Request, { params }: Params) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -112,7 +111,7 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
         }
         const { id: movieId } = await params;
 
-        const result = await resolveUserMedia(movieId, session.user.id);
+        const result = await resolveUserMedia(movieId, userId);
         if (result.kind === 'not-found') {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }
@@ -183,8 +182,8 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
 });
 
 export const DELETE = noStore(async function DELETE(request: Request, { params }: Params) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -192,7 +191,7 @@ export const DELETE = noStore(async function DELETE(request: Request, { params }
     try {
         const { id: movieId } = await params;
 
-        const result = await resolveUserMedia(movieId, session.user.id);
+        const result = await resolveUserMedia(movieId, userId);
         if (result.kind === 'not-found') {
             return NextResponse.json({ error: 'Not found' }, { status: 404 });
         }

@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import {
   getOrCreateMediaItem,
   fetchPeopleForMedia,
@@ -21,8 +20,8 @@ import { noStore } from '@/lib/no-store';
 // the payload is an order of magnitude smaller.
 
 export const GET = noStore(async function GET(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -32,7 +31,7 @@ export const GET = noStore(async function GET(request: Request) {
   try {
     if (summary) {
       const rows = await prisma.userMedia.findMany({
-        where:  { userId: session.user.id },
+        where:  { userId },
         select: {
           inWishList: true,
           mediaItem:  { select: { tmdbId: true, mediaType: true } },
@@ -47,7 +46,7 @@ export const GET = noStore(async function GET(request: Request) {
     }
 
     const userMediaList = await prisma.userMedia.findMany({
-      where:   { userId: session.user.id },
+      where:   { userId },
       include: { mediaItem: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -74,8 +73,8 @@ export const GET = noStore(async function GET(request: Request) {
 });
 
 export const POST = noStore(async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) return forbiddenResponse();
@@ -110,7 +109,7 @@ export const POST = noStore(async function POST(request: Request) {
     mediaItem = await getOrCreateMediaItem(tmdbId, mediaType);
 
     const existing = await prisma.userMedia.findUnique({
-      where:   { userId_mediaItemId: { userId: session.user.id, mediaItemId: mediaItem.id } },
+      where:   { userId_mediaItemId: { userId, mediaItemId: mediaItem.id } },
       include: { mediaItem: true },
     });
 
@@ -122,7 +121,7 @@ export const POST = noStore(async function POST(request: Request) {
 
     const userMedia = await prisma.userMedia.create({
       data: {
-        userId:          session.user.id,
+        userId,
         mediaItemId:     mediaItem.id,
         inWatchList:     true,
         inWishList,
@@ -148,7 +147,7 @@ export const POST = noStore(async function POST(request: Request) {
       error.code === 'P2002'
     ) {
       const existing = await prisma.userMedia.findUnique({
-        where:   { userId_mediaItemId: { userId: session.user.id, mediaItemId: mediaItem.id } },
+        where:   { userId_mediaItemId: { userId, mediaItemId: mediaItem.id } },
         include: { mediaItem: true },
       });
       if (existing) {

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
@@ -22,8 +21,8 @@ const POSTER_PATH_RE = /^\/[A-Za-z0-9._-]+$/;
 type Params = { params: Promise<{ id: string }> };
 
 export const PATCH = noStore(async function PATCH(request: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) return forbiddenResponse();
@@ -64,8 +63,6 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
     if (!collection || collection.tmdbDeletedAt) {
       return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
     }
-
-    const userId = session.user.id;
 
     if (posterPath === null) {
       // Reset: deleteMany is idempotent — zero matches → no-op, no

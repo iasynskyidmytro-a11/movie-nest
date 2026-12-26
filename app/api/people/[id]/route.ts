@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import {
   getPersonDetails,
@@ -319,8 +318,8 @@ async function attachLibraryStatus(
 }
 
 export const GET = noStore(async function GET(_req: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -394,7 +393,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       const response: PersonResponse = {
         source: 'db',
         person: fromDbRow(row),
-        credits: await attachLibraryStatus(credits, session.user.id),
+        credits: await attachLibraryStatus(credits, userId),
       };
       return NextResponse.json(response);
     }
@@ -408,7 +407,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     const response: PersonResponse = {
       source: 'tmdb',
       person: fromTmdbDetails(details),
-      credits: await attachLibraryStatus(formatCredits(credits), session.user.id),
+      credits: await attachLibraryStatus(formatCredits(credits), userId),
     };
     return NextResponse.json(response);
   } catch (error) {

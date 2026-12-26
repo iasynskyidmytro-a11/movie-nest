@@ -37,7 +37,9 @@ Treat them as the bedrock of the system:
    into the token (`sid`); the `session` callback asks
    `checkSession()` on every read, so a session that was ended on the
    server stops working at the next request. Learn who is signed in
-   through `getServerSession` / `requireUserId()` only. Never trust
+   through `getSessionUserId()` (API routes) / `requireUserId()` (pages)
+   only - `lib/auth/require-user.ts`, the one place that calls
+   `getServerSession`. Never trust
    the cookie alone, never remember the registry's answer, never add a
    second place that says a session is valid, and never switch to
    NextAuth's database sessions (they do not work with the Credentials
@@ -289,7 +291,7 @@ must not duplicate `PersonCredit` or `Account`, must not corrupt
 ## 8. Auth & security — non-negotiable (confirmation required)
 
 - **Preserve all existing security checks.** Never remove or weaken:
-  - `getServerSession(authOptions)` guards
+  - `getSessionUserId()` / `requireUserId()` guards
   - `proxy.ts` JWT enforcement
   - `isSameOrigin` checks on every state-changing route
   - Rate limits (`allow(...)`, `limitRefusal(...)`) - and the rule that

@@ -322,13 +322,16 @@ describe("POST /api/account/delete", () => {
         log.mockRestore();
     });
 
-    it("session without email: sendEmail is never called", async () => {
-        signedInAs(USER_ID, { email: null });
+    it.each([
+        ["another address", { email: "from-the-sign-in@example.com" }],
+        ["no address",      { email: null }],
+    ])("the session holds %s: the notice goes to the address the account has in the database", async (_name, inSession) => {
+        signedInAs(USER_ID, inSession);
         setTxSuccess();
 
         await POST(makeRequest({ token: validToken() }));
 
-        expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
+        expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([USER_EMAIL]);
     });
 
     it("deletion fails: sendEmail is never called", async () => {

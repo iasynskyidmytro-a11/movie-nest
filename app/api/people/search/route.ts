@@ -1,14 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { searchLocalPeople } from '@/lib/people-search';
 import { searchPerson } from '@/lib/tmdb';
 
 // Hybrid search: the local Person catalog first, TMDB if nothing matches.
 // TMDB results are not imported; the caller must POST /api/people/import.
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 

@@ -61,13 +61,12 @@ describe("pages under app/(app)", () => {
         expect(forwardOnly).toHaveLength(1);
         const source = code(forwardOnly[0]);
         expect(source).toMatch(/redirect\("\/nest"\)/);
-        expect(source).not.toMatch(/prisma|getServerSession|fetch\(/);
+        expect(source).not.toMatch(/prisma|getServerSession|getSessionUserId|fetch\(/);
     });
 
     it("the layout still checks on a full page load", () => {
         const layout = code(`${APP_GROUP}/layout.tsx`);
 
-        expect(layout).toMatch(/await getServerSession\(authOptions\)/);
-        expect(layout).toMatch(/redirect\(SESSION_EXPIRED_PATH\)/);
+        expect(layout).toMatch(/await requireUserId\(\)/);
     });
 });

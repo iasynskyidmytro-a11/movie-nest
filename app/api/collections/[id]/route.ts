@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import {
   getCollectionWithRefresh,
@@ -115,8 +114,8 @@ async function attachLibraryStatus(
 }
 
 export const GET = noStore(async function GET(_req: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.id) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -172,9 +171,9 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   // point query on the unique (userId, collectionId) index.
   const [partsWithStatus, override] = await Promise.all([
     // One overlay for both lists (two queries, not four); split below.
-    attachLibraryStatus([...releasedParts, ...upcomingParts], session.user.id),
+    attachLibraryStatus([...releasedParts, ...upcomingParts], userId),
     prisma.userMovieCollection.findUnique({
-      where:  { userId_collectionId: { userId: session.user.id, collectionId: id } },
+      where:  { userId_collectionId: { userId, collectionId: id } },
       select: { posterPathOverride: true },
     }),
   ]);
