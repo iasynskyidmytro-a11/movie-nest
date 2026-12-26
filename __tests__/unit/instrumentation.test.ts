@@ -16,11 +16,12 @@ vi.mock("@/lib/rate-limit", () => limiter);
 const clientIp = vi.hoisted(() => ({ checkClientIpSetup: vi.fn(() => "none"), startedThroughServer: vi.fn(() => true) }));
 vi.mock("@/lib/client-ip", () => clientIp);
 
-async function register(vars: { NEXT_RUNTIME?: string; NEXT_PHASE?: string; NODE_ENV?: string }) {
+async function register(vars: { NEXT_RUNTIME?: string; NEXT_PHASE?: string; NODE_ENV?: string; NEXT_PUBLIC_APP_URL?: string }) {
     vi.resetModules();
     vi.stubEnv("NEXT_RUNTIME", vars.NEXT_RUNTIME as string);
     vi.stubEnv("NEXT_PHASE", vars.NEXT_PHASE as string);
     vi.stubEnv("NODE_ENV", vars.NODE_ENV ?? "production");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", vars.NEXT_PUBLIC_APP_URL ?? "https://app.example.com");
     const instrumentation = await import("@/instrumentation");
     await instrumentation.register();
 }
@@ -64,6 +65,12 @@ describe("register() - a server that starts", () => {
         expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
     });
 
+    it("a wrong address of the app makes the hook fail, and the message names the variable", async () => {
+        await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server", NEXT_PUBLIC_APP_URL: "/" }))
+            .rejects.toThrow("[env] NEXT_PUBLIC_APP_URL");
+        expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
+    });
+
     it("a wrong client-address setting makes the hook fail as well", async () => {
         clientIp.checkClientIpSetup.mockImplementation(() => { throw new Error("[env] CLIENT_IP_TRUST must be set in production"); });
 
@@ -102,7 +109,7 @@ describe("register() - where nothing of the limiter may run", () => {
         // Even settings that would be refused do not matter to a build.
         env.rateLimitConfig.mockImplementation(() => { throw new Error("must not be asked during a build"); });
 
-        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-build" });
+        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-build", NEXT_PUBLIC_APP_URL: "/" });
 
         expect(env.rateLimitConfig).not.toHaveBeenCalled();
         expect(clientIp.checkClientIpSetup).not.toHaveBeenCalled();

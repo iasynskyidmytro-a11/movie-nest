@@ -190,7 +190,7 @@ export async function POST(request: Request) {
 
         const result = await requestEmailSignIn(
             rawEmail,
-            appBaseUrl(new URL(request.url).origin),
+            appBaseUrl(),
             callbackUrl,
         );
 

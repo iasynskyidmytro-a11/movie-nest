@@ -150,15 +150,13 @@ describe('POST /api/movies — F6 isSameOrigin CSRF defense', () => {
         expect(getOrCreateMediaItem).toHaveBeenCalled();
     });
 
-    it('proceeds normally when Origin header is absent (server-to-server / non-browser)', async () => {
-        vi.mocked(getOrCreateMediaItem, { partial: true }).mockResolvedValue(FAKE_MEDIA_ITEM);
-        vi.mocked(prisma.userMedia.findUnique).mockResolvedValue(null);
-        vi.mocked(prisma.userMedia.create, { partial: true }).mockResolvedValue(LIBRARY_ROW);
+    it('returns 403 when there is no Origin header', async () => {
+        const request = makeRequest({ id: 'tmdb-movie-550' });
+        request.headers.delete('origin');
 
-        // No Origin header → isSameOrigin returns true (documented behavior
-        // for non-browser callers per lib/request-security.ts:10).
-        const res = await moviesPostRoute(makeRequest({ id: 'tmdb-movie-550' }));
+        const res = await moviesPostRoute(request);
 
-        expect(res.status).not.toBe(403);
+        expect(res.status).toBe(403);
+        expect(getOrCreateMediaItem).not.toHaveBeenCalled();
     });
 });

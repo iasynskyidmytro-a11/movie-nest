@@ -22,11 +22,14 @@ export const signedInAs = (id: string, more: Record<string, unknown> = {}) =>
 /** From now on the session lookup answers: nobody is signed in. */
 export const notSignedIn = () => vi.mocked(getServerSession).mockResolvedValue(null as never);
 
-/** A request to a route of the app. With a `body` it carries it as JSON. */
+/**
+ * A request to a route of the app, from its own page: like a browser's, it
+ * names its Origin unless it is a GET. With a `body` it carries it as JSON.
+ */
 export function jsonRequest(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): NextRequest {
     return new NextRequest(`${ORIGIN}${path}`, {
         method,
-        headers: { "Content-Type": "application/json", ...headers },
+        headers: { "Content-Type": "application/json", ...(method === "GET" ? {} : { origin: ORIGIN }), ...headers },
         body:    body === undefined ? undefined : JSON.stringify(body),
     });
 }
