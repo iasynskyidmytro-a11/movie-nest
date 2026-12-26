@@ -7,7 +7,10 @@
       "esnext"
     ],
     "types": [
-      "node"
+      "node",
+      // For an import of a picture. next-env.d.ts names it too, but Next.js writes that
+      // file and Git does not keep it: a fresh clone has none.
+      "next/image-types/global"
     ],
     "allowJs": true,
     "skipLibCheck": true,
