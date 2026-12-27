@@ -46,21 +46,18 @@ const MOST_VOTED_PAGES = 10;
 // The entry bar of a movie rating snapshot (TMDB `vote_count.gte`; the
 // default in discoverMoviesByYear is 500). At 500 older years have almost
 // nothing to rank (1960: 18 titles) and their top 100 misses the classics;
-// at 100 they fill up and match an IMDb-style reference far better (compared
-// offline; the app reads nothing from IMDb), while the weighted rating keeps
-// 100-vote titles out of the top 10. Series keep TMDB's 200: no floor or
-// weight brought them closer to the reference.
+// at 100 they fill up, while the weighted rating keeps 100-vote titles out
+// of the top 10. Series keep TMDB's 200.
 const MOVIE_RATING_VOTE_FLOOR = 100;
 
 // ─── weighted rating ──────────────────────────────────────────────────────────
-// Rating tops order by an IMDb-style weighted rating, not the bare average,
-// so a fresh title with a few hundred enthusiastic votes cannot lead:
+// Rating tops order by a weighted rating, not the bare average, so a fresh
+// title with a few hundred enthusiastic votes cannot lead:
 //
 //   WR = v / (v + m) · R  +  m / (v + m) · C
 //
 //   R - the title's average rating, v - its votes (capped, see below),
-//   C - the pool's mean rating, m - the pool's median votes (the all-time
-//   movie top passes a fixed m, see ALL_TIME_MOVIE_WEIGHT_M).
+//   C - the pool's mean rating, m - the pool's median votes.
 //
 // C and m come from the pool, so one rule fits a 1950s decade (hundreds of
 // votes) and a recent year (thousands). A smaller m (a fixed 300, half the
@@ -68,11 +65,14 @@ const MOVIE_RATING_VOTE_FLOOR = 100;
 //
 // Votes count only up to WEIGHTED_VOTE_CAP: past it a rating is settled and
 // more votes must not lift it - the tops rank quality, not popularity.
-// Without the cap the all-time pool (10-42 thousand votes each) turns into a
-// popularity sort; with it, a pool entirely past the cap orders by rating.
+// Without the cap a pool of widely voted titles turns into a popularity
+// sort; with it, a pool entirely past the cap orders by rating.
 //
 // Ties: more votes first, then the pool's order (the sort is stable). A
 // title without numbers counts as the pool's mean with no votes.
+//
+// The all-time movie top is the one rating top with a rule of its own: see
+// "All-time movie rating" below.
 const WEIGHTED_VOTE_CAP = 10_000;
 
 export interface RatedEntry {
@@ -84,8 +84,7 @@ export function weightedRating(rating: number, votes: number, m: number, c: numb
   return votes + m > 0 ? (votes / (votes + m)) * rating + (m / (votes + m)) * c : rating;
 }
 
-// `fixedM` replaces the pool's median votes as m (C stays the pool's mean).
-export function rankByWeightedRating<T extends RatedEntry>(pool: readonly T[], fixedM?: number): T[] {
+export function rankByWeightedRating<T extends RatedEntry>(pool: readonly T[]): T[] {
   const known = pool.filter(
     (p): p is T & { rating: number; votes: number } => p.rating != null && p.votes != null && p.votes > 0,
   );
@@ -93,7 +92,7 @@ export function rankByWeightedRating<T extends RatedEntry>(pool: readonly T[], f
   const c = known.reduce((sum, p) => sum + p.rating, 0) / known.length;
   const votes = known.map((p) => p.votes).sort((a, b) => a - b);
   const mid = Math.floor(votes.length / 2);
-  const m = fixedM ?? (votes.length % 2 ? votes[mid] : (votes[mid - 1] + votes[mid]) / 2);
+  const m = votes.length % 2 ? votes[mid] : (votes[mid - 1] + votes[mid]) / 2;
   return pool
     .map((p) => {
       const v = p.votes ?? 0;
@@ -439,8 +438,115 @@ export async function getTopMoviesByYear(args: {
   return out;
 }
 
+// ─── All-time movie rating: votes against the film's own era ──────────────────
+// The weighted rating above measures votes against the pool. That fits one
+// year or one decade; in the all-time movie pool it fails both ways. A bar
+// low enough to keep the classics - TMDB's audience gives a film of the 1950s
+// a fraction of a recent film's votes - leaves the bare average for everyone,
+// and a release of this year, rated by its first enthusiastic viewers, stands
+// above films whose rating settled long ago. A bar high enough to hold that
+// release back drops the classics.
+//
+// So a film's votes are measured against what a well-known film of its own
+// release year has:
+//
+//   level(year) - the votes of the ERA_LEVEL_RANK-th most-voted film of that
+//                 year in the catalogue, the median over the years within
+//                 ERA_SMOOTHING_YEARS, never lower than an earlier year's
+//   r     = votes / level(year), counted up to ERA_VOTE_RATIO_CAP
+//   score = C + r / (r + ERA_HALF_WEIGHT_RATIO) · (R - C)
+//
+//   R - the film's average rating, C - the pool's mean rating.
+//
+// The level never falls with the years because the films of the latest years
+// are still gathering votes: against a level of their own they would all
+// look settled. Past the cap more votes give no edge, as in the weighted
+// rating.
+//
+// A year with too few films in it and around it for a level of its own takes
+// the level reached before it. Only a year before the first level has none,
+// and a film of such a year counts as settled.
+//
+// Ties: more votes first, then the pool's order (the sort is stable). A
+// title without numbers counts as the pool's mean.
+const ERA_LEVEL_RANK        = 20;
+const ERA_SMOOTHING_YEARS   = 2;
+const ERA_VOTE_RATIO_CAP    = 4;
+// The ratio at which a film's own rating and the pool's mean weigh the same.
+const ERA_HALF_WEIGHT_RATIO = 1;
+
+export interface EraRatedEntry extends RatedEntry {
+  year: number | null;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function releaseYearOf(releaseDate: string | null): number | null {
+  return releaseDate != null && /^\d{4}/.test(releaseDate) ? Number(releaseDate.slice(0, 4)) : null;
+}
+
+// The vote level of every release year that has one: every year with a voted
+// film, from the first year that has a level on.
+export function buildEraVoteLevels(
+  films: readonly { year: number | null; votes: number | null }[],
+): Map<number, number> {
+  const votesByYear = new Map<number, number[]>();
+  for (const film of films) {
+    if (film.year == null || film.votes == null || film.votes <= 0) continue;
+    const votes = votesByYear.get(film.year);
+    if (votes) votes.push(film.votes);
+    else votesByYear.set(film.year, [film.votes]);
+  }
+
+  const ownLevels = new Map<number, number>();
+  for (const [year, votes] of votesByYear) {
+    if (votes.length < ERA_LEVEL_RANK) continue;
+    votes.sort((a, b) => b - a);
+    ownLevels.set(year, votes[ERA_LEVEL_RANK - 1]);
+  }
+
+  const levels = new Map<number, number>();
+  let highest = 0;
+  for (const year of [...votesByYear.keys()].sort((a, b) => a - b)) {
+    const nearby: number[] = [];
+    for (let y = year - ERA_SMOOTHING_YEARS; y <= year + ERA_SMOOTHING_YEARS; y++) {
+      const level = ownLevels.get(y);
+      if (level != null) nearby.push(level);
+    }
+    if (nearby.length > 0) highest = Math.max(highest, median(nearby));
+    if (highest > 0) levels.set(year, highest);
+  }
+  return levels;
+}
+
+export function rankByEraRelativeRating<T extends EraRatedEntry>(
+  pool:   readonly T[],
+  levels: ReadonlyMap<number, number>,
+): T[] {
+  const known = pool.filter(
+    (p): p is T & { rating: number; votes: number } => p.rating != null && p.votes != null && p.votes > 0,
+  );
+  if (known.length === 0) return pool.slice();
+  const c = known.reduce((sum, p) => sum + p.rating, 0) / known.length;
+  return pool
+    .map((p) => {
+      const v = p.votes ?? 0;
+      const level = p.year == null ? undefined : levels.get(p.year);
+      const settled = v > 0 ? ERA_VOTE_RATIO_CAP : 0;
+      const r = level == null ? settled : Math.min(v / level, ERA_VOTE_RATIO_CAP);
+      const weight = r / (r + ERA_HALF_WEIGHT_RATIO);
+      return { p, v, score: c + weight * ((p.rating ?? c) - c) };
+    })
+    .sort((a, b) => b.score - a.score || b.v - a.v)
+    .map((x) => x.p);
+}
+
 // ─── All-time ranking (derived from MediaItem) ────────────────────────────────
-// No snapshot: a SELECT on MediaItem, fine at the current catalog size. Rank
+// No snapshot: SELECTs on MediaItem, fine at the current catalog size. Rank
 // is the position in the sort, so every ordering needs a deterministic
 // tiebreaker, or equal titles would shuffle between requests.
 
@@ -452,11 +558,21 @@ export async function getTopMoviesByYear(args: {
 const ALL_TIME_RATING_VOTE_FLOOR_MOVIE = 5000;
 const ALL_TIME_RATING_VOTE_FLOOR_TV    = 1000;
 
-// m for the all-time movie top. The pool's median (about 8,200 votes) would
-// pull films with 5-7 thousand votes far towards the mean and drop those
-// classics again. The floor already filters, so m only settles near-ties.
-// Series keep the median.
-const ALL_TIME_MOVIE_WEIGHT_M = 300;
+// The levels need every voted film of the catalogue, not the pool above the
+// floor: the 20th most-voted film of an old year has a few hundred votes.
+async function readMovieEraVoteLevels(): Promise<Map<number, number>> {
+  const films = await prisma.mediaItem.findMany({
+    where:  {
+      mediaType:     'movie',
+      tmdbVoteCount: { gt: 0 },
+      tmdbDeletedAt: null,
+    },
+    select: { releaseDate: true, tmdbVoteCount: true },
+  });
+  return buildEraVoteLevels(
+    films.map((f) => ({ year: releaseYearOf(f.releaseDate), votes: f.tmdbVoteCount })),
+  );
+}
 
 const ALL_TIME_MEDIA_SELECT = {
   tmdbId:        true,
@@ -474,10 +590,9 @@ const ALL_TIME_MEDIA_SELECT = {
  * The all-time top for a sort, read directly from MediaItem; rank is the
  * position in a deterministic order (1..N).
  *
- *   - rating:  the whole pool above the vote floor (about a thousand rows),
- *              ordered by `rankByWeightedRating` (m = ALL_TIME_MOVIE_WEIGHT_M
- *              for movies, the median for series), ties by voteCount desc,
- *              then tmdbId asc
+ *   - rating:  the whole pool above the vote floor (about a thousand rows);
+ *              movies by `rankByEraRelativeRating`, series by
+ *              `rankByWeightedRating`; ties by voteCount desc, then tmdbId asc
  *   - revenue: movies with non-null revenue, by revenue desc, then tmdbId asc
  *
  * Returns an empty array (never null) when nothing matches.
@@ -496,26 +611,34 @@ export async function getTopMoviesAllTime(args: {
       ? ALL_TIME_RATING_VOTE_FLOOR_MOVIE
       : ALL_TIME_RATING_VOTE_FLOOR_TV;
 
+  const rankPool = async () => {
+    // The whole pool above the floor - the weights need all of it. Read in
+    // (votes desc, tmdbId asc) order: the stable sort leaves equal scores
+    // with equal votes in tmdbId order.
+    const pool = (await prisma.mediaItem.findMany({
+      where:  {
+        mediaType,
+        tmdbVoteCount: { gte: ratingFloor },
+        tmdbDeletedAt: null,    // discovery filter — hide soft-deleted
+      },
+      orderBy: [
+        { tmdbVoteCount: 'desc' },
+        { tmdbId:        'asc'  },
+      ],
+      select: ALL_TIME_MEDIA_SELECT,
+    })).map((m) => ({
+      m,
+      rating: m.tmdbRating,
+      votes:  m.tmdbVoteCount,
+      year:   releaseYearOf(m.releaseDate),
+    }));
+    if (mediaType !== 'movie') return rankByWeightedRating(pool);
+    return pool.length === 0 ? pool : rankByEraRelativeRating(pool, await readMovieEraVoteLevels());
+  };
+
   const mediaItems =
     sort === 'rating'
-      ? rankByWeightedRating(
-          // The whole pool above the floor - the weights need all of it. Read
-          // in (votes desc, tmdbId asc) order: the stable sort leaves equal
-          // scores with equal votes in tmdbId order.
-          (await prisma.mediaItem.findMany({
-            where:  {
-              mediaType,
-              tmdbVoteCount: { gte: ratingFloor },
-              tmdbDeletedAt: null,    // discovery filter — hide soft-deleted
-            },
-            orderBy: [
-              { tmdbVoteCount: 'desc' },
-              { tmdbId:        'asc'  },
-            ],
-            select: ALL_TIME_MEDIA_SELECT,
-          })).map((m) => ({ m, rating: m.tmdbRating, votes: m.tmdbVoteCount })),
-          mediaType === 'movie' ? ALL_TIME_MOVIE_WEIGHT_M : undefined,
-        ).slice(0, limit).map((x) => x.m)
+      ? (await rankPool()).slice(0, limit).map((x) => x.m)
       : await prisma.mediaItem.findMany({
           where:  {
             mediaType,             // narrowed to 'movie' by the assert above
