@@ -105,8 +105,9 @@ function library(count: number): MovieFromSearch[] {
     title:       `Title ${String(rank).padStart(3, '0')}`,
     genre:       'Drama',
     year:        '2000',
-    imdbRating:  (9.99 - rank * 0.02).toFixed(2),
-    tmdbRating:  9.99 - rank * 0.02,
+    // Off the real scale: the list orders by one decimal, and from 0 to 10
+    // this many titles would share their ratings.
+    tmdbRating:  count - rank,
     inWatchList: rank % 8 !== 0,
   }));
   return byRating.map((_, i) => byRating[(i * STEP) % count]) as unknown as MovieFromSearch[];
@@ -268,6 +269,12 @@ const onNestOnly = <T,>(page: Page, register: T): T => (page === 'nest' ? regist
 
 describe.each(PAGES)('the list position on /%s', (mode) => {
   const once = onNestOnly(mode, it);
+
+  once('shows each rating to one decimal, and 0 for a title without one', () => {
+    const ratings = [7.148, 0, null];
+    open(mode, library(3).map((m, i) => ({ ...m, tmdbRating: ratings[i] })));
+    expect(Array.from(document.querySelectorAll('li')).map((li) => li.lastElementChild!.textContent)).toEqual(['7.1', '0.0', '0']);
+  });
 
   once('turns pages by the buttons and by a number, and leaves the open title open', () => {
     open(mode);
@@ -1049,7 +1056,7 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
     });
 
     it.each(counts)('puts %s of equal rating back to the same rows', async (count) => {
-      open(mode, library(200).map((m) => ({ ...m, imdbRating: '7.0' })));
+      open(mode, library(200).map((m) => ({ ...m, tmdbRating: 7 })));
       next(2);
       const before = rows();
       const ranks = [4, 9, 15].map((i) => Number(before[i]!.slice(-3)));

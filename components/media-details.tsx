@@ -279,7 +279,6 @@ export function MediaDetails({
   // TMDb-first field resolution
   const displayPoster = buildPosterUrl(item?.posterPath) ?? item?.poster ?? null;
   const displayPlot   = item?.overview || item?.plot || null;
-  const displayRating = item?.tmdbRating != null ? item.tmdbRating.toFixed(1) : item?.imdbRating ?? null;
   const displayYear   = item?.year ?? (item?.releaseDate ? item.releaseDate.substring(0, 4) : null) ?? null;
   const displayType   = item?.mediaType === 'tv' ? 'series' : item?.mediaType === 'movie' ? 'movie' : item?.type ?? null;
   // Decade lookup for the TV "Top 10 of {decade}s" affordance. Snaps the
@@ -505,7 +504,7 @@ export function MediaDetails({
       : null,
   ].filter((fact): fact is string => fact !== null);
   const heroTagline = isValid(item.tagline) ? item.tagline! : null;
-  const heroRating = isValid(displayRating) ? displayRating! : null;
+  const heroRating = item.tmdbRating?.toFixed(1) ?? null;
   const heroHasFacts = Boolean(heroRating) || heroFacts.length > 0;
   const frameSwitcher = canSetBackground ? (
     <FrameSwitcher

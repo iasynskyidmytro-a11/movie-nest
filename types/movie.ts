@@ -48,7 +48,6 @@ export interface MovieFromSearch {
   country?: string;
   awards?: string;
   poster?: string;
-  imdbRating?: string;
   type?: string;
   // TMDb fields
   tmdbId?: number | null;
