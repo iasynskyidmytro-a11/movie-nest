@@ -24,16 +24,18 @@ export function rowsThatFit(height: number, rowHeight: number, gap: number): num
   return Math.max(1, Math.floor((height + gap + 0.1) / (rowHeight + gap)));
 }
 
-/** The order of the list: by rating. Equal ratings keep the order given. */
-export function orderByRating<T extends { imdbRating?: string | null }>(
+/**
+ * The order of the list: by the rating as a row shows it, to one decimal, so
+ * titles that show the same number keep the order given. No rating counts as 0.
+ */
+export function orderByRating<T extends { tmdbRating?: number | null }>(
   items:     readonly T[],
   ascending: boolean,
 ): T[] {
-  return [...items].sort((a, b) =>
-    ascending
-      ? Number(a.imdbRating) - Number(b.imdbRating)
-      : Number(b.imdbRating) - Number(a.imdbRating),
-  );
+  return items
+    .map((item) => ({ item, shown: Number((item.tmdbRating ?? 0).toFixed(1)) }))
+    .sort((a, b) => (ascending ? a.shown - b.shown : b.shown - a.shown))
+    .map(({ item }) => item);
 }
 
 /**

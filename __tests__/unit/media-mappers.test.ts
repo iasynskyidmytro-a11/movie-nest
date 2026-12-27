@@ -107,10 +107,10 @@ const LIBRARY_ONLY = ['backdropPathOverride', 'backdropHidden', 'bucketEnteredAt
 // payload.
 const POSTER = ['posterPath', 'poster'];
 
-// The slim payload writes a missing text as "" and a missing rating as "0"
-// where the full payload has null: the list filters expect text.
+// The slim payload writes a missing text as "" where the full payload has
+// null: the list filters expect text.
 const missingAsNull = (payload: Row): Row =>
-  Object.fromEntries(Object.entries(payload).map(([field, value]) => [field, value === '' || value === '0' ? null : value]));
+  Object.fromEntries(Object.entries(payload).map(([field, value]) => [field, value === '' ? null : value]));
 
 describe.each(CASES)('the three mappers on a title with $name', ({ title, row }) => {
   it('the library mapper gives the same catalogue fields as the catalogue mapper', () => {
@@ -129,8 +129,6 @@ describe.each(CASES)('the three mappers on a title with $name', ({ title, row })
     expect(missingAsNull(fromSlim)).toStrictEqual(missingAsNull(only(fromFull, Object.keys(fromSlim))));
   });
 });
-
-it.todo('a title rated 0 gets the same imdbRating text from the slim mapper and the full mapper');
 
 describe('the deliberate differences between the catalogue payload and the library payload', () => {
   it('what belongs to the person comes from the library row; the catalogue mapper answers "not in the library"', () => {

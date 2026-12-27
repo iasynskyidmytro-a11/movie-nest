@@ -11,19 +11,26 @@ import {
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}` }));
 
 describe('orderByRating', () => {
+  // 7.112 and 7.148 are both listed as 7.1.
   const items = [
-    { id: 'a', imdbRating: '7.1' },
-    { id: 'b', imdbRating: '9.0' },
-    { id: 'c', imdbRating: '7.1' },
-    { id: 'd', imdbRating: '10.0' },
+    { id: 'a', tmdbRating: 7.112 },
+    { id: 'b', tmdbRating: 9 },
+    { id: 'c', tmdbRating: 7.148 },
+    { id: 'd', tmdbRating: 10 },
   ];
 
   it('compares ratings as numbers, high first', () => {
     expect(orderByRating(items, false).map((i) => i.id)).toEqual(['d', 'b', 'a', 'c']);
   });
 
-  it('keeps the given order of equal ratings in both directions', () => {
-    expect(orderByRating(items, true).map((i) => i.id)).toEqual(['a', 'c', 'b', 'd']);
+  it('keeps the given order of titles that show the same rating, low first as well', () => {
+    expect(orderByRating([...items].reverse(), true).map((i) => i.id)).toEqual(['c', 'a', 'b', 'd']);
+  });
+
+  it('counts a title without a rating as 0', () => {
+    const unrated = [{ id: 'none', tmdbRating: null }, { id: 'low', tmdbRating: 0.4 }, { id: 'zero', tmdbRating: 0 }];
+    expect(orderByRating(unrated, false).map((i) => i.id)).toEqual(['low', 'none', 'zero']);
+    expect(orderByRating(unrated, true).map((i) => i.id)).toEqual(['none', 'zero', 'low']);
   });
 
   it('does not change the list it is given', () => {

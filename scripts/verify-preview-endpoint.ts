@@ -43,7 +43,7 @@ async function main() {
   const optionalAllowedNullable = [
     'tmdbId', 'imdbId', 'mediaType', 'originalTitle', 'overview', 'releaseDate',
     'posterPath', 'backdropPath', 'tmdbRating', 'tmdbVoteCount', 'year', 'plot',
-    'poster', 'imdbRating', 'type', 'runtime', 'genre', 'director', 'writer',
+    'poster', 'type', 'runtime', 'genre', 'director', 'writer',
     'actors', 'country', 'originalLanguage', 'trailerSite', 'trailerKey',
     'trailerType', 'trailerName', 'trailerOfficial', 'trailerPublishedAt',
     'tagline', 'productionCompanies', 'budget', 'revenue', 'numberOfSeasons',

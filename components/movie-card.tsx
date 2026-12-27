@@ -48,7 +48,7 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
   // TMDb-first field resolution
   const poster      = buildPosterUrl(movie.posterPath) ?? movie.poster ?? null;
   const plot        = movie.overview || movie.plot || null;
-  const imdbRating  = movie.tmdbRating != null ? movie.tmdbRating.toFixed(1) : movie.imdbRating ?? null;
+  const rating      = movie.tmdbRating?.toFixed(1) ?? null;
   const year        = movie.year ?? (movie.releaseDate ? movie.releaseDate.substring(0, 4) : null) ?? null;
   const type        = movie.mediaType === 'tv' ? 'series' : movie.mediaType === 'movie' ? 'movie' : movie.type ?? null;
 
@@ -175,10 +175,10 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
             {year && year !== 'N/A' && (
               <span className="font-semibold text-white/85 tabular-nums">{year}</span>
             )}
-            {imdbRating && imdbRating !== 'N/A' && (
+            {rating && (
               <span className="inline-flex items-center gap-0.5 font-bold text-amber-300">
                 <Star className="w-3 h-3 fill-current" />
-                <span className="tabular-nums">{imdbRating}</span>
+                <span className="tabular-nums">{rating}</span>
               </span>
             )}
             {type && !hideType && (
@@ -354,10 +354,10 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
           <h3 className="font-bold text-base text-gray-900 dark:text-white leading-snug line-clamp-2">
             {title || 'Untitled'}
           </h3>
-          {!compact && (imdbRating && imdbRating !== 'N/A' ? (
+          {!compact && (rating ? (
             <span className="flex items-center gap-1 text-base font-bold text-indigo-700 dark:text-amber-500 shrink-0">
               <Star className="w-4 h-4 fill-indigo-700 text-indigo-700 dark:fill-amber-500 dark:text-amber-500" />
-              {imdbRating}
+              {rating}
             </span>
           ) : (
             <span className="text-sm text-gray-300 dark:text-zinc-600 shrink-0">-</span>
@@ -373,10 +373,10 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
               {type}
             </span>
           )}
-          {compact && (imdbRating && imdbRating !== 'N/A' ? (
+          {compact && (rating ? (
             <span className="flex items-center gap-1 text-xs font-bold text-indigo-700 dark:text-amber-500">
               <Star className="w-3 h-3 fill-indigo-700 text-indigo-700 dark:fill-amber-500 dark:text-amber-500" />
-              {imdbRating}
+              {rating}
             </span>
           ) : (
             <span className="text-xs text-gray-300 dark:text-zinc-600">-</span>

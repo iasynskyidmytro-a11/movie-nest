@@ -654,7 +654,7 @@ export function MediaList({
                                     ) : (
                                         <span className="inline-flex items-center gap-1 shrink-0 font-bold dark:font-semibold tabular-nums text-indigo-700 dark:text-yellow-300">
                                             <Star className="w-3.5 h-3.5 fill-current" aria-hidden />
-                                            {item.tmdbRating != null ? item.tmdbRating.toFixed(1) : item.imdbRating}
+                                            {item.tmdbRating?.toFixed(1) ?? '0'}
                                         </span>
                                     )}
                                 </motion.li>

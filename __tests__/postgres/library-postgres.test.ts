@@ -256,12 +256,12 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         // The people of the film and of the series with the same number are not mixed either.
         expect(byId(anns.body)).toMatchObject([
             {
-                id: FILM, title: "Few Options", type: "movie", year: "2011", imdbRating: "5.6", poster: expect.stringMatching(/\/few-options\.jpg$/),
+                id: FILM, title: "Few Options", type: "movie", year: "2011", tmdbRating: 5.6, poster: expect.stringMatching(/\/few-options\.jpg$/),
                 inWishList: false, inWatchList: true, bucketEnteredAt: expect.any(String),
                 people: { directors: [{ name: "Dana Director" }], cast: [{ name: "Lee Lead", character: "Frank" }], creators: [] },
             },
             {
-                id: SERIES, title: "Chernobyl", type: "series", year: "2019", imdbRating: "8.7", poster: expect.stringMatching(/\/chernobyl\.jpg$/),
+                id: SERIES, title: "Chernobyl", type: "series", year: "2019", tmdbRating: 8.7, poster: expect.stringMatching(/\/chernobyl\.jpg$/),
                 inWishList: true, inWatchList: true, bucketEnteredAt: expect.any(String),
                 people: { directors: [], cast: [{ name: "Sam Second", character: "Valery" }], creators: [{ name: "Chris Creator" }] },
             },

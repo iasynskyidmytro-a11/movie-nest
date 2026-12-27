@@ -8,8 +8,8 @@
 // - `formatUserMediaSlim`: the /nest and /wishlist list payload. Drops
 //   detail-only fields, which the right pane loads via GET /api/movies/[id]
 //   when a row is selected, to keep the page small for 10K+ libraries.
-//   Dates are pre-serialized to ISO; missing text falls back to "" / "0"
-//   (not null), as the client-side filters expect.
+//   Dates are pre-serialized to ISO; missing text falls back to "" (not
+//   null), as the client-side filters expect.
 
 import type { Prisma } from '@prisma/client';
 import { buildLibraryId } from '@/lib/library-id';
@@ -86,7 +86,6 @@ export function formatUserMedia(
     year:             m.year ?? (m.releaseDate ? m.releaseDate.substring(0, 4) : null),
     plot:             m.overview ?? null,
     poster:           buildPosterUrl(resolvedPosterPath) ?? null,
-    imdbRating:       m.tmdbRating != null ? String(m.tmdbRating.toFixed(1)) : null,
     type:             m.mediaType === 'tv' ? 'series' : 'movie',
     runtime:          m.runtime,
     genre:            m.genre,
@@ -142,7 +141,6 @@ export function formatUserMediaSlim(um: UserMediaSlim) {
     director:     m.director ?? '',
     writer:       m.writer   ?? '',
     actors:       m.actors   ?? '',
-    imdbRating:   m.tmdbRating ? String(m.tmdbRating.toFixed(1)) : '0',
     type:         m.mediaType === 'tv' ? 'series' : 'movie',
     inWatchList:     um.inWatchList,
     inWishList:      um.inWishList,

@@ -23,7 +23,6 @@ export type TrendingItem = {
   poster: string | null;
   tmdbRating: number | null;
   tmdbVoteCount: number | null;
-  imdbRating: string | null;
   year: string | null;
   type: 'series' | 'movie';
   actors: string;
@@ -68,7 +67,6 @@ function transformResults(raw: TmdbListItem[]): TrendingItem[] {
         poster:           buildPosterUrl(it.poster_path) ?? null,
         tmdbRating:       it.vote_average ?? null,
         tmdbVoteCount:    it.vote_count ?? null,
-        imdbRating:       it.vote_average != null ? it.vote_average.toFixed(1) : null,
         year:             releaseDate ? releaseDate.substring(0, 4) : null,
         type:             isTv ? 'series' : 'movie',
         actors:           '',

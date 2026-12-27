@@ -979,7 +979,6 @@ export function formatMediaItem(m: MediaItem, people?: ProjectedPeople | null) {
     year:             m.year ?? (m.releaseDate ? m.releaseDate.substring(0, 4) : null),
     plot:             m.overview ?? null,
     poster:           buildPosterUrl(m.posterPath) ?? null,
-    imdbRating:       m.tmdbRating != null ? m.tmdbRating.toFixed(1) : null,
     type:             m.mediaType === 'tv' ? 'series' : 'movie',
     runtime:          m.runtime,
     genre:            m.genre,
