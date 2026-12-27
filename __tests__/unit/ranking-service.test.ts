@@ -29,6 +29,8 @@ import {
   buildYearSnapshot,
   getTopMoviesByYear,
   getTopMoviesAllTime,
+  buildEraVoteLevels,
+  rankByEraRelativeRating,
 } from '@/lib/ranking-service';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear, discoverTVByDecade } from '@/lib/tmdb';
@@ -40,7 +42,7 @@ import {
 type Mock = ReturnType<typeof vi.fn>;
 // The part of a write of ranking rows, and of a catalogue query, the tests read.
 type RankingWrite = { data: { tmdbId: number; rank: number; mediaType: string }[] };
-type MediaQuery = { where: { tmdbId: { in: number[] }; mediaType: string }; orderBy?: unknown; take?: number };
+type MediaQuery = { where: { tmdbId: { in: number[] }; mediaType: string }; orderBy?: unknown; take?: number; select?: unknown };
 
 const mockedDiscover = discoverMoviesByYear as unknown as Mock;
 const mockedDiscoverTV = discoverTVByDecade as unknown as Mock;
@@ -328,7 +330,7 @@ describe('buildYearSnapshot', () => {
 });
 
 function makeMediaItem(overrides: Partial<{
-  tmdbId: number; title: string; tmdbRating: number; tmdbVoteCount: number; revenue: bigint;
+  tmdbId: number; title: string; releaseDate: string | null; tmdbRating: number; tmdbVoteCount: number; revenue: bigint;
 }> = {}) {
   return {
     tmdbId:        1,
@@ -439,40 +441,177 @@ describe('getTopMoviesByYear', () => {
   });
 });
 
+// `count` films of one release year whose 20th most-voted has `level` votes:
+// the first twenty stand at or above it, the rest below.
+function votesOfYear(level: number, count = 25): number[] {
+  return Array.from({ length: count }, (_, i) => (i < 20 ? level + (19 - i) : Math.max(1, level - (i - 19))));
+}
+
+function filmsOfYear(year: number, level: number, count = 25) {
+  return votesOfYear(level, count).map((votes) => ({ year, votes }));
+}
+
+describe('buildEraVoteLevels', () => {
+  it("is the 20th most-voted film's votes; a thin year takes the level around it or before it, and has none before the first level", () => {
+    const levels = buildEraVoteLevels([
+      ...filmsOfYear(2000, 1000),
+      // Ignored: no year, no votes.
+      { year: null, votes: 900_000 },
+      { year: 2000, votes: null },
+      { year: 2000, votes: 0 },
+      // Three films are not enough for a level of their own.
+      ...filmsOfYear(2001, 50_000, 3),   // beside 2000
+      ...filmsOfYear(2010, 50_000, 3),   // no year with a level of its own within two years
+      ...filmsOfYear(1950, 50_000, 3),   // before the first level
+    ]);
+
+    expect(levels.get(2000)).toBe(1000);
+    expect(levels.get(2001)).toBe(1000);
+    expect(levels.get(2010)).toBe(1000);
+    expect(levels.has(1950)).toBe(false);
+  });
+
+  it('is the median over the two years on each side', () => {
+    const levels = buildEraVoteLevels([
+      ...filmsOfYear(2000, 100),
+      ...filmsOfYear(2001, 300),
+      ...filmsOfYear(2002, 200),
+      ...filmsOfYear(2003, 900),
+      ...filmsOfYear(2004, 500),
+    ]);
+
+    expect([...levels]).toEqual([
+      [2000, 200],   // 100, 300, 200
+      [2001, 250],   // 100, 300, 200, 900
+      [2002, 300],   // all five
+      [2003, 400],   // 300, 200, 900, 500
+      [2004, 500],   // 200, 900, 500
+    ]);
+  });
+
+  it('never falls: a later year with fewer votes keeps the highest level before it', () => {
+    const levels = buildEraVoteLevels([
+      ...filmsOfYear(2010, 1000),
+      ...filmsOfYear(2020, 400),
+    ]);
+
+    expect(levels.get(2010)).toBe(1000);
+    expect(levels.get(2020)).toBe(1000);
+  });
+});
+
+describe('rankByEraRelativeRating', () => {
+  const ids = (ranked: { id: string }[]) => ranked.map((p) => p.id);
+
+  // The numbers of the next two cases are chosen so that the order changes with
+  // either constant of the rule: the mean of each pool is 7.0, and the scores
+  // of neighbours lie a few thousandths to a few hundredths apart.
+
+  it('a fresh release at the level of its year keeps half of its lead: under a settled film rated lower, above one rated lower still', () => {
+    const levels = new Map([[1957, 2000], [2026, 10_000]]);
+
+    const ranked = rankByEraRelativeRating([
+      { id: 'fresh',          year: 2026, rating: 8.00, votes: 10_000 },   // at its level: weight 1/2, 7.5
+      { id: 'classic',        year: 1957, rating: 7.72, votes: 6000 },     // 3 times its level: weight 3/4, 7.54
+      { id: 'lesser-classic', year: 1957, rating: 7.61, votes: 6000 },     // 7.4575
+      { id: 'low',            year: 1957, rating: 4.67, votes: 6000 },
+    ], levels);
+
+    // A weight of 2/3 at the level puts "fresh" first, one of 1/3 puts it third.
+    expect(ids(ranked)).toEqual(['classic', 'fresh', 'lesser-classic', 'low']);
+  });
+
+  it('votes count up to four times the level: under it they still lift a film, past it they give no edge', () => {
+    const levels = new Map([[2000, 1000]]);
+
+    const ranked = rankByEraRelativeRating([
+      { id: 'fifty-times',           year: 2000, rating: 7.975, votes: 50_000 },   // counted as 4: 7.78
+      { id: 'low',                   year: 2000, rating: 4.045, votes: 50_000 },
+      { id: 'four-and-a-half-times', year: 2000, rating: 7.98,  votes: 4500 },     // counted as 4: 7.784
+      { id: 'three-and-a-half',      year: 2000, rating: 8.0,   votes: 3500 },     // weight 7/9: 7.778
+    ], levels);
+
+    // A cap of 3 puts "three-and-a-half" first, a cap of 5 puts "fifty-times" first.
+    expect(ids(ranked)).toEqual(['four-and-a-half-times', 'fifty-times', 'three-and-a-half', 'low']);
+  });
+
+  it('a film of a year without a level counts as settled', () => {
+    const levels = new Map([[2026, 10_000]]);
+
+    const ranked = rankByEraRelativeRating([
+      { id: 'below-its-level', year: 2026, rating: 8.5, votes: 6000 },
+      { id: 'no-level',        year: 1900, rating: 8.5, votes: 6000 },
+      { id: 'no-year',         year: null, rating: 8.4, votes: 6000 },
+      { id: 'low',             year: 2026, rating: 6.0, votes: 90_000 },
+    ], levels);
+
+    expect(ids(ranked)).toEqual(['no-level', 'no-year', 'below-its-level', 'low']);
+  });
+
+  it('ties go to more votes, then to the order of the pool; a title without numbers counts as the mean', () => {
+    const levels = new Map([[2000, 1000]]);
+
+    const ranked = rankByEraRelativeRating([
+      { id: 'first-of-two',  year: 2000, rating: 8.0, votes: 5000 },
+      { id: 'second-of-two', year: 2000, rating: 8.0, votes: 5000 },
+      { id: 'more-votes',    year: 2000, rating: 8.0, votes: 9000 },
+      { id: 'no-numbers',    year: 2000, rating: null, votes: null },
+      { id: 'low',           year: 2000, rating: 6.0, votes: 9000 },
+    ], levels);
+
+    expect(ids(ranked)).toEqual(['more-votes', 'first-of-two', 'second-of-two', 'no-numbers', 'low']);
+  });
+});
+
 describe('getTopMoviesAllTime', () => {
-  it('Case AT-1: rating — vote_count >= 5000 pool, ordered by weighted rating', async () => {
-    // Read in (votes desc) order. Every movie here is past the 10,000-vote
-    // cap of the weighted rating, so more votes give no edge and the plain
-    // rating decides: 9.0 from 12,000 stays above 8.8 from 60,000.
+  it('Case AT-1: rating, movies - the pool above 5,000 votes, each film weighed against the level of its year', async () => {
+    // The pool, read in (votes desc) order. "Fresh" has the best rating, but
+    // 6,000 votes are 0.6 of the level it is measured against.
     mockedMediaFindMany.mockResolvedValueOnce([
-      makeMediaItem({ tmdbId: 22, title: 'Many votes', tmdbRating: 8.8, tmdbVoteCount: 60000 }),
-      makeMediaItem({ tmdbId: 33, title: 'Lower',      tmdbRating: 8.0, tmdbVoteCount: 30000 }),
-      makeMediaItem({ tmdbId: 11, title: 'Fewer votes', tmdbRating: 9.0, tmdbVoteCount: 12000 }),
+      makeMediaItem({ tmdbId: 22, title: 'Settled', releaseDate: '1995-03-01', tmdbRating: 8.8, tmdbVoteCount: 60000 }),
+      makeMediaItem({ tmdbId: 33, title: 'Lower',   releaseDate: '1995-09-01', tmdbRating: 7.0, tmdbVoteCount: 30000 }),
+      makeMediaItem({ tmdbId: 11, title: 'Fresh',   releaseDate: '2026-02-01', tmdbRating: 9.0, tmdbVoteCount: 6000 }),
+    ]);
+    // The voted films of the catalogue. The 20th most-voted film of 2026 has
+    // 3,000 votes, but the level does not fall below the 10,000 of 1995:
+    // against 3,000 "Fresh" would lead.
+    mockedMediaFindMany.mockResolvedValueOnce([
+      ...votesOfYear(10_000).map((tmdbVoteCount) => makeMediaItem({ releaseDate: '1995-06-15', tmdbVoteCount })),
+      ...votesOfYear(3000).map((tmdbVoteCount) => makeMediaItem({ releaseDate: '2026-01-10', tmdbVoteCount })),
     ]);
 
     const result = await getTopMoviesAllTime({ mediaType: 'movie', sort: 'rating', limit: 10 });
 
-    expect(result.map((r) => r.tmdbId)).toEqual([11, 22, 33]);
+    expect(result.map((r) => r.tmdbId)).toEqual([22, 11, 33]);
     expect(result.map((r) => r.rank)).toEqual([1, 2, 3]);
     expect(result[0]).toEqual({
-      tmdbId: 11,
+      tmdbId: 22,
       rank: 1,
-      mediaItem: expect.objectContaining({ title: 'Fewer votes' }),
+      mediaItem: expect.objectContaining({ title: 'Settled' }),
     });
 
+    expect(mockedMediaFindMany).toHaveBeenCalledTimes(2);
     // The whole pool above the floor is read (no take), in a stable order.
-    expect(mockedMediaFindMany).toHaveBeenCalledTimes(1);
-    const call = mockedMediaFindMany.mock.calls[0][0];
-    expect(call.where).toEqual({
+    const poolCall = mockedMediaFindMany.mock.calls[0][0];
+    expect(poolCall.where).toEqual({
       mediaType:     'movie',
       tmdbVoteCount: { gte: 5000 },
       tmdbDeletedAt: null,   // discovery filter
     });
-    expect(call.orderBy).toEqual([
+    expect(poolCall.orderBy).toEqual([
       { tmdbVoteCount: 'desc' },
       { tmdbId:        'asc'  },
     ]);
-    expect(call.take).toBeUndefined();
+    expect(poolCall.take).toBeUndefined();
+    // The levels come from every voted film, not from the pool.
+    const levelsCall = mockedMediaFindMany.mock.calls[1][0];
+    expect(levelsCall.where).toEqual({
+      mediaType:     'movie',
+      tmdbVoteCount: { gt: 0 },
+      tmdbDeletedAt: null,
+    });
+    expect(levelsCall.select).toEqual({ releaseDate: true, tmdbVoteCount: true });
+    expect(levelsCall.take).toBeUndefined();
   });
 
   it('Case AT-2: revenue — filters non-null and orders by revenue desc with tmdbId tiebreaker', async () => {
@@ -505,6 +644,8 @@ describe('getTopMoviesAllTime', () => {
     const result = await getTopMoviesAllTime({ mediaType: 'movie', sort: 'rating', limit: 10 });
 
     expect(result).toEqual([]);
+    // Nothing to weigh, so the levels are not read.
+    expect(mockedMediaFindMany).toHaveBeenCalledTimes(1);
   });
 
   it('Case AT-4: default limit = 100 when not specified', async () => {
@@ -526,5 +667,26 @@ describe('getTopMoviesAllTime', () => {
 
     expect(result.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5]);
     expect(result.map((r) => r.tmdbId)).toEqual([100, 101, 102, 103, 104]);
+  });
+
+  it('Case AT-6: rating, series - the pool above 1,000 votes by the weighted rating, in one read', async () => {
+    // Read in (votes desc) order. The pool's median is 5,000 votes, so the
+    // 9.0 from 1,000 votes is pulled under the 8.8 from 9,000; the rule of
+    // the movies would leave it first.
+    mockedMediaFindMany.mockResolvedValueOnce([
+      makeMediaItem({ tmdbId: 2, releaseDate: '2010-01-01', tmdbRating: 8.8, tmdbVoteCount: 9000 }),
+      makeMediaItem({ tmdbId: 3, releaseDate: '2010-01-01', tmdbRating: 8.0, tmdbVoteCount: 5000 }),
+      makeMediaItem({ tmdbId: 1, releaseDate: '2026-01-01', tmdbRating: 9.0, tmdbVoteCount: 1000 }),
+    ]);
+
+    const result = await getTopMoviesAllTime({ mediaType: 'tv', sort: 'rating', limit: 10 });
+
+    expect(result.map((r) => r.tmdbId)).toEqual([2, 1, 3]);
+    expect(mockedMediaFindMany).toHaveBeenCalledTimes(1);
+    expect(mockedMediaFindMany.mock.calls[0][0].where).toEqual({
+      mediaType:     'tv',
+      tmdbVoteCount: { gte: 1000 },
+      tmdbDeletedAt: null,
+    });
   });
 });

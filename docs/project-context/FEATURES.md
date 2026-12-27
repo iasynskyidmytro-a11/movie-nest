@@ -484,25 +484,41 @@ Rules:
   All-Time, by revenue, Top 10.
 - **No invalid combination reaches the address.** Switching to Series
   turns Year into Decade and Revenue into Rating, and back.
-- **Rating tops are ordered by a weighted rating**, the same in every
-  rating top: `WR = v/(v+m)·R + m/(v+m)·C`, where R is the title's TMDb
-  average, v its votes counted up to 10,000, C the mean rating of the
-  pool and m the median votes in it. A title with few votes is pulled
-  towards the pool's mean, so a new title rated by a few hundred fans
-  cannot lead; C and m come from the pool, so one rule fits a 1950s
-  decade and a recent year. The cap keeps the tops about quality: past
-  10,000 votes more votes give no edge - without it the all-time top
-  turns into a popularity sort. Ties: more votes first.
+- **Rating tops are ordered by a weighted rating**:
+  `WR = v/(v+m)·R + m/(v+m)·C`, where R is the title's TMDb average, v
+  its votes counted up to 10,000, C the mean rating of the pool and m the
+  median votes in it. A title with few votes is pulled towards the
+  pool's mean, so a new title rated by a few hundred fans cannot lead; C
+  and m come from the pool, so one rule fits a 1950s decade and a recent
+  year. The cap keeps the tops about quality: past 10,000 votes more
+  votes give no edge. Ties: more votes first. This is the rule of the
+  tops by year and by decade and of the all-time series top.
+- **The all-time movie top weighs a film against its own era.** One bar
+  for the whole pool fails there: low enough for the classics, which
+  have a fraction of a recent film's votes on TMDb, it lets a release of
+  this year lead on its first enthusiastic votes. So a film's votes are
+  compared with the level of its release year - the votes of the 20th
+  most-voted film of that year in the catalog, taken as the median over
+  two years on each side and never lower than an earlier year's level,
+  which holds the latest years, still gathering votes, to the level of
+  settled ones. A year with too few films in it and around it for a
+  level of its own takes the level reached before it; a film released
+  before the first year with a level is weighed as one at four times its
+  level. With r = votes / level, counted up to 4, the score is
+  `C + r/(r+1)·(R - C)`: a film at its level keeps half of its distance
+  from the pool's mean, a film at four times the level keeps four
+  fifths, and more votes give no further edge. Ties: more votes first.
 - **Vote floors** are the entry bar: per year 100 votes for movies, per
   decade 200 for series; all-time 5,000 for movies and 1,000 for series.
   With a higher floor older years have almost nothing to rank and the
-  classics are missing. All-time movies use a fixed m of 300 instead of
-  the median: above 5,000 votes the floor already keeps fandom out.
+  classics are missing.
 - **Revenue tops** keep TMDb's revenue order and have no floor, so a
   rating top is usually shorter than the revenue top of the same year.
-- Changing the weighting needs the rating snapshots rebuilt
-  (`DATABASE.md`, "`TopMovieRanking`"). The places also feed the people
-  leaderboard (§ 8).
+- Changing the weighting of the tops by year or by decade needs the
+  rating snapshots rebuilt (`DATABASE.md`, "`TopMovieRanking`"); their
+  places also feed the people leaderboard (§ 8). The all-time tops are
+  computed on request: nothing is rebuilt for them and the leaderboard
+  does not read them.
 - A year without a snapshot is answered from TMDb in TMDb's own order,
   without the weighting (`PROJECT_OVERVIEW.md`, "Ranking snapshot
   architecture").
