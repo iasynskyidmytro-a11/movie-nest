@@ -59,6 +59,13 @@ export function leaveThroughSessionExpired(): void {
     window.location.assign(new URL(SESSION_EXPIRED_PATH, window.location.origin).href);
 }
 
+/**
+ * What a page says about a `401` when it stays open and offers the way above
+ * as a "Sign in" button. It does not say that the session has ended: the same
+ * `401` comes while the database is down.
+ */
+export const SESSION_REFUSED_MESSAGE = "We couldn't verify your session. Sign in again to continue.";
+
 export async function logOut(callbackUrl: string): Promise<LogOutResult> {
     let response: Response;
     try {

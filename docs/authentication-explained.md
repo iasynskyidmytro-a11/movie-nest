@@ -328,6 +328,7 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 | A request without a session cookie reaches a protected API route | the proxy | `401`, no redirect |
 | A session cookie is present but the server did not accept it | the `(app)` layout and `requireUserId()` | `/session-expired` (section 7): ended → the cookie is removed, then `/login`; could not be checked → a `503` page, the cookie is kept; still valid → back into the app |
 | A request answers `401` in Settings → Security | the page (`leaveThroughSessionExpired()`) | `/session-expired`, which decides as above |
+| The title search on `/discover` or a list on `/top-movies` answers `401` | the person: the page stays and offers "Sign in" (`leaveThroughSessionExpired()`) | `/session-expired`, which decides as above |
 | "Continue with Google" in a browser that carries a session cookie | the `signIn` callback | `/session-expired`; nothing is linked or signed in (section 4) |
 | A first Google sign-in on an address Google does not host | the `signIn` callback | `/login?email=...&googleLink=...` - the address is confirmed with the emailed code first (section 5) |
 | Google did not confirm the email, or NextAuth refused the sign-in | NextAuth | `/login?error=<name>`; the page shows a message and removes the parameter |

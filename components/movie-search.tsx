@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { ToastAction } from '@/components/ui/toast';
 import { DiscoverTrending } from '@/components/discover-trending';
 import { MovieCardWithStatus, fallbackStatusFromArrays } from '@/components/movie-card-with-status';
 import type { MovieFromSearch } from '@/types/movie';
 import type { MediaSearchHit, SearchResponse } from '@/lib/media-search';
+import { readApiError } from '@/lib/api-error';
 import { parseLibraryId } from '@/lib/library-id';
+import { leaveThroughSessionExpired, SESSION_REFUSED_MESSAGE } from '@/lib/log-out';
 import { toast } from "@/hooks/use-toast";
 import { useLibraryAddActions } from '@/lib/use-library-add-actions';
 import { useDeepDive } from '@/contexts/deep-dive-context';
@@ -33,6 +36,9 @@ export function MovieSearch() {
   const [libraryStatusFetching, setLibraryStatusFetching] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  // The number of the search the page waits for. Emptying the box and starting
+  // another search move it on, and an answer to an older one changes nothing.
+  const currentSearch = useRef(0);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
 
   // Per-card library status reads from MediaStatusStore (MovieCardWithStatus),
@@ -99,6 +105,8 @@ export function MovieSearch() {
 
   useEffect(() => {
     if (!query) {
+      currentSearch.current += 1;
+      setIsLoading(false);
       setResults([]);
       setIsOpen(false);
       setYear('');
@@ -115,21 +123,31 @@ export function MovieSearch() {
       return;
     }
 
+    const search = ++currentSearch.current;
+    const isCurrent = () => search === currentSearch.current;
+    let refusal: { status: number; message: string | null } | null = null;
     setIsLoading(true);
 
     try {
       // existingIds / wishlistIds are seeded once on mount; re-pulling the
       // library per search would delay the TMDB call by a second or two on a
-      // large Nest. Re-entry is prevented at the call sites (isLoading check,
-      // disabled Search button), plus a 30s browser cache from /api/search's
-      // Cache-Control header.
+      // large Nest. A second click during a search is stopped at the call site
+      // (isLoading check, disabled Search button). Emptying the box ends that:
+      // another search may start while the older request is still on its way.
+      // The same search within 30s comes from the browser cache (the
+      // Cache-Control header of /api/search).
       const res = await fetch(
           `/api/search?query=${encodeURIComponent(searchQuery)}&year=${encodeURIComponent(searchYear)}`,
       );
+      if (!res.ok) {
+        refusal = { status: res.status, message: await readApiError(res) };
+        throw new Error(`HTTP ${res.status}`);
+      }
       // /api/search returns { source: 'db' | 'mixed' | 'tmdb', results: [...] };
       // a bare array, the older format, is accepted too, so that a cached answer
       // does not break the search box after an update of the app.
       const payload = await res.json() as SearchResponse | MediaSearchHit[];
+      if (!isCurrent()) return;
       const rawResults = Array.isArray(payload)
         ? payload
         : Array.isArray(payload?.results)
@@ -164,18 +182,34 @@ export function MovieSearch() {
         });
       }
     } catch (err) {
-      console.error(err);
+      if (!isCurrent()) return;
+      console.error('Search failed:', err);
 
-      toast({
-        variant: 'destructive',
-        title: 'Search failed',
-        description: (err instanceof Error && err.message) || 'An unknown error occurred.',
-      });
+      if (refusal?.status === 401) {
+        toast({
+          variant: 'destructive',
+          // Long enough to read it and to press "Sign in".
+          duration: 15000,
+          title: 'Search failed',
+          description: SESSION_REFUSED_MESSAGE,
+          action: (
+            <ToastAction altText="Sign in" onClick={leaveThroughSessionExpired}>
+              Sign in
+            </ToastAction>
+          ),
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Search failed',
+          description: refusal?.message ?? 'Please try again.',
+        });
+      }
 
       setResults([]);
       setIsOpen(false);
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   }
 
