@@ -33,6 +33,7 @@ import {
     getPersonDetails,
     getPersonCombinedCredits,
     TmdbHttpError,
+    TmdbTimeoutError,
 } from '@/lib/tmdb';
 
 const VALID_DETAILS = {
@@ -131,14 +132,19 @@ describe('refreshPersonCache — transient errors do NOT soft-delete', () => {
         expect(logged).toBeGreaterThan(0);
     });
 
-    it('network error: does not soft-delete', async () => {
-        vi.mocked(getPersonDetails).mockRejectedValue(new TypeError('fetch failed'));
+    it.each([
+        ['network error',              new TypeError('fetch failed')],
+        ['no answer from TMDb in time', new TmdbTimeoutError(15_000, '/person/42')],
+    ])('%s: does not soft-delete, moves no sync date', async (_what, failure) => {
+        vi.mocked(getPersonDetails).mockRejectedValue(failure);
 
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await refreshPersonCache(42);
         errSpy.mockRestore();
 
         expect(prisma.person.updateMany).not.toHaveBeenCalled();
+        expect(prisma.person.update).not.toHaveBeenCalled();
+        expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 });
 

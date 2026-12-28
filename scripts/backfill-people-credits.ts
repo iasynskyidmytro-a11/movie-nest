@@ -9,7 +9,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { getMovieDetails, getTVDetails } from '../lib/tmdb';
+import { getMovieDetails, getTVDetails, runTmdbInBackground } from '../lib/tmdb';
 import { syncPeopleCreditsForMediaItem } from '../lib/media-item-service';
 import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
 
@@ -124,7 +124,7 @@ async function main() {
   process.exit(failed > 0 ? 1 : 0);
 }
 
-main().catch(async (e: unknown) => {
+runTmdbInBackground(main).catch(async (e: unknown) => {
   console.error('Fatal:', e);
   await prisma.$disconnect();
   process.exit(2);

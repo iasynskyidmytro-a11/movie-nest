@@ -15,9 +15,9 @@ import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
-import type { MediaItem } from '@prisma/client';
+import { Prisma, type MediaItem } from '@prisma/client';
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { discoverMoviesByYear } from '../lib/tmdb';
+import { discoverMoviesByYear, runTmdbInBackground } from '../lib/tmdb';
 import {
   getOrCreateMediaItem,
   enrichExistingMediaItem,
@@ -72,17 +72,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// Single retry on transient TMDb / network errors. Anything that looks like
-// a 5xx or a timeout/network blip gets one re-try after 500ms; permanent
-// errors (404/400) propagate immediately.
-async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+// One more try when the database ran out of time: no free connection in the
+// pool, or a statement over a limit that the database or DATABASE_URL sets (the
+// app sets none for a script). An error of TMDb is never retried here:
+// lib/tmdb.ts has done that within its time limit.
+async function retryDatabaseTimeout<T>(fn: () => Promise<T>, label: string): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const transient = /\b5\d\d\b|network|timeout|ECONN|EAI_AGAIN/i.test(msg);
-    if (!transient) throw err;
-    console.warn(`  ${label} — transient error, retrying: ${msg}`);
+    const fromDatabase =
+      err instanceof Prisma.PrismaClientKnownRequestError ||
+      err instanceof Prisma.PrismaClientUnknownRequestError;
+    if (!fromDatabase || !/timeout/i.test(err.message)) throw err;
+    console.warn(`  ${label} — database timeout, retrying: ${err.message}`);
     await sleep(500);
     return await fn();
   }
@@ -118,10 +120,7 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
   const yearStats = emptyStats();
   let discover: TmdbList<TmdbListItem>;
   try {
-    discover = await withRetry(
-      () => discoverMoviesByYear({ year, sort: 'revenue' }),
-      `discover ${year}`,
-    );
+    discover = await discoverMoviesByYear({ year, sort: 'revenue' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[${year}] discover FAILED: ${msg}`);
@@ -154,7 +153,7 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
           yearStats.created++;
           stats.created++;
         } else {
-          await withRetry(
+          await retryDatabaseTimeout(
             () => getOrCreateMediaItem(tmdbId, 'movie'),
             `create ${tmdbId}`,
           );
@@ -174,7 +173,7 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
           stats.skipped++;
         }
       } else {
-        const result = await withRetry(
+        const result = await retryDatabaseTimeout(
           () => enrichExistingMediaItem(tmdbId, 'movie'),
           `enrich ${tmdbId}`,
         );
@@ -244,7 +243,7 @@ async function main() {
   process.exit(stats.failed > 0 ? 1 : 0);
 }
 
-main().catch(async (e: unknown) => {
+runTmdbInBackground(main).catch(async (e: unknown) => {
   console.error('Fatal:', e);
   await prisma.$disconnect();
   process.exit(2);

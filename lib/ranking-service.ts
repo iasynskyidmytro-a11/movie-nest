@@ -13,7 +13,7 @@
 // on (year, sort, rank) and (year, sort, tmdbId, mediaType) catch logic bugs.
 
 import { prisma } from '@/lib/prisma';
-import { discoverMoviesByYear, discoverTVByDecade, TmdbHttpError } from '@/lib/tmdb';
+import { discoverMoviesByYear, discoverTVByDecade } from '@/lib/tmdb';
 import {
   getOrCreateMediaItem,
   enrichExistingMediaItem,
@@ -101,46 +101,12 @@ export function rankByWeightedRating<T extends RatedEntry>(pool: readonly T[]): 
     .sort((a, b) => b.score - a.score || b.v - a.v)
     .map((x) => x.p);
 }
-const MAX_RETRIES      = 3;
-const BACKOFF_MS       = [1000, 2000, 4000];
-
-// ─── retry helper ─────────────────────────────────────────────────────────────
-// Retries TMDB 429 and likely-transient network failures only; other errors
-// propagate at once. tmdbFetchInner already retries 429 / 5xx, so this is a
-// deliberate outer retry: a snapshot rebuild would rather wait than fail.
-function isRetryable(err: unknown): boolean {
-  if (err instanceof TmdbHttpError && err.status === 429) return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  // Node fetch + DNS layer signatures for transient failures
-  if (/\b(ECONN|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|UND_ERR|fetch failed|network|timeout)\b/i.test(msg)) {
-    return true;
-  }
-  return false;
-}
-
-async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (!isRetryable(err) || attempt === MAX_RETRIES) throw err;
-      const delay = BACKOFF_MS[attempt] ?? BACKOFF_MS[BACKOFF_MS.length - 1];
-      console.warn(
-        `[ranking-service] ${label} - retryable error (attempt ${attempt + 1}/${MAX_RETRIES + 1}): ${
-          err instanceof Error ? err.message : String(err)
-        }. Backing off ${delay}ms.`,
-      );
-      await new Promise((r) => setTimeout(r, delay));
-    }
-  }
-  throw lastErr;
-}
 
 // ─── candidate collection ─────────────────────────────────────────────────────
 // Walks discover pages until one returns fewer than PAGE_SIZE rows (end of
-// data), saving TMDB calls on sparse windows.
+// data), saving TMDB calls on sparse windows. A failed page fails the build:
+// lib/tmdb.ts has already retried it, and another round here would multiply its
+// time limit.
 //
 // `year` is the release year for movies; for tv it is the decade start
 // (1980 → "1980s"), expanded to a first_air_date range in discoverTVByDecade.
@@ -158,16 +124,14 @@ async function collectPass(
 ): Promise<PoolEntry[]> {
   const out: PoolEntry[] = [];
   for (let page = 1; page <= maxPages; page++) {
-    const response = await withRetry(
-      () =>
-        mediaType === 'movie'
-          ? order === 'revenue'
-            ? discoverMoviesByYear({ year, sort: order, page })
-            : discoverMoviesByYear({ year, sort: order, page, voteCountGte: MOVIE_RATING_VOTE_FLOOR })
-          : order === 'votes'
-            ? discoverTVByDecade({ decade: year, page, sortBy: 'votes' })
-            : discoverTVByDecade({ decade: year, page }),
-      `discover ${mediaType}/${year}/${order} page=${page}`,
+    const response = await (
+      mediaType === 'movie'
+        ? order === 'revenue'
+          ? discoverMoviesByYear({ year, sort: order, page })
+          : discoverMoviesByYear({ year, sort: order, page, voteCountGte: MOVIE_RATING_VOTE_FLOOR })
+        : order === 'votes'
+          ? discoverTVByDecade({ decade: year, page, sortBy: 'votes' })
+          : discoverTVByDecade({ decade: year, page })
     );
     const results = Array.isArray(response?.results) ? response.results : [];
     for (const r of results) {
@@ -191,8 +155,8 @@ async function collectCandidates(
   sort:      RankingSort,
 ): Promise<number[]> {
   // Rating: the top-rated and the most-voted together, ordered by weighted
-  // rating. A failed page throws (after retries) - the caller writes nothing
-  // and the previous snapshot stays.
+  // rating. A failed page throws - the caller writes nothing and the previous
+  // snapshot stays.
   const pool =
     sort === 'rating'
       ? [

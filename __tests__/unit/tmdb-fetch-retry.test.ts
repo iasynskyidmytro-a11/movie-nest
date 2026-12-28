@@ -57,7 +57,7 @@ describe('tmdbFetch retry behaviour', () => {
     ['429 with Retry-After: 2 - waits the 2s it asks for',              statusResponse(429, { 'Retry-After': '2' }),      2000],
     ['429 without Retry-After - falls back to BASE_BACKOFF_MS (1s)',    statusResponse(429),                              1000],
     ['429 with malformed Retry-After ("abc") - BASE_BACKOFF_MS (1s)',   statusResponse(429, { 'Retry-After': 'abc' }),    1000],
-    ['429 with Retry-After: 999999 - capped at MAX_BACKOFF_MS (10s)',   statusResponse(429, { 'Retry-After': '999999' }), 10_000],
+    ['429 with Retry-After: 12 - not shortened',                        statusResponse(429, { 'Retry-After': '12' }),     12_000],
     ['500 - exponential backoff, about 1s before the first retry',      statusResponse(500),                              1000],
   ])('%s, then OK', async (_what, refusal, backoffMs) => {
     fetchSpy = vi.spyOn(global, 'fetch')
@@ -65,11 +65,46 @@ describe('tmdbFetch retry behaviour', () => {
       .mockResolvedValueOnce(okResponse());
 
     const promise = getMovieDetails(42);
-    await vi.advanceTimersByTimeAsync(backoffMs);
+    await vi.advanceTimersByTimeAsync(backoffMs - 1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     const result = await promise;
 
     expect(result).toEqual(OK_BODY);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  // The clock of the app stands at 09:00:00 GMT; so does the server's, unless
+  // its answer has a `Date` of its own.
+  it.each<[string, number, Record<string, string>, number]>([
+    ['a date',                                   429, { 'Retry-After': 'Sun, 10 May 2026 09:00:12 GMT' },    12_000],
+    ['a date in the obsolete form of RFC 850',   429, { 'Retry-After': 'Sunday, 10-May-26 09:00:12 GMT' },   12_000],
+    ['a date in the form of asctime, also GMT',  429, { 'Retry-After': 'Sun May 10 09:00:12 2026' },         12_000],
+    ['a date, from a server whose clock is an hour behind ours',
+      429, { 'Retry-After': 'Sun, 10 May 2026 08:00:12 GMT', Date: 'Sun, 10 May 2026 08:00:00 GMT' },        12_000],
+    ['a date, with a 503',                       503, { 'Retry-After': 'Sun, 10 May 2026 09:00:12 GMT' },    12_000],
+    ['seconds, with a 503',                      503, { 'Retry-After': '12' },                               12_000],
+    ['a date that has passed',                   429, { 'Retry-After': 'Sun, 10 May 2026 08:59:00 GMT' },    0],
+    ['a date that does not exist',               429, { 'Retry-After': 'Sun, 99 Foo 2026 09:00:12 GMT' },    1000],
+    ['a number that is no wait ("-5")',          429, { 'Retry-After': '-5' },                               1000],
+    ['a word and a number ("Sunday 5")',         429, { 'Retry-After': 'Sunday 5' },                         1000],
+  ])('Retry-After is %s: the next attempt comes after exactly the wait it means', async (_what, status, headers, waitMs) => {
+    vi.setSystemTime(new Date('2026-05-10T09:00:00Z'));
+    fetchSpy = vi.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(statusResponse(status, headers))
+      .mockResolvedValueOnce(okResponse());
+
+    const promise = getMovieDetails(42);
+    if (waitMs > 0) {
+      await vi.advanceTimersByTimeAsync(waitMs - 1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+    } else {
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await expect(promise).resolves.toEqual(OK_BODY);
   });
 
   it('500 four times — retries exhausted, throws with status', async () => {

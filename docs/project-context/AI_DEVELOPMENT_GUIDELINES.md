@@ -359,10 +359,17 @@ must not duplicate `PersonCredit` or `Account`, must not corrupt
   directly from a route or component.
 - **Cache new shapes** at the right layer: per-request → no caching;
   cross-user catalog → `MediaItem`; people → `Person` /
-  `PersonCredit` with `*SyncedAt` timestamps.
+  `PersonCredit` with `*SyncedAt` timestamps. Never Next's data cache
+  (`next.revalidate`).
 - **TMDB errors** are `TmdbHttpError` (`lib/tmdb.ts`): check
   `err.status`, never the message. Map the status carefully (404 vs
   502 split — see `app/api/media/[mediaType]/[tmdbId]/route.ts`).
+  No answer in time is `TmdbTimeoutError`: a failure of the moment, never
+  a 404.
+- **The client retries and limits the time itself.** Don't put another
+  retry around it. A maintenance script that calls TMDB starts with
+  `runTmdbInBackground(main)`; code of the site never does. The reasons:
+  `docs/ARCHITECTURE_DECISIONS.md`, "TMDb client".
 
 ### Enrichment merge rules
 

@@ -152,6 +152,17 @@ describe('buildYearSnapshot', () => {
     expect(mockedEnrich).not.toHaveBeenCalled();
   });
 
+  it('Case 3b: a page that fails → thrown on after one call of the client, the old snapshot stays', async () => {
+    const failure = new TypeError('fetch failed');
+    mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(20)).mockRejectedValueOnce(failure);
+
+    await expect(buildYearSnapshot({ year: 1999, mediaType: 'movie', sort: 'rating' })).rejects.toBe(failure);
+
+    expect(mockedDiscover).toHaveBeenCalledTimes(2);
+    expect(mockedTransaction).not.toHaveBeenCalled();
+    expect(mockedDeleteMany).not.toHaveBeenCalled();
+  });
+
   it('Case 4: partial dataset (<100 rows) → inserts only what exists, stops paging early', async () => {
     // Page 1: full 20. Page 2: 7 rows → signals end of data, loop breaks.
     mockedDiscover

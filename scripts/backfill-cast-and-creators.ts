@@ -19,7 +19,7 @@ loadDotenv({ path: '.env.local' });
 
 import type { MediaItem } from '@prisma/client';
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { getMovieDetails, getTVDetails } from '../lib/tmdb';
+import { getMovieDetails, getTVDetails, runTmdbInBackground, TmdbHttpError } from '../lib/tmdb';
 import { isTVDetails, refreshCastAndCreators } from '../lib/media-item-service';
 import { joinPeopleNames } from '../lib/people-names';
 import type { TmdbMovieDetails, TmdbTVDetails } from '../types/tmdb';
@@ -66,21 +66,6 @@ function parseArgs(argv: string[]): CliArgs {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-// Single retry on transient TMDB / network errors. Same pattern as
-// scripts/backfill-top-revenue-movies-by-year.ts.
-async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const transient = /\b5\d\d\b|429|network|timeout|ECONN|EAI_AGAIN/i.test(msg);
-    if (!transient) throw err;
-    console.warn(`  ${label} — transient error, retrying: ${msg}`);
-    await sleep(1000);
-    return await fn();
-  }
 }
 
 // Approximation of refreshCastAndCreators's diff for dry-run output.
@@ -177,13 +162,9 @@ async function main() {
       const prefix = `[${idx}] tmdbId=${row.tmdbId} type=${row.mediaType}`;
 
       try {
-        const details = await withRetry<TmdbMovieDetails | TmdbTVDetails>(
-          () =>
-            row.mediaType === 'tv'
-              ? getTVDetails(row.tmdbId)
-              : getMovieDetails(row.tmdbId),
-          `${prefix} fetch`,
-        );
+        const details = row.mediaType === 'tv'
+          ? await getTVDetails(row.tmdbId)
+          : await getMovieDetails(row.tmdbId);
 
         if (args.dryRun) {
           const patch = predictPatch(row, details);
@@ -206,11 +187,11 @@ async function main() {
           }
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (/404/.test(msg)) {
+        if (err instanceof TmdbHttpError && err.status === 404) {
           stats.tmdb404++;
           console.warn(`${prefix} tmdb 404 — skipping`);
         } else {
+          const msg = err instanceof Error ? err.message : String(err);
           stats.errored++;
           console.error(`${prefix} error: ${msg}`);
         }
@@ -240,7 +221,7 @@ async function main() {
   }
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     console.error('[backfill-cast-and-creators] fatal:', err);
     process.exit(1);
