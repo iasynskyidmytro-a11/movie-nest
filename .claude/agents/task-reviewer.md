@@ -64,10 +64,11 @@ Check the change in each of these directions.
 - Failure paths and recovery, by § 15: a flag set when the operation
   failed, an upstream 404 with no way back, a state with no way out, a
   recovery path that cannot be reached.
-- Tests: a risk the change brings and no test covers, a significant path
-  left out, a test that cannot fail or answers its own expectation, a
-  test at the wrong level or a copy of an existing one, a check weakened
-  or skipped, an `it.todo` nobody agreed to.
+- Tests: a real risk the change brings and no test covers (`AGENTS.md`,
+  "Tests": not every change needs one), a significant path left out, a
+  test that cannot fail or answers its own expectation, a test at the
+  wrong level or a copy of an existing one, a check weakened or skipped,
+  an `it.todo` nobody agreed to.
 - Documentation, for what the diff touches and no further: a document the
   change made untrue, a new description beside the old one instead of in
   its place, a fact now described in two places, a new document without a

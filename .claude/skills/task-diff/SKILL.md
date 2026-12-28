@@ -52,7 +52,8 @@ too, and a renamed one under both of its names. Run it as one command:
 ```bash
 (
   set -euo pipefail
-  cd "$(git rev-parse --show-toplevel)"
+  top=$(git rev-parse --show-toplevel)
+  cd "$top"
   files=(
     'path/of a/changed file'
   )
@@ -79,21 +80,78 @@ too, and a renamed one under both of its names. Run it as one command:
     --no-ext-diff --no-textconv --no-color --full-index -M "$base" -- \
     "${files[@]}" "${new[@]}" > "$tmp/diff"
   [ -s "$tmp/diff" ] || stop "the diff is empty"
-  # The hook gets the diff as two new files, so that it also sees what was
-  # removed. One is the diff as it is. In the other the lines stand without the
-  # sign in front and without the mark that excuses a line, as both can hide a
-  # secret from a rule. A NUL would make a file binary, and the hook skips it.
+  # The text to check holds the diff twice, so that what was removed is looked at
+  # as well: first without the sign in front of a line and without the mark that
+  # excuses one, as both can hide a secret from a rule, then as it is. A NUL would
+  # make a file binary, and the hook skips it.
   tr -d '\000' < "$tmp/diff" > "$tmp/plain"
-  LC_ALL=C sed 's/^[-+ ]//; s/gitleaks:allow/gitleaks_allow/g' "$tmp/plain" > "$tmp/bare"
-  git read-tree HEAD
-  for f in bare plain; do
-    git update-index --add --cacheinfo "100644,$(git hash-object -w --stdin < "$tmp/$f"),$f.diff"
-  done
-  n=$(wc -l < "$tmp/diff" | tr -d ' ')
-  [ "$(git diff --cached --numstat)" = "$n"$'\t0\tbare.diff\n'"$n"$'\t0\tplain.diff' ] ||
+  LC_ALL=C sed 's/^[-+ ]//; s/gitleaks:allow/gitleaks_allow/g' "$tmp/plain" > "$tmp/text"
+  cat "$tmp/plain" >> "$tmp/text"
+  n=$(wc -l < "$tmp/plain" | tr -d ' ')
+  # A Git folder without a commit around the same files: every line is new there.
+  mail=$(git config user.email) || stop "no user.email"
+  export GIT_DIR="$tmp/git" GIT_WORK_TREE="$top"
+  git init -q
+  git config user.email "$mail"
+  # scan <rules> <list of names>: what the rules find in the text under each name -
+  # the name, the rule and the place, never the value.
+  printf '{{range .}}{{.File}}\t{{.RuleID}}\t{{.StartLine}}\t{{.EndLine}}\t{{.StartColumn}}\t{{.EndColumn}}\n{{end}}' > "$tmp/form"
+  scan() {
+    rm -f "$GIT_INDEX_FILE" "$tmp/report"
+    sed "s/^/100644 $text"$'\t/' "$2" | git update-index --add --index-info
+    internal/guard/bin/gitleaks.exe git --pre-commit --staged --redact --no-banner --no-color \
+      --exit-code 0 --config "$1" --report-format template --report-template "$tmp/form" \
+      --report-path "$tmp/report" "$top" 2> "$tmp/log" || stop "gitleaks could not run"
+    grep -q 'leaks found' "$tmp/log" && ! grep -q ' ERR \| FTL ' "$tmp/log" || stop "gitleaks could not read the diff"
+    LC_ALL=C sort "$tmp/report"
+  }
+  text=$(git hash-object -w --stdin < "$tmp/text")
+  echo check.diff > "$tmp/names"
+  scan internal/guard/gitleaks.toml "$tmp/names" > "$tmp/found"
+  : > "$tmp/accepted"
+  if [ -s "$tmp/found" ]; then
+    # The same findings under the name of the file whose lines they stand in. A
+    # renamed file, or a name that Git escapes, gives none.
+    LC_ALL=C awk -F'\t' -v OFS='\t' -v n="$n" '
+      FILENAME == ARGV[1] {
+        if (/^diff --git /) {
+          both = substr($0, 12); name = substr(both, 3, (length(both) - 5) / 2)
+          file[++i] = both == "a/" name " b/" name ? name : ""
+        }
+        at[FNR] = i; next
+      }
+      {
+        first = ($3 - 1) % n + 1; last = ($4 - 1) % n + 1; name = file[at[first]]
+        if (last - first == $4 - $3 && at[first] == at[last] && name != "") { $1 = name; print }
+      }' "$tmp/plain" "$tmp/found" | LC_ALL=C sort > "$tmp/named"
+    cut -f1 "$tmp/named" | LC_ALL=C sort -u > "$tmp/names"
+    # An exception of .gitleaks.toml accepts a finding when the public rules pass
+    # it under that name, and find it there without the exceptions of that file.
+    # What a built-in exception passes is found by neither and is not accepted. One
+    # finding that is not accepted, and all of the text stays without a name.
+    awk '/^\[/ { ours = /allowlist/ } !ours' .gitleaks.toml > "$tmp/strict.toml"
+    scan "$tmp/strict.toml" "$tmp/names" > "$tmp/strict"
+    scan .gitleaks.toml "$tmp/names" > "$tmp/public"
+    LC_ALL=C comm -12 "$tmp/named" "$tmp/strict" | LC_ALL=C comm -23 - "$tmp/public" > "$tmp/accepted"
+    [ "$(wc -l < "$tmp/accepted")" -eq "$(wc -l < "$tmp/found")" ] || : > "$tmp/accepted"
+  fi
+  # The hook gets every line: an accepted one under the name of its file, all
+  # others without a name.
+  { echo check.diff; cut -f1 "$tmp/accepted" | LC_ALL=C sort -u; } > "$tmp/names"
+  LC_ALL=C awk -F'\t' -v part="$tmp/part" '
+    FILENAME == ARGV[1] { number[$0] = FNR; next }
+    FILENAME == ARGV[2] { for (l = $3; l <= $4; l++) own[l] = number[$1]; next }
+    { print > (part (FNR in own ? own[FNR] : 1)) }' "$tmp/names" "$tmp/accepted" "$tmp/text"
+  rm -f "$GIT_INDEX_FILE"
+  i=0
+  while IFS= read -r name; do
+    i=$((i + 1))
+    git update-index --add --cacheinfo "100644,$(git hash-object -w --stdin < "$tmp/part$i"),$name"
+  done < "$tmp/names"
+  [ "$(git diff --cached --numstat | awk '{ a += $1; d += $2 } END { print a, d }')" = "$((2 * n)) 0" ] ||
     stop "the hook would not see every line"
   log=$(sh internal/guard/pre-commit 2>&1) || {
-    printf '%s\n' "$log" >&2
+    printf '%s\n' "$log" | awk -v n="$n" '/^Line:/ && $2 > n { $2 -= n } 1' >&2
     case "$log" in *Line:*) grep -an '^diff --git ' "$tmp/diff" >&2 ;; esac
     stop "the commit hook refused the diff or could not run"
   }
@@ -101,6 +159,7 @@ too, and a renamed one under both of its names. Run it as one command:
   mv "$tmp/diff" "$out" || { rm -f "$out"; stop "the file cannot be written"; }
   echo "$out: $(grep -ac '^diff --git ' "$out") files, base $base"
   grep -a '^Binary files ' "$out" || true
+  cut -f1,2 "$tmp/accepted" | sort -u | sed 's/^/accepted by .gitleaks.toml: /'
 )
 ```
 
@@ -128,9 +187,10 @@ Name the rule and the file - the number of the line is that of the diff, the
 list below it says where each file begins -, never the value. The hook does not
 say where a private string stands: report that and do not look for it.
 
-A made-up value that is accepted under its own path is refused here too, as the
-diff has another path. That is accepted: do not dismiss a finding, and do not
-offer to leave a file of the task out for it. A review needs the whole change.
+A made-up value passes only where an exception of `.gitleaks.toml` accepts it:
+that value in that file. In any other file, and in a file that the change
+renames, it is refused. Do not dismiss a finding, and do not offer to leave a file
+of the task out for it. A review needs the whole change.
 
 ## 4. The report
 
@@ -139,5 +199,7 @@ offer to leave a file of the task out for it. A review needs the whole change.
 - the number of files in it, and the binary ones, of which it holds the name
   alone;
 - what was left out, each with its reason;
+- the made-up values that `.gitleaks.toml` accepts, by file and rule, as the
+  command lists them;
 - the result of the check: what the hook refused, or that it found nothing its
   rules and its list know - not that the diff holds no secret.
