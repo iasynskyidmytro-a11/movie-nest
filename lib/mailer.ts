@@ -453,7 +453,10 @@ export async function sendEmail(options: MailOptions): Promise<void> {
     try {
         sending = nodemailer.createTransport(oneConnectionTransport(settings, progress)).sendMail({
             from,
-            to: options.to,
+            // An address object, not a string: a string is read as a mail
+            // header, which can hold a list or a display name. One address or
+            // none - the library refuses the send before it connects.
+            to: { name: "", address: options.to },
             subject: options.subject,
             text: options.text,
             html: options.html,

@@ -12,6 +12,7 @@ import {
     GOOGLE_PENDING_TTL_MS,
 } from "@/lib/auth/google-pending";
 import { buildDeleteToken } from "@/lib/auth/delete-token";
+import { readEmailAddress } from "@/lib/email-address";
 
 const SUB   = "108123456789012345678";
 const EMAIL = "me@company.example";
@@ -39,6 +40,15 @@ describe("pending Google token", () => {
 
         expect(verifyGooglePendingToken(token, EMAIL)).toBe(SUB);
         expect(verifyGooglePendingToken(token, "  ME@Company.Example ")).toBe(SUB);
+    });
+
+    it.each([
+        ["an accent as a character of its own", "jose\u0301@company.example"],
+        ["an international domain",             "me@xn--e1aybc.example"],
+    ])("the address as Google gives it and as the form reads it are one mailbox: %s", (_what, email) => {
+        const token = buildGooglePendingToken(SUB, email);
+
+        expect(verifyGooglePendingToken(token, readEmailAddress(email)!)).toBe(SUB);
     });
 
     it("is worthless for any other mailbox", () => {

@@ -482,6 +482,8 @@ describe("sign-in email: the limit per address sees one mailbox behind its many 
         ["Proton (the older domain)", (i: number) => `victim+tag${i}@protonmail.com`],
         ["Fastmail", (i: number) => `victim+${i}@fastmail.com`],
         ["Gmail - tags and dots", (i: number) => `v.i.c${".".repeat(i % 2)}tim+${i}@gmail.com`],
+        ["Gmail - the domain in look-alike letters", (i: number) => `victim+${i}@${["gmail.com", "ｇmail.com", "gｍail.com", "g\u200bmail.com", "googlemail.com", "ｇooglemail.com", "GMAIL.com"][i]}`],
+        ["an international domain", (i: number) => ["victim@тест.example", "victim@xn--e1aybc.example", "victim@ТЕСТ.example", "victim@те\u200bст.example", "victim@те\u00adст.example", "VICTIM@XN--E1AYBC.example", "victim@тес\u2060т.example"][i]],
     ])("%s: five spellings are sent, the sixth is refused - from another network address too", async (_provider, spelling) => {
         for (let i = 0; i < 5; i++) expect((await ask(spelling(i))).status).toBe(200);
 
@@ -498,6 +500,17 @@ describe("sign-in email: the limit per address sees one mailbox behind its many 
 
         expect((await ask("victim@proton.me", OTHER)).status).toBe(429);
         expect((await ask("VICTIM@Proton.me", OTHER)).status).toBe(429);
+    });
+
+    it("what makes one address look like many - a comment, a list, a display name - is no address: 400 until the network address has used up its ten, and the address pays for none", async () => {
+        const spellings = [0, 1, 2].flatMap((i) => [`victim@example.com(${i})`, `(${i})victim@example.com`, `victim@example.com,x.${i}`, `x${i}<victim@example.com>`]);
+        for (const spelling of spellings.slice(0, 10)) expect((await ask(spelling)).status).toBe(400);
+        for (const spelling of spellings.slice(10)) expect((await ask(spelling)).status).toBe(429);
+        expect((await ask("victim@example.com")).status).toBe(429);
+        expect(requestEmailSignIn).not.toHaveBeenCalled();
+
+        for (let i = 0; i < 5; i++) expect((await ask("victim@example.com", OTHER)).status).toBe(200);
+        expect((await ask("victim@example.com", OTHER)).status).toBe(429);
     });
 
     it("the email is still issued for the address exactly as it was typed - the limit's form is not the account's", async () => {

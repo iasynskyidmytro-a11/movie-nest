@@ -199,7 +199,7 @@ describe("only the part of the mail library that its documentation describes", (
     it("a new MAJOR version of the mail library is a reason to stop: read 'Updating nodemailer' in AUTH_AND_SECURITY.md, then change the number here", () => {
         const { version } = JSON.parse(fs.readFileSync(path.join(process.cwd(), "node_modules/nodemailer/package.json"), "utf8")) as { version: string };
 
-        expect(Number(version.split(".")[0])).toBe(10);
+        expect(Number(version.split(".")[0])).toBe(11);
     });
 });
 

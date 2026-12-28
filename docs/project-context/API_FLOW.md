@@ -163,8 +163,10 @@ contracts between the client and the server.
 
 - **Asking for a sign-in email** (`POST /api/email-signin/request`)
   signs nobody in and answers `200 { ok: true }` identically whether or
-  not the address has an account. `callbackUrl` is kept only if it is a
-  path on this site. A mail failure is `502`, the same answer for every
+  not the address has an account. `email` is ONE plain address, in any
+  script; a list, a display name, a comment or anything else a mail header
+  may hold is a `400`, like a body over 16 KB. `callbackUrl` is kept only
+  if it is a path on this site. A mail failure is `502`, the same answer for every
   kind of failure.
 - **Redeeming the code or the link** is not a route of ours: it is
   NextAuth's callback, reached through `signIn("email-code", ...)`. On

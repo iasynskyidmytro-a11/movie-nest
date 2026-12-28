@@ -211,6 +211,16 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
 - **The limits' form of an email address is not the account's** -
   `emailLimitKey()` is only the `id` of a request limit; accounts are
   found, created and linked by `normalizeEmail()`. → `lib/email-limit-key.ts`
+- **An address typed by a person passes `readEmailAddress()` first** - before
+  it is normalized, looked up, counted by a limit per address or mailed. The
+  mail library reads a string as a mail header (a list, a display name, a
+  comment), so anything but one plain address could be stored as one mailbox
+  and delivered to another. The address that Google gives does not pass it:
+  what protects its mail is that every recipient goes to the library as an
+  address object. → `lib/email-address.ts`, `sendEmail()` in `lib/mailer.ts`
+- **Prisma's `mode: "insensitive"` is ILIKE and escapes nothing**, `equals`
+  included: `_` and `%` in the value match any characters. A search by an
+  address escapes them. → `sameAddress` in `lib/auth/email-signin.ts`
 - **Only fixed names leave a sign-in for the browser** - NextAuth sends
   on the message of whatever `authorize` or the `signIn` callback
   throws. `authorize` throws `SignInRefusal` with a known name; the
@@ -244,6 +254,8 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   `NODE_EXTRA_CA_CERTS`, never by switching a check off.
 - **One connection, one message** - no `pool`, no reuse, no retry of a
   send.
+- **The recipient is handed over as an address object**, never as a string:
+  the library then takes one address or refuses the send.
 - **An attempt is given back only on `recipientNeverSent`**, never on an
   error's code, `outcome` or `command`: with PIPELINING a refusal "at
   MAIL FROM" comes after the recipient was sent. After an "uncertain"

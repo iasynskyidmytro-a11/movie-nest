@@ -37,8 +37,10 @@ const PLUS_TAG_DOMAINS: ReadonlySet<string> = new Set([
 
 export function emailLimitKey(raw: string): string {
     // Never finer than the account's own form: lower case, and for Gmail
-    // the tag and the dots already gone.
-    const normalized = normalizeEmail(raw);
+    // the tag and the dots already gone. An accented letter in one character
+    // or in two (NFC, NFD) is one limit, although not one account: a mail
+    // server is advised to take both for the same mailbox (RFC 6530, 10.1).
+    const normalized = normalizeEmail(raw).normalize("NFC");
     const at = normalized.lastIndexOf("@");
     if (at <= 0) return normalized;
 

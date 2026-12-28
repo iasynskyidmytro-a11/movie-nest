@@ -61,6 +61,10 @@
   - `EAUTH 535 ...` - the mail server refuses our credentials;
   - `EENVELOPE 5xx at MAIL FROM` - it refuses us as a sender (a quota
     used up looks like this); `... at RCPT TO` - that one recipient;
+  - `EENVELOPE at API` - the mail library itself refused an address before
+    it connected. On every send: `FROM_EMAIL` is not `address` or
+    `Name <address>` (quotes that became a part of the value, for example).
+    For one account: its stored address is not one plain address;
   - `ETIMEDOUT CONNECT_TIMEOUT` / `GREETING_TIMEOUT`, `ESOCKET
     ECONNREFUSED` - it cannot be reached;
   - `ESOCKET DEPTH_ZERO_SELF_SIGNED_CERT`,
@@ -84,9 +88,9 @@
   greeting / upgrade time-outs, `ETLS`, `EAUTH`, anything `at EHLO` /
   `at STARTTLS`, `SMTP is not configured`. Not given back: a refusal in
   the greeting (`EPROTOCOL ... at CONN`), `at MAIL FROM`, `at RCPT TO`,
-  `at DATA`, `DEADLINE` (the whole send ran out of its 30 seconds), a
-  certificate or TLS code, every "(result unknown ...)". The limit per
-  network address counts every attempt either way.
+  `at DATA`, `EENVELOPE at API`, `DEADLINE` (the whole send ran out of
+  its 30 seconds), a certificate or TLS code, every "(result unknown
+  ...)". The limit per network address counts every attempt either way.
 - **Emailed code or link refused** - `signIn("email-code")` returns
   `EmailCodeInvalid`, `EmailCodeExpired` (10 minutes), `EmailCodeLocked`
   (5 tries per code, 15 per hour per address), `EmailLinkInvalid`,

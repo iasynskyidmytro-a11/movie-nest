@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readEmailAddress } from "@/lib/email-address";
 import { emailLimitKey } from "@/lib/email-limit-key";
 import { errorKind } from "@/lib/error-kind";
 import {
@@ -22,8 +23,6 @@ import {
     type SignInEmailLimitCode,
 } from "@/lib/retry-after";
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const HOUR_MS              = 60 * 60 * 1000;
 const REQUESTS_PER_IP      = 10;
 const REQUESTS_PER_ADDRESS = 5;
@@ -31,6 +30,9 @@ const REQUESTS_PER_ADDRESS = 5;
 // A request refused by the per-IP limit is read only to learn which address
 // it names (see POST) - and only when it is as small as a real one.
 const MAX_REFUSED_BODY_BYTES = 4096;
+// The most this route reads of any request: an address and a path on this
+// site need far less.
+const MAX_BODY_BYTES = 16 * 1024;
 
 // The caller's network address is worked out by `lib/client-ip.ts` (the one
 // place that does). It throws when no trustworthy address is there - which
@@ -39,12 +41,7 @@ const ipKey      = (request: Request): RateLimitKey => ipLimitKey("email-signin:
 // Counted under the form of the address the limits use (`emailLimitKey`):
 // for the providers that deliver `name+tag@` to `name@`, every such spelling
 // is one mailbox - and one limit. This is NOT how an account is found.
-const addressKey = (rawEmail: string): RateLimitKey => ({ scope: "email-signin:request:email", id: emailLimitKey(rawEmail) });
-
-const isEmail = (value: unknown): value is string =>
-    typeof value === "string" &&
-    value.length <= 254 &&                // RFC 5321 maximum
-    EMAIL_PATTERN.test(value.trim());
+const addressKey = (email: string): RateLimitKey => ({ scope: "email-signin:request:email", id: emailLimitKey(email) });
 
 /**
  * 429 with the waiting time, when there is one: `Retry-After` (whole
@@ -97,13 +94,28 @@ async function peekOrUnknown(key: RateLimitKey, limit: number): Promise<RateLimi
     }
 }
 
+/**
+ * The body as JSON; throws when it is not JSON or larger than
+ * `MAX_BODY_BYTES`. What arrives is counted, not what `Content-Length` says:
+ * a body sent in chunks announces no size.
+ */
+async function readJson(request: Request): Promise<unknown> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of request.body ?? []) {
+        size += chunk.byteLength;
+        if (size > MAX_BODY_BYTES) throw new Error("The body is too large");
+        chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
 /** The address named by a request the per-IP limit has already refused, or null. Never throws. */
 async function addressOfRefusedRequest(request: Request): Promise<string | null> {
     const length = Number(request.headers.get("content-length"));
     if (!Number.isFinite(length) || length <= 0 || length > MAX_REFUSED_BODY_BYTES) return null;
     try {
-        const email = ((await request.json()) as { email?: unknown } | null)?.email;
-        return isEmail(email) ? email : null;
+        return readEmailAddress(((await readJson(request)) as { email?: unknown } | null)?.email);
     } catch {
         return null;
     }
@@ -129,7 +141,9 @@ async function addressOfRefusedRequest(request: Request): Promise<string | null>
  *     the per-address limit then refuses: it stands between one caller and
  *     requests for many different addresses, so it has to see them all
  *     (the one deliberate exception to "a refused request counts nowhere").
- *  2. per address - only a request the per-IP limit has let through. A
+ *  2. per address - only a request the per-IP limit has let through and
+ *     that names ONE plain address (`readEmailAddress`; anything else is
+ *     answered 400 before it is normalized, looked up or mailed). A
  *     request refused by the per-IP limit never uses up the address it
  *     names (it is only looked at, with `peek`).
  *
@@ -169,19 +183,19 @@ export async function POST(request: Request) {
 
     let body: unknown;
     try {
-        body = await request.json();
+        body = await readJson(request);
     } catch {
         return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
-    const rawEmail = (body as { email?: unknown })?.email;
-    if (!isEmail(rawEmail)) {
+    const email = readEmailAddress((body as { email?: unknown } | null)?.email);
+    if (!email) {
         return NextResponse.json({ error: "Invalid email" }, { status: 400 });
     }
     const callbackUrl = safeCallbackUrl((body as { callbackUrl?: unknown })?.callbackUrl);
 
     try {
         // Caps how many emails one address can be sent, whoever asks.
-        const { verdict: perAddress, giveBack } = await consumeReturnable(addressKey(rawEmail), REQUESTS_PER_ADDRESS, HOUR_MS);
+        const { verdict: perAddress, giveBack } = await consumeReturnable(addressKey(email), REQUESTS_PER_ADDRESS, HOUR_MS);
         if (!perAddress.allowed) {
             // The per-IP limit has just counted this request, possibly as
             // its last one: the later of the two is the honest time.
@@ -192,7 +206,7 @@ export async function POST(request: Request) {
         }
 
         const result = await requestEmailSignIn(
-            rawEmail,
+            email,
             appBaseUrl(),
             callbackUrl,
         );
@@ -209,7 +223,7 @@ export async function POST(request: Request) {
                 : latestRetryAfterMs([
                     { allowed: false, retryAfterMs: lockMs },
                     await peekOrUnknown(ip, REQUESTS_PER_IP),
-                    await peekOrUnknown(addressKey(rawEmail), REQUESTS_PER_ADDRESS),
+                    await peekOrUnknown(addressKey(email), REQUESTS_PER_ADDRESS),
                 ]);
             return tooMany("too_many_wrong_codes", waitMs);
         }

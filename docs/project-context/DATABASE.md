@@ -313,9 +313,10 @@ is only what they leave out.
 
 ### `User` and `Account`
 
-- `emailNormalized` is the **primary auth lookup** (lowercase, Gmail
-  dots and `+tag` stripped - `lib/utils.ts → normalizeEmail`); raw
-  `email` is a fallback for rows from before normalization.
+- `emailNormalized` is the **primary auth lookup** (lowercase, the domain
+  in its ASCII form, Gmail dots and `+tag` stripped -
+  `lib/utils.ts → normalizeEmail`); raw `email` is a fallback for rows
+  from before normalization.
 - `emailVerified` - when the address was proven to belong to the user.
   Set at creation: by the first sign-in with an emailed code / link, or
   by a first Google sign-in on an address Google hosts. A row where it
