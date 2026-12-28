@@ -9,12 +9,13 @@ import { formatRevenue } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
-// Ten tiles filling one screen at full width (lg+), bigger for a higher place:
+// Ten tiles filling one screen at full width, bigger for a higher place:
 // #1 a 6-column frame with overview and buttons always shown, #2 a tall
 // poster, #3 / #4 stacked frames, #5-#10 posters in the bottom row. That row
 // is 1.516 times an upper one, which makes these tiles 2:3 on a 2K screen.
-// Below `min-h` the page scrolls instead of squeezing tiles. Below lg: two
-// columns, #1 across both, the rest 2:3 posters.
+// Below `min-h` the page scrolls instead of squeezing tiles. A class that an
+// `lg:` one beside it replaces is for a page narrower than 1024px, which
+// AppShell never is.
 //
 // Each tile binds to the MediaStatusStore, so an add anywhere repaints just
 // that tile. Buttons (Planned before Nest, as in the details window) other
@@ -211,9 +212,9 @@ function MosaicTile({
     'inline-flex items-center gap-1.5 rounded-lg font-bold text-white backdrop-blur-sm ring-1 ring-inset transition-colors active:scale-95 disabled:opacity-60 disabled:cursor-wait ' +
     (size === 'hero' ? 'h-9 px-4 text-sm' : 'h-8 px-3 text-xs');
 
-  // #1 shows the frame everywhere; #3 and #4 only from lg (a 2:3 tile below
-  // it takes the poster); the rest - the poster. No frame: the poster.
-  const imgSrc = size === 'hero' ? frame ?? poster : poster ?? frame;
+  // The wide tiles, #1, #3 and #4, show the frame, the rest the poster. Without
+  // the one a tile takes the other.
+  const imgSrc = size === 'hero' || size === 'wide' ? frame ?? poster : poster ?? frame;
 
   return (
     <li className={`relative ${PLACEMENT[rank] ?? POSTER_PLACEMENT}`}>
@@ -234,18 +235,17 @@ function MosaicTile({
         className="group absolute inset-0 isolate overflow-hidden rounded-xl bg-gray-100 dark:bg-zinc-950 cursor-pointer ring-1 ring-gray-200 dark:ring-zinc-800/80 shadow-sm hover:shadow-xl hover:ring-2 hover:ring-indigo-400 dark:hover:ring-amber-400/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-amber-400 transition-all duration-300"
       >
         {imgSrc ? (
-          <picture>
-            {size === 'wide' && frame && <source media="(min-width: 1024px)" srcSet={frame} />}
-            <img
-              src={imgSrc}
-              alt=""
-              loading={rank <= 4 ? 'eager' : 'lazy'}
-              decoding="async"
-              className={`absolute inset-0 -z-10 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04] ${
-                size === 'tall' || size === 'poster' ? 'object-top' : 'object-[center_25%]'
-              }`}
-            />
-          </picture>
+          // Raw <img>: TMDb's CDN already serves the size that is asked for.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imgSrc}
+            alt=""
+            loading={rank <= 4 ? 'eager' : 'lazy'}
+            decoding="async"
+            className={`absolute inset-0 -z-10 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04] ${
+              size === 'tall' || size === 'poster' ? 'object-top' : 'object-[center_25%]'
+            }`}
+          />
         ) : (
           <div className="absolute inset-0 -z-10 flex items-center justify-center text-gray-300 dark:text-zinc-700">
             <Film className="h-10 w-10" />

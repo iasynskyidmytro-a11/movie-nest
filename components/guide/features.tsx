@@ -3,7 +3,10 @@ import { Caption, GoodToKnow, Item, Items, Row, Section, SectionHead, SHOT, UNDE
 import type { GuidePictureName } from "@/lib/guide-pictures";
 import { cn } from "@/lib/utils";
 
-/** A picture that fills its column, and what a phone shows of the same screen. */
+/**
+ * A picture that fills its column. The narrow one is for a page narrower than 640px, which
+ * AppShell never is.
+ */
 function Screen({ name, narrow, alt }: { name: GuidePictureName; narrow: GuidePictureName; alt: string }) {
     return (
         <>

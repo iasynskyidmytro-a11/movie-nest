@@ -30,7 +30,6 @@ export const POSTER_COLUMN_FIXED = 'w-[var(--poster-w)]';
 // 47rem that begins sooner. Beside two rows: SECOND_ROW in backdrop-frames.tsx.
 // Measure again after changing what stands above or under the poster, or in the
 // cards.
-// Below 640px of window the poster stands under the text (media-details.tsx).
 export const POSTER_COLUMN =
   'w-[min(var(--poster-w),100%)] sm:w-[max(min(var(--poster-w),42%),min(497px,100%_-_42rem,var(--pane-h)_-_47rem))]';
 

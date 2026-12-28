@@ -49,8 +49,9 @@ export function SectionHead({ id, where, lead }: { id: GuideSectionId; where?: s
 
 /**
  * Text and picture side by side, the picture in the wider column: on the right, or with `flip`
- * on the left. In a narrow window they stand in one column, the picture between the heading and
- * the rest of the text - with `textFirst` after all of it.
+ * on the left. On a page narrower than 1024px, which AppShell never is, they stand in one
+ * column, the picture between the heading and the rest of the text - with `textFirst` after all
+ * of it.
  */
 export function Row({ head, visual, children, flip = false, textFirst = false }: {
     head: ReactNode;

@@ -347,8 +347,7 @@ the Top 100 pane and in the DeepDive window.
 
 - **The title** is in the font of the system, 32px, and 27px on
   screens up to 1080px tall. A long title gets smaller, by up to 3/8, to
-  keep to two lines where it can. On a phone the frame switcher stands
-  under it.
+  keep to two lines where it can.
 - **Content**: a header with the title, the tagline and one line of
   facts (rating · year · type · runtime, or the number of seasons); a
   row of chips - Trailer, IMDb, Top 10, Franchise, More like this; then
@@ -805,12 +804,15 @@ When a change makes a text or a picture of the guide untrue: `AGENTS.md`,
 
 **The pictures** show real components of the app with a made-up library, nobody's own.
 Like those of the home page they hold the interface alone and are see-through where a
-poster or a frame belongs. There is one for each theme, and a phone gets a part of the
-screen on which the letters can still be read; a browser loads those of its own theme and
-width only. The files in `components/guide/pictures/` and `lib/guide-pictures.ts`, which
-says where the images and the numbers lie, are written together by one script that takes
-them from the present components. It needs no server and no database, is kept outside
-this repository, and is run by hand when the screens it shows have changed.
+poster or a frame belongs. There is one for each theme, and a browser loads those of its
+own theme only. A phone shows the wide pictures scaled down, like every page after sign-in
+(`docs/ARCHITECTURE_DECISIONS.md`, "The pages after sign-in are made for a desktop"). The
+narrow ones, with a part of the screen on which the letters can still be read on a phone,
+are shown in no window; they are kept for a layout for narrow screens. The files in
+`components/guide/pictures/` and `lib/guide-pictures.ts`, which says where the images and
+the numbers lie, are written together by one script that takes them from the present
+components. It needs no server and no database, is kept outside this repository, and is run
+by hand when the screens it shows have changed.
 
 ### The images of the User Guide
 

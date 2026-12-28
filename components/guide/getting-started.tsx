@@ -115,7 +115,10 @@ function Adding() {
     );
 }
 
-/** The bar above a list on a phone: control by control, so that it wraps as in the app. */
+/**
+ * The bar above a list, control by control, so that it wraps as in the app: for a page
+ * narrower than 640px, which AppShell never is.
+ */
 function PickBar() {
     return (
         <div

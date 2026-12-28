@@ -49,7 +49,8 @@ export function Step1Pick({ onPick }: { onPick: (files: FileList) => void }) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center [@media(max-height:1080px)]:justify-start px-8 pt-8 pb-[12rem] gap-12 text-center">
       {/* All three steps use the accent palette: they show the whole path
-          ahead, not "current vs done". Arrows point down on narrow screens. */}
+          ahead, not "current vs done". Arrows point down on a page narrower
+          than 768px, which AppShell never is. */}
       <ol className="flex flex-col md:flex-row items-stretch justify-center gap-3 md:gap-0 w-full">
         <PathStep
           number={1}

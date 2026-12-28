@@ -63,9 +63,8 @@ function isSessionList(body: unknown): body is { count: number; sessions: Sessio
     return typeof candidate?.count === "number" && Array.isArray(candidate.sessions);
 }
 
-// On a phone-width screen the buttons are taller than the usual small
-// button: the app is drawn at a reduced scale there, and the small size
-// comes out too low for a finger.
+// The taller size is for a page narrower than 640px, which AppShell never is:
+// the usual small button is too low for a finger there.
 const TOUCH_HEIGHT = "h-11 sm:h-9";
 
 // Up to this many sessions are simply shown. With more, the list is as high
