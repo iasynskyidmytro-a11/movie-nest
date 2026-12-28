@@ -21,6 +21,7 @@ loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../../lib/create-prisma-client';
 import { getCollectionWithRefresh } from '../../lib/movie-collection-service';
+import { runTmdbInBackground } from '../../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
@@ -253,7 +254,7 @@ async function main() {
   }
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     console.error('[backfill-collection] fatal:', err);
     process.exitCode = 1;

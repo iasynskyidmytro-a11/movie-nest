@@ -19,7 +19,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { prisma } from '@/lib/prisma';
-import { fetchMovieChanges, fetchTvChanges } from '@/lib/tmdb';
+import { fetchMovieChanges, fetchTvChanges, runTmdbInBackground } from '@/lib/tmdb';
 import {
   refreshMediaItem,
   type MediaTypeKey,
@@ -326,7 +326,7 @@ async function main() {
 // Auto-run only when executed directly (not when imported by tests).
 // Vitest sets process.env.VITEST=true automatically.
 if (!process.env.VITEST) {
-  main()
+  runTmdbInBackground(main)
     .catch((err: unknown) => {
       console.error('[refresh-from-changes] FATAL:', err instanceof Error ? err.message : err);
       process.exit(1);

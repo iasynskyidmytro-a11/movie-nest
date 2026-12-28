@@ -17,7 +17,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local', quiet: true });
 
 import { GUIDE_IMAGE_NAMES, readGuideImages } from '../lib/guide-images';
-import { fetchMediaImages } from '../lib/tmdb';
+import { fetchMediaImages, runTmdbInBackground } from '../lib/tmdb';
 import type { TmdbImages } from '../types/tmdb';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   if (chosen.length > 0) console.error(`The first choice of TMDB, to be looked at in the guide: ${chosen.join(', ')}.`);
 }
 
-main().catch((err: unknown) => {
+runTmdbInBackground(main).catch((err: unknown) => {
   console.error('[guide-images] no text:', err instanceof Error ? err.message : err);
   process.exitCode = 1;
 });

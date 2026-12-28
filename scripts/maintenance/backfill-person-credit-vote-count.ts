@@ -21,6 +21,7 @@ loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../../lib/create-prisma-client';
 import { refreshPersonCache } from '../../lib/person-cache';
+import { runTmdbInBackground } from '../../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
@@ -138,7 +139,7 @@ async function main() {
   console.log(`  duration: ${durationMin} min`);
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     // Global failure only (e.g. the initial query threw). Per-person
     // failures are handled inside the loop and do not reach here.

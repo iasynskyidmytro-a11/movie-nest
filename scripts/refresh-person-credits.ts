@@ -4,6 +4,7 @@ loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
 import { refreshPersonCache } from '../lib/person-cache';
+import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient();
 
@@ -52,7 +53,7 @@ async function main() {
   console.log(`Errors:              ${errors}`);
 }
 
-main()
+runTmdbInBackground(main)
   .catch((e: unknown) => {
     console.error('FATAL', e);
     process.exit(1);

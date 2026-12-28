@@ -8,7 +8,7 @@ import {
   findTmdbMovieMatch,
   getOrCreateMediaItem,
 } from '@/lib/media-item-service';
-import { TmdbHttpError } from '@/lib/tmdb';
+import { TmdbHttpError, TmdbTimeoutError } from '@/lib/tmdb';
 import { prisma } from '@/lib/prisma';
 import { noStore } from '@/lib/no-store';
 
@@ -420,8 +420,12 @@ function friendlyErrorMessage(err: unknown): string {
   if (err instanceof TmdbHttpError) {
     return 'TMDB lookup failed. The remote service may be rate-limited or down.';
   }
+  if (err instanceof TmdbTimeoutError) {
+    return 'TMDB did not answer in time. Try again later.';
+  }
   if (err instanceof Error) {
-    if (/fetch failed|network|ENOTFOUND|ECONNREFUSED/i.test(err.message)) {
+    // `terminated` is what Node's fetch says of an answer cut off in the middle.
+    if (/fetch failed|terminated|network|ENOTFOUND|ECONNREFUSED/i.test(err.message)) {
       return 'Network error reaching TMDB.';
     }
   }

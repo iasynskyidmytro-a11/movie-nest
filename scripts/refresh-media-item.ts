@@ -14,6 +14,7 @@ loadDotenv({ path: '.env.local' });
 
 import { prisma } from '@/lib/prisma';
 import { refreshMediaItem, type MediaTypeKey } from '@/lib/media-item-service';
+import { runTmdbInBackground } from '@/lib/tmdb';
 
 type Resolved = { tmdbId: number; mediaType: MediaTypeKey };
 
@@ -134,7 +135,7 @@ async function main() {
   console.log(`✅ Done. ${changedCount} field(s) updated.`);
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     console.error('ERROR:', err instanceof Error ? err.message : err);
     process.exit(1);

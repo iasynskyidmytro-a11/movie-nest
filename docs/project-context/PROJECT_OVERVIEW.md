@@ -68,9 +68,11 @@ routes enforce the same origin (`lib/request-security.ts`,
 ## TMDb
 
 - **One client.** `lib/tmdb.ts` wraps every outbound call with a
-  429-aware retry, exponential backoff with jitter and a process-wide
-  semaphore (`TMDB_MAX_CONCURRENCY`, default 4), so a transient TMDb
-  problem does not reach the user as an error.
+  429-aware retry, exponential backoff with jitter, a process-wide
+  semaphore (`TMDB_MAX_CONCURRENCY`, default 4) and a time limit, so a
+  transient TMDb problem does not reach the user as an error, and a TMDb
+  that does not answer does not keep them waiting. The limits and their
+  reasons: `docs/ARCHITECTURE_DECISIONS.md`, "TMDb client".
 - **One process.** That semaphore, the sharing of requests already in
   flight and the in-memory caches (trending, the people leaderboard)
   assume one long-lived instance - the reason for the

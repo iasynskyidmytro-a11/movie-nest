@@ -29,6 +29,7 @@ import {
   getTVVideos,
   fetchMediaImages,
   TmdbHttpError,
+  TmdbTimeoutError,
 } from '@/lib/tmdb';
 
 // Minimal "valid TMDb response" shapes — enough to satisfy the field
@@ -218,10 +219,13 @@ describe('refreshMediaItem', () => {
       expect(prisma.mediaItem.update).not.toHaveBeenCalled();
     });
 
-    it('throws on network errors without writing to DB', async () => {
-      vi.mocked(getMovieDetails).mockRejectedValue(new TypeError('fetch failed'));
+    it.each([
+      ['a network error',            new TypeError('fetch failed')],
+      ['no answer from TMDb in time', new TmdbTimeoutError(15_000, '/movie/550')],
+    ])('%s: thrown on without writing to DB', async (_what, failure) => {
+      vi.mocked(getMovieDetails).mockRejectedValue(failure);
 
-      await expect(refreshMediaItem(550, 'movie')).rejects.toThrow('fetch failed');
+      await expect(refreshMediaItem(550, 'movie')).rejects.toBe(failure);
       expect(prisma.mediaItem.update).not.toHaveBeenCalled();
     });
 

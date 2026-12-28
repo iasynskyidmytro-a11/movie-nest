@@ -28,7 +28,7 @@ vi.mock('@/lib/tmdb-image', () => ({
 import type { MediaItem } from '@prisma/client';
 import { getPostersForMediaItem, getWatchProvidersForMediaItem } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
-import { fetchMediaImages, fetchWatchProviders, TmdbHttpError } from '@/lib/tmdb';
+import { fetchMediaImages, fetchWatchProviders, TmdbHttpError, TmdbTimeoutError } from '@/lib/tmdb';
 
 const findUnique = vi.mocked(prisma.mediaItem.findUnique, { partial: true });
 const update     = vi.mocked(prisma.mediaItem.update);
@@ -188,6 +188,14 @@ describe.each(LOADERS)('$name', ({
     askTmdb.mockRejectedValue(new TmdbHttpError(status, '/movie/550'));
 
     await expect(load(550, 'movie')).rejects.toMatchObject({ name: 'TmdbHttpError', status });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('no answer from TMDb in time: thrown on, a stale row keeps its value and its date', async () => {
+    findUnique.mockResolvedValue(rowWith(cached, daysAgo(staleDays)));
+    askTmdb.mockRejectedValue(new TmdbTimeoutError(15_000, '/movie/550'));
+
+    await expect(load(550, 'movie')).rejects.toBeInstanceOf(TmdbTimeoutError);
     expect(update).not.toHaveBeenCalled();
   });
 

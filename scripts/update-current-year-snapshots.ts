@@ -14,6 +14,7 @@ loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
 import { buildYearSnapshot, type RankingSort } from '../lib/ranking-service';
+import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
@@ -89,7 +90,7 @@ async function main() {
   process.exit(0);
 }
 
-main().catch(async (e: unknown) => {
+runTmdbInBackground(main).catch(async (e: unknown) => {
   console.error('Ranking refresh failed:', e instanceof Error ? e.message : e);
   await prisma.$disconnect();
   process.exit(1);

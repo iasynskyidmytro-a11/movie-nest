@@ -41,7 +41,7 @@ vi.mock('@/lib/prisma', () => ({
 import { POST } from '@/app/api/movies/bulk-import/route';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
-import { searchMovieByTitle, searchTvByTitle, TmdbHttpError } from '@/lib/tmdb';
+import { searchMovieByTitle, searchTvByTitle, TmdbHttpError, TmdbTimeoutError } from '@/lib/tmdb';
 import { getOrCreateMediaItem, findMovieByTitleYear } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
@@ -439,10 +439,13 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
     expect(payload.error).toMatch(/Database error/i);
   });
 
-  it('reports failed when TMDB search throws', async () => {
-    vi.mocked(searchMovieByTitle).mockRejectedValueOnce(
-      new TmdbHttpError(502, '/search/movie?query=X&year=2020'),
-    );
+  // The text says what happened, never the raw error.
+  it.each([
+    ['refuses',                                new TmdbHttpError(502, '/search/movie?query=X&year=2020'), /TMDB lookup failed/i],
+    ['does not answer in time',                new TmdbTimeoutError(15_000, '/search/movie?query=X'),     /TMDB did not answer in time/i],
+    ['breaks off in the middle of its answer', new TypeError('terminated'),                               /Network error reaching TMDB/i],
+  ])('reports failed when TMDB %s', async (_what, failure, text) => {
+    vi.mocked(searchMovieByTitle).mockRejectedValueOnce(failure);
 
     const res = await POST(makeRequest({ items: [{ title: 'X', year: 2020, destination: 'nest' }] }));
 
@@ -451,8 +454,7 @@ describe('POST /api/movies/bulk-import — per-item processing', () => {
       index: 0,
       status: 'failed',
     });
-    // Sanitised — raw "TMDb request failed: 502" maps to a friendly summary.
-    expect(events[0].data).toMatchObject({ error: expect.stringMatching(/TMDB lookup failed/i) });
+    expect(events[0].data).toMatchObject({ error: expect.stringMatching(text) });
     expect(events[events.length - 1]).toMatchObject({
       event: 'done',
       data: { failed: 1 },

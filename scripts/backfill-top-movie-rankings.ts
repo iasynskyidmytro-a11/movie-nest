@@ -18,6 +18,7 @@ import {
   buildYearSnapshot,
   type RankingSort,
 } from '../lib/ranking-service';
+import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
@@ -188,7 +189,7 @@ async function main() {
       index++;
       await processSnapshot(year, sort, args, index, totalSnapshots, stats);
 
-      // Pause between snapshots — buildYearSnapshot already handles in-call
+      // Pause between snapshots — lib/tmdb.ts already handles in-call
       // 429/network retries with exponential backoff. The throttle here keeps
       // sustained call rate under TMDB's per-second cap.
       if (!args.dryRun && throttleMs > 0) {
@@ -212,7 +213,7 @@ async function main() {
   process.exit(stats.failed > 0 ? 1 : 0);
 }
 
-main().catch(async (e: unknown) => {
+runTmdbInBackground(main).catch(async (e: unknown) => {
   console.error('Fatal:', e instanceof Error ? e.message : e);
   await prisma.$disconnect();
   process.exit(2);

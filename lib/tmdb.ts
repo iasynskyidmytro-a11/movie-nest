@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pLimit from 'p-limit';
 import type {
   TmdbCollection,
@@ -15,29 +16,58 @@ import type {
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
-// Thrown by `tmdbFetchInner` on every non-2xx response (after retries for
-// transient ones). Callers check `err instanceof TmdbHttpError &&
-// err.status === 404`, not the message. The message keeps the
-// "TMDb request failed: <status>" prefix that logs and test regexes match.
+// Thrown on every non-2xx response (after the retries of a transient one).
+// Callers check `err instanceof TmdbHttpError && err.status === 404`, not the
+// message. The message keeps the "TMDb request failed: <status>" prefix that
+// logs and test regexes match.
 export class TmdbHttpError extends Error {
   readonly status: number;
   readonly endpoint: string;
-  constructor(status: number, endpoint: string) {
+  readonly retryAfterMs: number | null;
+  constructor(status: number, endpoint: string, retryAfterMs: number | null = null) {
     super(`TMDb request failed: ${status} (${endpoint})`);
     this.name = 'TmdbHttpError';
     this.status = status;
     this.endpoint = endpoint;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
+// Thrown when TMDb gave no complete answer in time. Not a TmdbHttpError: it has
+// no status, so nothing can take it for a 404 and mark a title or a person
+// deleted.
+export class TmdbTimeoutError extends Error {
+  constructor(limitMs: number, endpoint: string) {
+    super(`TMDb request timed out: no complete answer within ${limitMs / 1000} s (${endpoint})`);
+    this.name = 'TmdbTimeoutError';
+  }
+}
+
+// ── Time limits ────────────────────────────────────────────────────────────
+// ATTEMPT: from sending one HTTP request to the last byte of its answer.
+// CALL: one call of a function below as a whole - the wait for a slot, every
+// attempt and the pauses between them. What the site does in the background (a
+// person or a franchise refreshed on the side) keeps this limit too: it takes
+// slots from the people who wait for an answer.
+const ATTEMPT_LIMIT_MS         = 10_000;
+const CALL_LIMIT_MS            = 15_000;
+const BACKGROUND_CALL_LIMIT_MS = 60_000;
+
+const backgroundWork = new AsyncLocalStorage<true>();
+
+// Gives every TMDb call made inside `work`, however deep, the long limit. For
+// the maintenance scripts, which put whole batches into the queue at once and
+// have nobody waiting. Never for code that runs in the site's process.
+export function runTmdbInBackground<T>(work: () => T): T {
+  return backgroundWork.run(true, work);
+}
+
 // ── Retry / backoff / concurrency configuration ────────────────────────────
-// Up to 4 attempts, with at most about MAX_RETRIES × MAX_BACKOFF_MS ≈ 30s of
-// waiting between them.
+// Up to 4 attempts, as far as the time limit of the call lets them.
 // Jitter on every backoff keeps all requests refused with 429 from waking at
 // the same instant and saturating TMDB again.
 const MAX_RETRIES     = 3;
 const BASE_BACKOFF_MS = 1_000;
-const MAX_BACKOFF_MS  = 10_000;
 const JITTER_MAX_MS   = 500;
 
 // Process-wide cap on in-flight TMDb calls. TMDb allows ~40 req/s per source
@@ -71,97 +101,118 @@ function jitter(): number {
 }
 
 function exponentialBackoffMs(attempt: number): number {
-  const base = Math.min(BASE_BACKOFF_MS * Math.pow(2, attempt), MAX_BACKOFF_MS);
-  return base + jitter();
+  return BASE_BACKOFF_MS * Math.pow(2, attempt) + jitter();
 }
 
-// TMDB sends Retry-After as integer seconds. Defensive parsing — fall back
-// to BASE_BACKOFF_MS on missing/unparseable; clamp to MAX_BACKOFF_MS so a
-// rogue "Retry-After: 999999" cannot stall us indefinitely.
-function parseRetryAfterMs(header: string | null): number {
-  if (!header) return BASE_BACKOFF_MS + jitter();
-  const seconds = parseInt(header, 10);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return BASE_BACKOFF_MS + jitter();
+// The three forms of a date in HTTP: "Sun, 10 May 2026 09:00:12 GMT" and the
+// obsolete "Sunday, 10-May-26 09:00:12 GMT" and "Sun May 10 09:00:12 2026",
+// which means GMT too. The form is checked first, because `Date.parse` makes a
+// date of almost anything: "-5" is one in 2001.
+const HTTP_DATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? .+ \d\d:\d\d:\d\d (?:GMT|\d{4})$/;
+
+function parseHttpDate(value: string): number | null {
+  if (!HTTP_DATE.test(value)) return null;
+  const ms = Date.parse(value.endsWith('GMT') ? value : `${value} GMT`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// The wait the server asks for by Retry-After, in seconds or as a date; null =
+// it names none, or not in a form of HTTP. A date is counted from the server's
+// own `Date`: from a clock of ours that runs ahead the wait would be too short.
+function readRetryAfterMs(headers: Headers): number | null {
+  const value = headers.get('Retry-After') ?? '';
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const until = parseHttpDate(value);
+  if (until === null) return null;
+  return Math.max(0, until - (parseHttpDate(headers.get('Date') ?? '') ?? Date.now()));
+}
+
+// How long to wait before the next attempt; null = trying again cannot help.
+// The wait the server asks for is never shortened: asking earlier is refused
+// again. One that does not fit into the time left is not started
+// (`sendWithRetries`).
+function retryPauseMs(err: unknown, attempt: number): number | null {
+  if (err instanceof TmdbHttpError) {
+    if (err.status !== 429 && err.status < 500) return null;
+    if (err.retryAfterMs !== null) return err.retryAfterMs + jitter();
+    return err.status === 429 ? BASE_BACKOFF_MS + jitter() : exponentialBackoffMs(attempt);
   }
-  return Math.min(seconds * 1000, MAX_BACKOFF_MS) + jitter();
+  // The answer arrived whole and is not JSON.
+  if (err instanceof SyntaxError) return null;
+  // TCP reset, DNS, an answer cut off in the middle, an attempt out of time.
+  return exponentialBackoffMs(attempt);
 }
 
 // `T` is what TMDb documents for the endpoint; the answer is not checked
 // against it (types/tmdb.ts).
-async function tmdbFetch<T>(
-  endpoint: string,
-  options?: { revalidate?: number },
-): Promise<T> {
-  return limiter(() => tmdbFetchInner<T>(endpoint, options));
+//
+// The caller hears of the end of the time at once, also from the queue. The
+// slot is given back only when the aborted request has ended, so that no more
+// than TMDB_MAX_CONCURRENCY are ever open.
+//
+// No caching by Next.js (`next.revalidate`): it renews an old entry in the
+// background without the signal, past the limits and the queue of this module.
+async function tmdbFetch<T>(endpoint: string): Promise<T> {
+  const limitMs = backgroundWork.getStore() ? BACKGROUND_CALL_LIMIT_MS : CALL_LIMIT_MS;
+  const deadline = performance.now() + limitMs;
+  const call = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const outOfTime = new TmdbTimeoutError(limitMs, endpoint);
+      call.abort(outOfTime);
+      reject(outOfTime);
+    }, limitMs);
+    limiter(() => sendWithRetries<T>(endpoint, call.signal, deadline))
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
 }
 
-async function tmdbFetchInner<T>(
-  endpoint: string,
-  options?: { revalidate?: number },
-): Promise<T> {
+async function sendWithRetries<T>(endpoint: string, call: AbortSignal, deadline: number): Promise<T> {
   const token = process.env.TMDB_API_TOKEN;
   if (!token) throw new Error('TMDB_API_TOKEN is not set');
 
-  const init: RequestInit & { next?: { revalidate?: number } } = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  };
-  if (options?.revalidate != null) {
-    init.next = { revalidate: options.revalidate };
-  }
-
-  const url = `${TMDB_BASE}${endpoint}`;
-
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    let res: Response;
+  for (let attempt = 0; ; attempt++) {
+    // Out of time in the queue or in a pause: nothing is sent any more.
+    call.throwIfAborted();
     try {
-      res = await fetch(url, init);
+      return await sendOnce<T>(endpoint, token, call);
     } catch (err) {
-      // Network-level failure (TCP reset, DNS, abort, …). Same exponential
-      // backoff as 5xx — both are transient. If we've burned all attempts,
-      // re-throw the original error so callers see the real cause.
-      if (attempt < MAX_RETRIES) {
-        const delay = exponentialBackoffMs(attempt);
-        console.warn(
-          `[tmdbFetch] network error on ${endpoint} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(delay)}ms`,
-        );
-        await sleep(delay);
-        continue;
-      }
-      throw err;
-    }
-
-    if (res.ok) return res.json() as Promise<T>;
-
-    // 429 — TMDB explicitly tells us how long to wait via Retry-After.
-    if (res.status === 429 && attempt < MAX_RETRIES) {
-      const delay = parseRetryAfterMs(res.headers.get('Retry-After'));
+      const pauseMs = attempt < MAX_RETRIES ? retryPauseMs(err, attempt) : null;
+      if (pauseMs === null || pauseMs >= deadline - performance.now()) throw err;
+      const reason =
+        err instanceof TmdbHttpError ? err.status
+        : err instanceof TmdbTimeoutError ? 'no answer in time'
+        : 'network error';
       console.warn(
-        `[tmdbFetch] 429 on ${endpoint} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(delay)}ms`,
+        `[tmdbFetch] ${reason} on ${endpoint} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(pauseMs)}ms`,
       );
-      await sleep(delay);
-      continue;
+      await sleep(pauseMs);
     }
-
-    if (res.status >= 500 && res.status < 600 && attempt < MAX_RETRIES) {
-      const delay = exponentialBackoffMs(attempt);
-      console.warn(
-        `[tmdbFetch] ${res.status} on ${endpoint} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(delay)}ms`,
-      );
-      await sleep(delay);
-      continue;
-    }
-
-    // 4xx (non-429) → permanent. Or retries exhausted on 5xx/429.
-    throw new TmdbHttpError(res.status, endpoint);
   }
+}
 
-  // Loop body always returns or throws. This is unreachable but kept so
-  // TypeScript doesn't widen the return type.
-  throw new Error(`TMDb request failed: retries exhausted on ${endpoint}`);
+async function sendOnce<T>(endpoint: string, token: string, call: AbortSignal): Promise<T> {
+  const attempt = new AbortController();
+  const timer = setTimeout(
+    () => attempt.abort(new TmdbTimeoutError(ATTEMPT_LIMIT_MS, endpoint)),
+    ATTEMPT_LIMIT_MS,
+  );
+  try {
+    const res = await fetch(`${TMDB_BASE}${endpoint}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.any([call, attempt.signal]),
+    });
+    if (!res.ok) throw new TmdbHttpError(res.status, endpoint, readRetryAfterMs(res.headers));
+    return await (res.json() as Promise<T>);
+  } finally {
+    clearTimeout(timer);
+    // The body of a refusal is not read: without this it stays open.
+    attempt.abort();
+  }
 }
 
 export async function multiSearch(query: string): Promise<TmdbList<TmdbListItem>> {
@@ -237,8 +288,7 @@ export async function getCollection(collectionId: number): Promise<TmdbCollectio
 }
 
 // Every poster / backdrop / logo TMDB has for a title or a franchise: for the
-// poster picker on /nest and /wishlist and for scripts/guide-images.ts. Cached
-// for a day: poster lists rarely change.
+// poster picker on /nest and /wishlist and for scripts/guide-images.ts.
 export async function fetchMediaImages(
   tmdbId: number,
   mediaType: 'movie' | 'tv' | 'collection',
@@ -246,13 +296,13 @@ export async function fetchMediaImages(
   // No `include_image_language` filter — the picker UI offers chips so the
   // user can narrow the set themselves, and pre-filtering at the API level
   // would hide options TMDB has but we'd never show.
-  return tmdbFetch(`/${mediaType}/${tmdbId}/images`, { revalidate: 60 * 60 * 24 });
+  return tmdbFetch(`/${mediaType}/${tmdbId}/images`);
 }
 
 // Watch providers (JustWatch data via TMDb) for every region at once -
 // `{ results: { US: { flatrate, rent, buy, link }, ... } }` - cached once per
-// title and sliced to the user's region on read. No `revalidate`: freshness
-// lives in the DB (7-day TTL on `MediaItem.watchProvidersSyncedAt`).
+// title and sliced to the user's region on read. Freshness lives in the DB
+// (7-day TTL on `MediaItem.watchProvidersSyncedAt`).
 export async function fetchWatchProviders(
   tmdbId: number,
   mediaType: 'movie' | 'tv',
@@ -264,8 +314,7 @@ export async function fetchWatchProviders(
 // deep-dive. Page 1 only: the relevant titles come first and the UI shows one
 // grid. `/recommendations`, NOT `/similar`: the latter is a genre+keyword
 // match with six-figure result counts in near-random order. Do not swap them.
-// No `revalidate`: freshness lives in the DB (30-day TTL on
-// `MediaItem.recommendationsSyncedAt`); Next's cache dies on redeploy.
+// Freshness lives in the DB (30-day TTL on `MediaItem.recommendationsSyncedAt`).
 export async function fetchRecommendations(
   tmdbId: number,
   mediaType: 'movie' | 'tv',
@@ -308,8 +357,8 @@ export async function getMovieVideos(tmdbId: number): Promise<TmdbList<TmdbVideo
   return tmdbFetch(`/movie/${tmdbId}/videos?language=en-US`);
 }
 
-// Top movies of a year by rating, revenue or votes, 20 per page. Cached for
-// 24h: past years are stable and this year's movement is negligible here.
+// Top movies of a year by rating, revenue or votes, 20 per page. Not cached:
+// the site asks only for a year without a snapshot (/api/movies/top-by-year).
 // `sort: 'votes'` - the most-voted, same vote floor as 'rating': the ranking
 // builder adds them to the top-rated before weighting (lib/ranking-service.ts),
 // so a film rated a little lower by many thousands is not missed.
@@ -334,7 +383,7 @@ export async function discoverMoviesByYear(args: {
     params.set('sort_by', 'revenue.desc');
   }
 
-  return tmdbFetch(`/discover/movie?${params.toString()}`, { revalidate: 86400 });
+  return tmdbFetch(`/discover/movie?${params.toString()}`);
 }
 
 export async function getTVVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {
@@ -345,7 +394,7 @@ export async function getTVVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> 
 // the 1980s), by rating above a vote floor so obscure 1-vote series cannot
 // lead; the TV counterpart of `discoverMoviesByYear`. The floor defaults to
 // 200 (lower than movies' 500: the TV corpus is smaller). `sortBy: 'votes'`
-// gives the most-voted instead (see `discoverMoviesByYear`). Cached for 24h.
+// gives the most-voted instead (see `discoverMoviesByYear`).
 export async function discoverTVByDecade(args: {
   decade:        number;
   voteCountGte?: number;
@@ -365,7 +414,7 @@ export async function discoverTVByDecade(args: {
     page:                 String(page),
   });
 
-  return tmdbFetch(`/discover/tv?${params.toString()}`, { revalidate: 86400 });
+  return tmdbFetch(`/discover/tv?${params.toString()}`);
 }
 
 export async function searchPerson(query: string): Promise<TmdbList<TmdbPersonListItem>> {

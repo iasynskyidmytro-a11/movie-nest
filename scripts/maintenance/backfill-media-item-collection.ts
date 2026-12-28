@@ -22,7 +22,7 @@ loadDotenv({ path: '.env.local' });
 import { Prisma } from '@prisma/client';
 import { createPrismaClient } from '../../lib/create-prisma-client';
 import { refreshMediaItem } from '../../lib/media-item-service';
-import { TmdbHttpError } from '../../lib/tmdb';
+import { TmdbHttpError, runTmdbInBackground } from '../../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
@@ -234,7 +234,7 @@ async function main() {
   }
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     // Global failure only (initial query throws). Per-movie failures are
     // handled inside the loop and do not reach here.

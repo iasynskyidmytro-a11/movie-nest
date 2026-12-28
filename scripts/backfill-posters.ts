@@ -21,6 +21,7 @@ import {
   getPostersForMediaItem,
   type MediaTypeKey,
 } from '@/lib/media-item-service';
+import { runTmdbInBackground } from '@/lib/tmdb';
 
 const BATCH_SIZE = 50;
 
@@ -159,7 +160,7 @@ async function main() {
   }
 }
 
-main()
+runTmdbInBackground(main)
   .catch((err: unknown) => {
     console.error('FATAL:', err instanceof Error ? err.message : err);
     process.exit(1);

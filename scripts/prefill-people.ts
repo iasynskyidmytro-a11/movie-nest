@@ -3,7 +3,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { searchPerson } from '../lib/tmdb';
+import { searchPerson, runTmdbInBackground } from '../lib/tmdb';
 import { splitPeopleNames } from '../lib/people-names';
 import type { TmdbPersonListItem } from '../types/tmdb';
 
@@ -186,7 +186,7 @@ async function main() {
   console.log(`Errors:                      ${errors}`);
 }
 
-main()
+runTmdbInBackground(main)
   .catch((e: unknown) => {
     console.error('FATAL', e);
     process.exit(1);

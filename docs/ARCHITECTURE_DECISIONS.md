@@ -111,12 +111,16 @@ met, and commercial use requires a licence agreed with TMDb
 non-commercial and shows the attribution. The limits and their owners:
 `DATABASE.md`, "Cache TTL policy".
 
-## TMDb client: retries and one concurrency cap
+## TMDb client: retries, time limits and one concurrency cap
 
 **Decision.** Every TMDb request goes through `lib/tmdb.ts`, which
 retries a refused or failed request with a growing, jittered wait and
 lets only a few requests be in flight at once in the whole process
-(`TMDB_MAX_CONCURRENCY`, default 4).
+(`TMDB_MAX_CONCURRENCY`, default 4). One HTTP attempt may take 10 s, its
+body included. One call of the client - the wait for a slot, every
+attempt and the pauses between them - may take 15 s on the site and 60 s
+in a maintenance script, which says so by `runTmdbInBackground`. Next.js
+does not cache the answers of TMDb.
 
 **Why.**
 
@@ -128,10 +132,37 @@ lets only a few requests be in flight at once in the whole process
 - More API keys are not the way to more throughput: TMDb limits by the
   source address, and spreading one application over many keys breaks
   its terms.
+- TMDb normally answers within a fraction of a second, so 10 s of
+  silence is a failure and not slowness. 15 s leave room for a second
+  attempt after one that hung. A script puts whole batches into the queue
+  and nobody waits for it: with 15 s the end of a batch would fail in the
+  queue.
+- What the site does in the background - a person or a franchise
+  refreshed on the side - keeps the 15 s. It shares the slots with the
+  people who wait: with a longer limit a few hanging requests of its own
+  would let theirs run out of time in the queue.
+- The limit follows the async context and is not a parameter, because the
+  calls are made deep inside the services. Without the mark the short
+  limit holds, so a forgotten one never makes a person wait for a minute.
+- `Retry-After`, in seconds or as a date, is never shortened: a request
+  sent earlier is refused again. A pause that does not fit into the time
+  left is not begun, and the caller gets the refusal at once.
+- The data cache of Next.js renews an old entry in the background without
+  the abort signal and past the queue: such a request has no limit and no
+  slot. Little is lost without it: the images are stored in the catalog,
+  and the site asks for a `/discover` list only when a year has no ranking
+  snapshot.
 
-**Implications.** No code calls TMDb around this module. The cap is per
-process (see "Single-process runtime assumption"). Demand is lowered by
-asking the database first, not by raising the cap.
+**Implications.** No code calls TMDb around this module, and none retries
+around it: that would multiply the limit. Out of time is
+`TmdbTimeoutError`, which has no status and never means "deleted at
+TMDb". The limit is that of one call: an operation made of several can
+take several times as long. That a request out of time is really closed
+is the work of Node's own `fetch`; after an update of Node.js
+`__tests__/infrastructure/tmdb-connections.test.ts` shows whether it still
+does so. The cap is per process (see "Single-process runtime
+assumption"). Demand is lowered by asking the database first, not by
+raising the cap.
 
 ## Database-first search with a trigram index
 

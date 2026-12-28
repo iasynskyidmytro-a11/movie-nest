@@ -20,6 +20,7 @@ import {
   refreshMediaItem,
   type MediaTypeKey,
 } from '@/lib/media-item-service';
+import { runTmdbInBackground } from '@/lib/tmdb';
 
 // Same as refresh-from-changes.ts: tmdbFetch (lib/tmdb.ts) already caps the
 // parallel requests; batches are only progress checkpoints.
@@ -182,7 +183,7 @@ async function main() {
 // Auto-run only when executed directly (not when imported by tests).
 // Vitest sets process.env.VITEST=true automatically.
 if (!process.env.VITEST) {
-  main()
+  runTmdbInBackground(main)
     .catch((err: unknown) => {
       console.error('[refresh-stale-rows] FATAL:', err instanceof Error ? err.message : err);
       process.exit(1);
