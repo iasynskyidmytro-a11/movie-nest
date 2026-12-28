@@ -251,6 +251,11 @@ not repeated here. What follows from them for a task:
 
 - Not every change needs a test of its own. A test is written where a
   mistake would cost something and no existing test already fails on it.
+  Look for that test first; extend it instead of writing a new one beside
+  it.
+- The amount of testing follows the risk of the change
+  (`TESTING_STRATEGY.md`, principle 1), not its size. A renamed variable, a
+  changed text or a layout needs none.
 - A behaviour that matters is tested on its significant paths: the
   positive one, the negative one, the edge cases, failure and recovery.
 - A manual check does not repeat what an automated test shows, unless

@@ -285,9 +285,11 @@ at the same moment).
 
 ## Required gates
 
-- Schema changes require migration validation tests (verify the
-  migration applies cleanly to a representative dataset, and that
-  unique constraints behave as intended).
+- A migration that changes or fills existing data, or adds a constraint
+  that existing rows could break, is tested against a representative
+  dataset ("Tests against a real PostgreSQL" below). One that only adds a
+  column, a table or an index needs no test of its own: the postgres
+  group already applies every pending migration before it runs.
 - API routes must validate authentication. This is enforced for every
   route automatically: `__tests__/integration/api-auth-guard.test.ts`
   walks `app/api/**/route.ts` and requires 401 without a session
