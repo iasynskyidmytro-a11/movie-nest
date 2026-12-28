@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 
 const paths = readGuideImages(GUIDE_IMAGES);
 
-// Each theme has a picture of its own, and a phone other ones than a wide window. A lazy image
-// that is not displayed is not loaded, so a visitor gets those of one theme and one width.
+// Each theme has a picture of its own. A lazy image that is not displayed is not loaded, so a
+// visitor gets neither those of the other theme nor the narrow ones (Screen in features.tsx).
 const THEMES = [
     ["light", "dark:hidden"],
     ["dark", "hidden dark:block"],

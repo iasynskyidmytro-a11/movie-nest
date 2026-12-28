@@ -252,6 +252,44 @@ session again through `requireUserId()`.
 `app/(app)/` that calls `requireUserId()` first. The proxy stays the
 perimeter for requests without a cookie.
 
+## The pages after sign-in are made for a desktop
+
+**Decision.** The signed-in part adapts to windows from 1280 CSS pixels wide
+up to 4K. Below that it keeps the layout of 1280, but for the Guide and People
+(below): a narrower window scrolls sideways, a phone shows the whole width scaled
+down. The pages before sign-in adapt to every width.
+
+**Why.**
+
+- The library is a list with a pane beside it, and a wall of ten tiles: they
+  need the width. A layout of their own for tablets and phones is work for
+  after the first release.
+- 1280 is what a 1920x1080 laptop has at a scale of 150%.
+- Most of the narrow layouts stay in the classes of the components, where the
+  shell switches them off, for the adaptation that comes later.
+
+**Implications.**
+
+- `components/app-shell.tsx` holds the width, `styles/theme.css` makes `sm:` to
+  `xl:` apply inside the shell in every window, and the `viewport` of
+  `app/(app)/layout.tsx` tells a phone the width. The three go together.
+- The Guide and People still change below 1280, on a page that stays 1280 wide:
+  their own breakpoints are written out in px and go by the window. In the Guide
+  the steps stand in one column below 900 and the line of sections becomes a list
+  that opens below 1100; in People the blocks of the Information tab stand under
+  each other below 1200.
+- A layout for narrow screens takes more than undoing those three. Three places
+  have the desktop form alone and need a narrow one again: the two columns of
+  `.list-and-details` (`app/globals.css`); the frames of #3 and #4 in the Top 10
+  (`components/top-movies/top-movies-mosaic.tsx`), whose tiles are as tall as a
+  poster on a narrow page; the raised poster column (`components/media-details.tsx`,
+  `components/dashboard-skeleton.tsx`), which is right only beside the text.
+- Dialogs, menus and messages stand outside the shell and go by the window, so
+  that they are whole in a narrow one. The same class in a component that is
+  shown in both places can mean two things.
+- Low windows have the compact mode (`app/globals.css`), which goes by the
+  height alone.
+
 ## The pages before sign-in: one layout, no database
 
 **Decision.** The home page and the sign-in page stand in one layout,

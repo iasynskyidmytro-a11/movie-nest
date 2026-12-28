@@ -6,10 +6,9 @@
 export const LIST_PANE =
   'flex flex-col h-full bg-white/70 dark:bg-black/30 backdrop-blur-sm p-3 rounded-xl border border-white/90 dark:border-zinc-700/30';
 
-// The list and the pane beside it, or under it in a narrow window: the same on
-// /nest, /wishlist, the Top 100, /franchises and in their loading states. It
-// has to stand in a flex column of a given height. The sizes are in
-// app/globals.css.
+// The list and the pane beside it: the same on /nest, /wishlist, the Top 100,
+// /franchises and in their loading states. It has to stand in a flex column of
+// a given height. The sizes are in app/globals.css.
 export const LIST_COLUMNS = 'list-and-details';
 
 // The search field: a frame holding the icon, the input, the count and the

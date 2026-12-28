@@ -10,6 +10,39 @@
    on a touch screen. */
 @custom-variant hover (&:hover);
 
+/* The pages after sign-in are made for a desktop: their shell is at least 1280px
+   wide (components/app-shell.tsx), and inside it the classes for a width up to
+   that apply in every window. Without this a narrower window would put the layout
+   of a phone on a page 1280px wide. Outside the shell - the pages before sign-in,
+   and the dialogs, menus and messages, which stand in <body> - they ask for the
+   width of the window as usual, and so does a width written out in a class
+   (`min-[1200px]:`), everywhere. Of the classes for less than a width only
+   `max-sm:` is redefined. `max-md:`, `max-lg:` and `max-xl:` go by the window inside
+   the shell too, where they would apply together with `md:`, `lg:` and `xl:`: one
+   that is needed there is first redefined like `max-sm`. `:where` keeps a rule as
+   strong as it is without the shell. */
+@custom-variant sm {
+  @media (width >= theme(--breakpoint-sm)) { @slot; }
+  :where([data-desktop-shell]) & { @slot; }
+}
+@custom-variant md {
+  @media (width >= theme(--breakpoint-md)) { @slot; }
+  :where([data-desktop-shell]) & { @slot; }
+}
+@custom-variant lg {
+  @media (width >= theme(--breakpoint-lg)) { @slot; }
+  :where([data-desktop-shell]) & { @slot; }
+}
+@custom-variant xl {
+  @media (width >= theme(--breakpoint-xl)) { @slot; }
+  :where([data-desktop-shell]) & { @slot; }
+}
+@custom-variant max-sm {
+  @media (width < theme(--breakpoint-sm)) {
+    &:not(:where([data-desktop-shell] *)) { @slot; }
+  }
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));

@@ -24,18 +24,19 @@
 /* The list and the pane beside it on /nest, /wishlist, /franchises and in the
    Top 100, and in their loading states (LIST_COLUMNS in lib/list-styles.ts).
    It takes the height that is left in its flex column, however many rows the
-   filter bar needs. Where two columns do not fit, the pane goes under the
-   list: both stay in sight and scroll inside. A window too low even for that
-   scrolls the two together. The sizes of the rows are lengths and shares,
-   never the content: the list counts its rows from the height it gets. */
+   filter bar needs. The two columns always fit, as the shell around them is at
+   least 1280px wide (components/app-shell.tsx); the list stops growing at 519px,
+   the rest goes to the pane. A window too low for them scrolls the two together.
+   The height of the row is a length and a share, never the content: the list
+   counts its rows from the height it gets. */
 @layer components {
   .list-and-details {
     display: grid;
     flex: 1 1 0%;
     min-height: 0;
     gap: 0.75rem;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(18rem, 2fr) minmax(24rem, 3fr);
+    grid-template-columns: clamp(20rem, 33.4% - 46px, 519px) minmax(0, 1fr);
+    grid-template-rows: minmax(18rem, 1fr);
     overflow-y: auto;
     scrollbar-width: thin;
   }
@@ -44,15 +45,8 @@
     min-height: 0;
     height: 100%;
   }
-  /* Two columns. The list stops growing at 519px, the rest goes to the pane. */
-  @media (min-width: 1180px), (min-width: 1024px) and (max-height: 1080px) {
-    .list-and-details {
-      grid-template-columns: clamp(20rem, 33.4% - 46px, 519px) minmax(0, 1fr);
-      grid-template-rows: minmax(18rem, 1fr);
-    }
-  }
   /* The same in compact mode (below). */
-  @media (min-width: 1024px) and (max-height: 1080px) {
+  @media (max-height: 1080px) {
     .list-and-details {
       grid-template-columns: max(20rem, 33.4% - 55.5px) minmax(0, 1fr);
     }

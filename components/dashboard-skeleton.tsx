@@ -136,7 +136,7 @@ export function DashboardSkeleton() {
               <CardSkeleton rows={3} labelled />
               <CardSkeleton rows={4} labelled />
             </div>
-            <div className={`flex flex-col gap-4 ${POSTER_COLUMN} shrink-0 [@media(min-width:640px)_and_(max-height:1080px)]:-mt-4`}>
+            <div className={`flex flex-col gap-4 ${POSTER_COLUMN} shrink-0 [@media(max-height:1080px)]:-mt-4`}>
               <div className={`w-full aspect-[2/3] rounded-2xl ${BLOCK}`} />
               <div className="flex flex-row gap-2">
                 <div className={`h-10 rounded-md flex-1 ${BLOCK}`} />

@@ -716,8 +716,8 @@ export function MediaDetails({
         </div>
 
         {/* Text and poster side by side: in the DeepDive window (`compact`)
-            from 1024px of window, in a pane, whose poster can shrink, from
-            640px. */}
+            from 1024px of window, in a pane always, as it stands in
+            AppShell. */}
         <div className={`flex flex-col gap-8 ${compact ? 'lg:flex-row' : 'sm:flex-row'}`}>
           <motion.div
               data-shot-info
@@ -793,7 +793,7 @@ export function MediaDetails({
               animate={{ opacity: 1, x: 0 }}
               className={`flex flex-col gap-4 ${compact
                 ? `${POSTER_COLUMN_FIXED} [@media(min-width:1024px)_and_(max-height:1080px)]:-mt-4`
-                : `${POSTER_COLUMN} [@media(min-width:640px)_and_(max-height:1080px)]:-mt-4`} shrink-0`}
+                : `${POSTER_COLUMN} [@media(max-height:1080px)]:-mt-4`} shrink-0`}
           >
             {(() => {
               // The poster opens the picker only on /nest and /wishlist
@@ -1094,8 +1094,8 @@ function PeopleNames({ text, lookup }: {
 // columns side by side a long title wraps where a poster column of 420px, or 42%
 // of a narrow pane, begins (the pane's width less the column and the 2rem gap),
 // not at the switcher - also above a larger poster, which must not cost the
-// title a line. On a phone, where less than 14rem would be left for the title,
-// the switcher goes under it.
+// title a line. Where less than 14rem would be left for the title, the switcher
+// goes under it.
 function TitleHero({ title, tagline, rating, facts, aside, showFacts = true }: {
   title: string;
   tagline: string | null;
