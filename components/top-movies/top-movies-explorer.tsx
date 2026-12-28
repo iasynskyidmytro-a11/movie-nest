@@ -16,6 +16,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import {
+  UNAUTHENTICATED,
   useTopMovies,
   type ModeKey,
   type SizeKey,
@@ -28,6 +29,7 @@ import { TopMoviesTabs } from '@/components/top-movies/top-movies-tabs';
 import { TOP_PANE_HEIGHT, TopMoviesList, topItemKey } from '@/components/top-movies/top-movies-list';
 import { TopMovieDetailsPane } from '@/components/top-movies/top-movie-details-pane';
 import { LIST_COLUMNS } from '@/lib/list-styles';
+import { leaveThroughSessionExpired, SESSION_REFUSED_MESSAGE } from '@/lib/log-out';
 import { TopMoviesMosaic } from '@/components/top-movies/top-movies-mosaic';
 import { MediaTypeToggle } from '@/components/top-movies/media-type-toggle';
 import { DecadePicker } from '@/components/top-movies/decade-picker';
@@ -68,8 +70,8 @@ function normalizeSort(mediaType: MediaTypeKey, sort: string | null): SortKey {
   return sort === 'rating' ? 'rating' : 'revenue';
 }
 
-// The server page wrapper enforces auth, so there is no login CTA here; a
-// session that expires mid-visit shows as a 401 in the generic error UI.
+// The server page wrapper enforces auth; a session that expires mid-visit shows
+// as a 401, for which ErrorView offers the sign-in.
 // <Suspense> is needed because useSearchParams() opts the route out of
 // static generation.
 export function TopMoviesExplorer() {
@@ -571,15 +573,18 @@ function ErrorView({
   message:   string;
   onRetry:   () => void;
 }) {
+  const sessionRefused = message === UNAUTHENTICATED;
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center min-h-[200px]">
       <AlertCircle className="w-8 h-8 text-red-500" />
       <p className="text-sm text-gray-700 dark:text-zinc-300">
         {failureLabel(mediaType, mode, year, decade)}
       </p>
-      <p className="text-xs text-gray-500 dark:text-zinc-500">{message}</p>
-      <Button variant="outline" onClick={onRetry}>
-        Retry
+      <p className="text-xs text-gray-500 dark:text-zinc-500">
+        {sessionRefused ? SESSION_REFUSED_MESSAGE : message}
+      </p>
+      <Button variant="outline" onClick={sessionRefused ? leaveThroughSessionExpired : onRetry}>
+        {sessionRefused ? 'Sign in' : 'Retry'}
       </Button>
     </div>
   );

@@ -34,6 +34,9 @@ export type UseTopMoviesArgs = {
   size:      SizeKey;
 };
 
+// The `error` of a 401. The page shows a sentence and a way to sign in for it.
+export const UNAUTHENTICATED = 'UNAUTHENTICATED';
+
 export type UseTopMoviesResult = {
   items:     TopMovieItem[];
   loading:   boolean;
@@ -46,10 +49,11 @@ export type UseTopMoviesResult = {
 // the cache lives as long as the component.
 //
 // Errors:
-//   - 401 -> `error === 'UNAUTHENTICATED'`, shown like any error.
-//   - 404 from /series/top-by-decade (no snapshot for the decade) carries the
-//     server's message and is shown like any error.
-//   - Anything else stores a readable message.
+//   - 401 -> `error === UNAUTHENTICATED`.
+//   - Any other refusal, such as the 404 from /series/top-by-decade (no
+//     snapshot for the decade), carries the server's message.
+//   - No message from the server, or no answer at all: a neutral sentence. The
+//     technical reason goes to the console only.
 export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   const { mediaType, mode, year, decade, sort, size } = args;
 
@@ -83,12 +87,13 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
     // Cleared only on terminal errors (catch below) so retry starts clean.
 
     const url = buildUrl({ mediaType, mode, year, decade, sort, size });
+    let refusal: string | null = null;
 
     fetch(url)
       .then(async (res) => {
         if (!res.ok) {
-          if (res.status === 401) throw new Error('UNAUTHENTICATED');
-          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
+          refusal = res.status === 401 ? UNAUTHENTICATED : await readApiError(res);
+          throw new Error(`HTTP ${res.status}`);
         }
         return res.json() as Promise<TopMoviesResponse>;
       })
@@ -99,7 +104,8 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Unknown error');
+        console.error('Top list failed:', err);
+        setError(refusal ?? 'Please try again.');
         setItems([]);
       })
       .finally(() => {
