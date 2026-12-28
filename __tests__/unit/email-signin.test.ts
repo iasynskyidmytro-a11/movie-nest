@@ -216,6 +216,22 @@ describe("redeemEmailSignInByCode", () => {
         expect(db.emailSignIn.findUnique).not.toHaveBeenCalled();
     });
 
+    it.each(["", "alice+,bob@gmail.com", "alice+<bob@gmail.com", "alice@gmail.com(1)", "not-an-email"])("what is not one plain address (%j) finds nobody's code: the database is not touched", async (address) => {
+        expect(await redeemEmailSignInByCode(address, "123456")).toEqual({ ok: false, reason: "invalid" });
+
+        expect(db.emailSignIn.findUnique).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["user@тест.example",        "user@xn--e1aybc.example"],
+        ["User@XN--E1AYBC.example",  "user@xn--e1aybc.example"],
+        [" A.lice+x@Gmail.com ",     "alice@gmail.com"],
+    ])("the code is looked for under the identity the email was issued for: %s", async (typed, identity) => {
+        await redeemEmailSignInByCode(typed, "123456");
+
+        expect(db.emailSignIn.findUnique).toHaveBeenCalledWith({ where: { emailNormalized: identity } });
+    });
+
     it("no pending sign-in for the address looks exactly like a wrong code", async () => {
         const result = await redeemEmailSignInByCode(EMAIL, "123456");
 
@@ -673,6 +689,18 @@ describe("issueEmailSignIn - the same work for an address with an account and on
         const query = db.user.findMany.mock.calls[0][0];
         expect(Object.keys(query).sort()).toEqual(["select", "where"]);
         expect(query.select).toEqual({ email: true });
+    });
+
+    it("`_` and `%` of an address are themselves in both searches by address, not 'any character' - else it would find somebody else's account", async () => {
+        const { issued, row } = await issueAndCapture("a_l%ce@example.com");
+        expect(db.user.findMany.mock.calls[0][0].where.email).toEqual({ equals: "a\\_l\\%ce@example.com", mode: "insensitive" });
+
+        db.emailSignIn.findUnique.mockResolvedValue(row);
+        db.emailSignIn.updateMany.mockResolvedValue({ count: 1 });
+        await redeemEmailSignInByCode("a_l%ce@example.com", issued.code);
+        expect(tx.user.findFirst.mock.calls[0][0].where.email).toEqual({ equals: "a\\_l\\%ce@example.com", mode: "insensitive" });
+        // Stored and mailed as it is.
+        expect(tx.user.create.mock.calls[0][0].data).toMatchObject({ email: "a_l%ce@example.com", emailNormalized: "a_l%ce@example.com" });
     });
 
     it("an account found only by the address as typed (an old row) still gets the email at its own address", async () => {

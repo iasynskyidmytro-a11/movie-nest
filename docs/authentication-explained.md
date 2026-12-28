@@ -71,7 +71,9 @@ Log out
 
 1. The user types an email on `/login` and presses "Send code".
 2. `POST /api/email-signin/request` (public, same-origin check):
-   - counts the request against two limits: per network address and per mailbox (table below);
+   - counts the request against the limit per network address, before its body is read (table below);
+   - refuses anything that is not one plain email address (`readEmailAddress` in `lib/email-address.ts`) with `400`;
+   - counts it against the limit per mailbox;
    - takes a place in the limit on emails for the whole site. Without one it stops here, and the code and the link of an earlier email keep working;
    - stores one `EmailSignIn` row for the mailbox. A new request replaces the code and the link in place, so an earlier email stops working;
    - emails a 6-digit code and a link to `/login/link?token=...`. If the address already has an account, the email goes to the account's stored address;
@@ -86,7 +88,7 @@ Log out
    - returns `{ id, email }`. The `jwt` callback then creates the session (section 6).
 5. The browser goes to the `callbackUrl` or to `/auth/redirect`, which always forwards to `/nest`.
 
-"Normalized" means lowercase and trimmed; for Gmail also without dots and `+tag`, with `googlemail.com` turned into `gmail.com` (`normalizeEmail` in `lib/utils.ts`).
+"Normalized" means lowercase and trimmed, with an international domain in its ASCII form (`xn--...`); for Gmail also without dots and `+tag`, with `googlemail.com` turned into `gmail.com` (`normalizeEmail` in `lib/utils.ts`).
 
 | Rule | Value |
 |---|---|
@@ -106,7 +108,7 @@ Log out
 - **Nothing usable is stored.** The code is kept as an HMAC-SHA-256 under a key derived from `NEXTAUTH_SECRET`, salted with the address (six digits could be brute-forced from a plain hash). The link token is 256 random bits, kept as a SHA-256 hash.
 - **Only fixed error names leave `authorize` for the browser:** `EmailCodeInvalid`, `EmailCodeExpired`, `EmailCodeLocked`, `EmailLinkInvalid`, `EmailLinkExpired`, `RateLimit`, `SignInUnavailable`. Anything unexpected, such as a database error, becomes `SignInUnavailable` and is logged by its error class and code only.
 
-**The answers of `POST /api/email-signin/request`:** `200` - the email was sent (in development also when the send failed, see section 11); `400` - the body is not JSON or the email is not valid; `403` - another site; `429` - a limit is used up, or too many wrong codes, with `Retry-After` and a countdown in the form when the time is known; `502` - the email could not be sent; `503` - the limits could not be checked, or the site sends no more emails for now; nothing was sent; `500` - anything unexpected. A request whose email certainly never reached the mail server is given back to the per-mailbox limit and to the site's; the per-network-address limit keeps it in every case.
+**The answers of `POST /api/email-signin/request`:** `200` - the email was sent (in development also when the send failed, see section 11); `400` - the body is not JSON or is larger than 16 KB, or the email is not one plain address (the limit per network address has counted the request, the one per mailbox has not); `403` - another site; `429` - a limit is used up, or too many wrong codes, with `Retry-After` and a countdown in the form when the time is known; `502` - the email could not be sent; `503` - the limits could not be checked, or the site sends no more emails for now; nothing was sent; `500` - anything unexpected. A request whose email certainly never reached the mail server is given back to the per-mailbox limit and to the site's; the per-network-address limit keeps it in every case.
 
 ---
 

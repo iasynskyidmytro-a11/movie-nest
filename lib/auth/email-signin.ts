@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { readEmailAddress } from "@/lib/email-address";
 import { normalizeEmail } from "@/lib/utils";
 import { reserveEmail, type MailReservation } from "@/lib/mail-budget";
 import { describeMailFailure, type MailFailure } from "@/lib/mailer";
@@ -83,6 +84,16 @@ export type IssueResult =
     | { ok: false; reason: "locked"; retryAt: Date };
 
 /**
+ * The filter for one address in any letter case. Prisma compares with ILIKE
+ * here and escapes nothing, so without this the `_` and `%` of an address
+ * would stand for any characters and find somebody else's account.
+ */
+const sameAddress = (address: string) => ({
+    equals: address.replace(/[\\%_]/g, "\\$&"),
+    mode:   "insensitive" as const,
+});
+
+/**
  * Stores a fresh code + link token for the address and returns them in the
  * clear — once, for the email. Replaces whatever was pending for the same
  * mailbox, so an earlier email stops working.
@@ -105,7 +116,7 @@ export async function issueEmailSignIn(rawEmail: string): Promise<IssueResult> {
     const [byNormalized, byAddress] = await Promise.all([
         prisma.user.findUnique({ where: { emailNormalized }, select: { email: true } }),
         prisma.user.findMany({
-            where:  { email: { equals: cleanedEmail, mode: "insensitive" } },
+            where:  { email: sameAddress(cleanedEmail) },
             select: { email: true },
         }),
     ]);
@@ -203,7 +214,7 @@ async function resolveUser(
     const existing =
         byNormalized ??
         (await tx.user.findFirst({
-            where: { email: { equals: row.email, mode: "insensitive" } },
+            where: { email: sameAddress(row.email) },
             select,
         }));
 
@@ -270,9 +281,11 @@ function whyUnavailable(row: PendingRow, now: Date): RedeemFailure {
 
 export async function redeemEmailSignInByCode(rawEmail: string, rawCode: string): Promise<RedeemResult> {
     const code = rawCode.replace(/\s+/g, "");
-    if (!rawEmail || !CODE_PATTERN.test(code)) return { ok: false, reason: "invalid" };
+    // Read as in the request for the email, so that every spelling accepted there finds its row here.
+    const email = readEmailAddress(rawEmail);
+    if (!email || !CODE_PATTERN.test(code)) return { ok: false, reason: "invalid" };
 
-    const emailNormalized = normalizeEmail(rawEmail);
+    const emailNormalized = normalizeEmail(email);
     const now = new Date();
 
     const row = await prisma.emailSignIn.findUnique({ where: { emailNormalized } });

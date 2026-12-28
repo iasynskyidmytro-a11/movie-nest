@@ -73,6 +73,36 @@ describe("a message the mail server takes", () => {
     });
 });
 
+describe("a recipient that is not one plain address", () => {
+    it.each([
+        ["a list",                       "alice+,bob@mail-test.example"],
+        ["a list of two addresses",      "alice@mail-test.example, bob@mail-test.example"],
+        ["a display name, not closed",   "alice+<bob@mail-test.example"],
+        ["a display name",               "Alice <bob@mail-test.example>"],
+        ["a group",                      "alice+:bob@mail-test.example"],
+    ])("%s: nobody gets the message - the mail server is not even connected to", async (_what, to) => {
+        const stub = await startSmtp();
+        process.env.SMTP_PORT = String(stub.port);
+
+        const err = await sendEmail({ ...MESSAGE, to }).then(() => null, (e: unknown) => e as MailSendError);
+
+        expect(err).toBeInstanceOf(MailSendError);
+        expect(err).toMatchObject({ outcome: "not_accepted", kind: "EENVELOPE at API", recipientNeverSent: false });
+        expect(everything(err)).not.toContain("mail-test.example");
+        expect(stub.connections).toBe(0);
+    });
+
+    it("an international address is one: the domain goes out in its ASCII form", async () => {
+        const stub = await startSmtp();
+        process.env.SMTP_PORT = String(stub.port);
+
+        await sendEmail({ ...MESSAGE, to: "person@тест.example" });
+
+        expect(stub.messages).toHaveLength(1);
+        expect(stub.messages[0]).toContain("To: person@xn--e1aybc.example");
+    });
+});
+
 describe("the mail server did not take the message - for sure", () => {
     it.each([
         ["the recipient is refused (the server's answer names the address)", { rcpt: `550 5.1.1 <${RECIPIENT}>: Recipient address rejected: User unknown` }, "EENVELOPE 550 at RCPT TO"],

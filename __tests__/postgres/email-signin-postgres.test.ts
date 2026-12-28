@@ -150,6 +150,30 @@ describe("sign-in by emailed code on PostgreSQL (TEST_DATABASE_URL)", () => {
         expect(await accounts(email)).toEqual([]);
     });
 
+    it("`_` and `%` in an address stand for themselves: neither the email nor the sign-in reaches the account of a similar address", async () => {
+        const other = db.address("simXlar");
+        await db.raw.user.create({ data: { email: other, emailNormalized: other, emailVerified: new Date() } });
+
+        for (const label of ["sim_lar", "sim%lar"]) {
+            const email = db.address(label);
+            const issued = await issue(email);
+            expect(issued.email).toBe(email);
+
+            const redeemed = await redeemEmailSignInByCode(email, issued.code);
+            expect(redeemed).toMatchObject({ ok: true, user: { email } });
+        }
+        expect(await accounts(other)).toHaveLength(1);
+    });
+
+    it("an account from before normalization is found by its address in any letter case, also with `_` in it", async () => {
+        const old = db.address("Old_Row");
+        const { id } = await db.raw.user.create({ data: { email: old }, select: { id: true } });
+
+        const issued = await issue(old.toLowerCase());
+        expect(issued.email).toBe(old);
+        expect(await redeemEmailSignInByCode(old.toLowerCase(), issued.code)).toEqual({ ok: true, user: { id, email: old } });
+    });
+
     it("another sign-in is creating the account of a new address at the very moment its code is redeemed: the code signs in to that account, and there is no second one", async () => {
         const email = db.address("two-sign-ins");
         const { code } = await issue(email);

@@ -117,17 +117,69 @@ describe("POST /api/email-signin/request", () => {
         ["no @",              { email: "not-an-email" }],
         ["with a space",      { email: "a b@example.com" }],
         ["longer than 254",   { email: `${"x".repeat(250)}@example.com` }],
-    ])("invalid email (%s): returns 400 and sends nothing", async (_label, body) => {
+        // Read as a mail header, each of these names another recipient than
+        // the mailbox it would be counted and stored under (every such form:
+        // email-address.test.ts).
+        ["a list",            { email: "alice+,bob@gmail.com" }],
+        ["a display name",    { email: "alice+<bob@gmail.com" }],
+        ["a group",           { email: "alice+:bob@gmail.com" }],
+        ["a comment",         { email: "bob@example.com(1)" }],
+        ["two addresses",     { email: "alice@example.com,bob@example.com" }],
+        ["an array",          { email: ["alice@example.com"] }],
+        ["a body that is null",      "null"],
+        ["a body that is no object", "42"],
+        ["malformed JSON",           "{"],
+        ["an empty body",            ""],
+    ])("invalid request (%s): 400, counted by the per-IP limit and by nothing else, nothing is sent", async (_label, body) => {
         const res = await POST(makeRequest(body));
 
         expect(res.status).toBe(400);
+        expect(vi.mocked(consume).mock.calls).toEqual([[IP_KEY, 10, HOUR]]);
+        expect(consumeReturnable).not.toHaveBeenCalled();
+        expect(peek).not.toHaveBeenCalled();
         expect(requestEmailSignIn).not.toHaveBeenCalled();
     });
 
-    it("malformed JSON: returns 400", async () => {
-        const res = await POST(makeRequest("{"));
+    it.each([
+        ["announced",               true],
+        ["without Content-Length",  false],
+    ])("a body of up to 16 KB is read, one byte more is refused (%s)", async (_label, announceLength) => {
+        const body = (bytes: number) => {
+            const start = '{"email":"user@example.com","pad":"';
+            return `${start}${"x".repeat(bytes - start.length - 2)}"}`;
+        };
 
-        expect(res.status).toBe(400);
+        expect((await POST(makeRequest(body(16 * 1024), { announceLength }))).status).toBe(200);
+        expect(requestEmailSignIn).toHaveBeenCalledTimes(1);
+        expect((await POST(makeRequest(body(16 * 1024 + 1), { announceLength }))).status).toBe(400);
+        expect(requestEmailSignIn).toHaveBeenCalledTimes(1);
+    });
+
+    it("a body without an end and without Content-Length is not read to the end: 400 as soon as it is over the cap, and the rest is let go", async () => {
+        let sent = 0;
+        const cancelled = vi.fn();
+        const request = new Request("http://localhost:3000/api/email-signin/request", {
+            method:  "POST",
+            headers: { "x-movienest-peer-address": "127.0.0.1" },
+            body:    new ReadableStream<Uint8Array>({
+                pull(controller) { sent += 1024; controller.enqueue(new Uint8Array(1024).fill(32)); },
+                cancel: cancelled,
+            }),
+            duplex: "half",
+        } as RequestInit);
+
+        expect((await POST(request)).status).toBe(400);
+
+        expect(sent).toBeLessThanOrEqual(20 * 1024);
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(consume).toHaveBeenCalledTimes(1);
+    });
+
+    it("an international address is accepted, and its domain is counted in one form", async () => {
+        expect((await POST(makeRequest({ email: "user@xn--e1aybc.example" }))).status).toBe(200);
+
+        expect(consume).toHaveBeenCalledWith({ scope: "email-signin:request:email", id: "user@xn--e1aybc.example" }, 5, HOUR);
+        expect(vi.mocked(requestEmailSignIn).mock.calls[0][0]).toBe("user@тест.example");
     });
 
     it("valid address: returns 200 { ok: true } with no hint whether an account exists", async () => {
@@ -303,6 +355,7 @@ describe("POST /api/email-signin/request - refused by a request limit", () => {
         ["malformed JSON",          "{",                                  true],
         ["no address in it",        JSON.stringify({ callbackUrl: "/" }), true],
         ["an invalid address",      JSON.stringify({ email: "nope" }),    true],
+        ["a list",                  JSON.stringify({ email: "alice+,bob@gmail.com" }), true],
         ["no announced size",       JSON.stringify({ email: "user@example.com" }), false],
         ["larger than a real one",  JSON.stringify({ email: "user@example.com", pad: "x".repeat(5000) }), true],
     ])("per-IP limit and a body that names no usable address (%s): still 429, with the IP's own time", async (_label, payload, announceLength) => {
@@ -414,6 +467,14 @@ describe("POST /api/email-signin/request - the limits cannot be checked", () => 
         await expectUnavailable(await POST(makeRequest({ email: "user@example.com" })));
         // The request stays counted for the network address - stricter, never looser.
         expect(consume).toHaveBeenCalledTimes(2);
+    });
+
+    it("the per-IP limit cannot be asked: 503 also for an unusable request, and its body is not read", async () => {
+        vi.mocked(consume).mockRejectedValue(await storeDown());
+        const request = makeRequest("{");
+
+        expect((await POST(request)).status).toBe(503);
+        expect(request.bodyUsed).toBe(false);
     });
 
     it("an unusable request is still answered 400 once the per-IP limit has counted it", async () => {
