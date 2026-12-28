@@ -191,8 +191,14 @@ async function read(res: Response): Promise<Answer> {
 const sessionCookieSet = (answer: Answer) =>
     answer.cookies.some((cookie) => /session-token=[^;]+/.test(cookie) && !/session-token=;/.test(cookie));
 
+// The value of NextAuth's CSRF cookie: 32 random bytes and a hash, both in hex.
+// Four digits such as those of the port turn up in it by chance. Only a value of
+// exactly this form is left out of the search; anything else in its place is read.
+const RANDOM_CSRF_VALUE = /(?<=^set-cookie: next-auth\.csrf-token=)[0-9a-f]{64}%7C[0-9a-f]{64}(?=; )/gm;
+
 function expectNothingInternal(answer: Answer) {
-    for (const inside of NEVER_IN_AN_ANSWER) expect(answer.raw).not.toContain(inside);
+    const readable = answer.raw.replace(RANDOM_CSRF_VALUE, "random");
+    for (const inside of NEVER_IN_AN_ANSWER) expect(readable).not.toContain(inside);
 }
 
 let logged: MockInstance<typeof console.error>;
@@ -429,6 +435,38 @@ describe("the return from Google, through NextAuth's own handler", () => {
         expectNothingInternal(answer);
         expect(logText()).toContain("[next-auth][error][adapter_error_getUserByAccount] PrismaClientInitializationError P1001");
         for (const inside of ["db.internal.example", "5432", "SELECT", "email-signin.ts"]) expect(logText()).not.toContain(inside);
+    });
+});
+
+describe("the search for the inside of the app in an answer", () => {
+
+    it("digits of the port that stand in the random CSRF token by chance are no leak", async () => {
+        const randomHex = "19034ffad0a184c2ed5f5e225d6197354321961c1bc8631c43fd15a9143c9f3b";
+        // NextAuth calls `randomBytes` on the object its own `require` gives, so it is
+        // replaced there and not on an import. What `require` gives has no type: the cast.
+        const random = vi.spyOn(nodeRequire("crypto") as typeof import("crypto"), "randomBytes")
+            .mockImplementationOnce(() => Buffer.from(randomHex, "hex"));
+        db.account.create.mockRejectedValue(databaseDown());
+
+        const answer = await backFromGoogle().finally(() => random.mockRestore());
+
+        expect(randomHex).toContain("5432");
+        expect(answer.raw).toContain(`next-auth.csrf-token=${randomHex}%7C`);
+        expectNothingInternal(answer);
+    });
+
+    const HEX = "0".repeat(64);
+    it.each([
+        ["in the address",                    "302\nlocation: /login?error=db:5432\n\n"],
+        ["in the body",                       '401\ncontent-type: application/json\n\n{"url":"http://db:5432"}'],
+        ["in another cookie",                 "302\nset-cookie: next-auth.callback-url=5432; Path=/\n\n"],
+        ["in place of the token",             "302\nset-cookie: next-auth.csrf-token=5432; Path=/\n\n"],
+        ["behind the token",                  `302\nset-cookie: next-auth.csrf-token=${HEX}%7C${HEX}5432; Path=/\n\n`],
+        ["in an attribute of the same cookie", `302\nset-cookie: next-auth.csrf-token=${HEX}%7C${HEX}; Path=/5432\n\n`],
+    ])("the port is still found %s", (_where, raw) => {
+        const answer: Answer = { status: 302, error: null, url: null, cookies: [], raw };
+
+        expect(() => expectNothingInternal(answer)).toThrow("5432");
     });
 });
 
