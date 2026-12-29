@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { FOLDER_IMPORT_OPEN } from '@/lib/folder-import';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
 import {
@@ -93,6 +94,12 @@ interface PreviewSummary {
 }
 
 export const POST = noStore(async function POST(request: Request) {
+  // Before the session check: that check records the activity of the session,
+  // and a closed route writes nothing.
+  if (!FOLDER_IMPORT_OPEN) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
   const userId = await getSessionUserId();
   if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });

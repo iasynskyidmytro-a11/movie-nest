@@ -5,6 +5,7 @@ import { drainSse, tmdbSearchResult } from '../helpers/bulk-import-stream';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/folder-import', () => ({ FOLDER_IMPORT_OPEN: true }));
 // What the limit answers is the test's to say: null (go on), the 429, or
 // the 503 of a limit that could not be checked.
 vi.mock('@/lib/rate-limit', () => ({ limitRefusal: vi.fn() }));

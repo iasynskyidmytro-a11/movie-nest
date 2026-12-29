@@ -294,10 +294,13 @@ at the same moment).
   route automatically: `__tests__/integration/api-auth-guard.test.ts`
   walks `app/api/**/route.ts` and requires 401 without a session
   (before any data access) and 403 for a state-changing request from
-  another origin. A new route needs no extra test for that - but a
-  deliberately public route or a read-only `POST` must be added to the
-  `PUBLIC` / `READ_ONLY_POST` lists at the top of that file, with the
-  reason. Access to another user's rows is covered by
+  another origin. The two routes of the folder import are walked there
+  as if they were open; closed, as they are in the app, they answer 404
+  before the session check (`folder-import-closed.test.ts`). A new route
+  needs no extra test for that - but a deliberately public route or a
+  read-only `POST` must be added to the `PUBLIC` / `READ_ONLY_POST` lists
+  at the top of that file, with the reason. Access to another user's
+  rows is covered by
   `__tests__/integration/cross-user-access.test.ts` (the queries a
   route makes) and, for the library routes, on real rows by
   `__tests__/postgres/library-postgres.test.ts`; extend them when a
@@ -652,7 +655,7 @@ a stand-in again:
 | File | For |
 |---|---|
 | `route-call.ts` | a route called as a signed-in user or as nobody: `signedInAs`, `notSignedIn`, `jsonRequest` (the test file keeps its own `vi.mock("next-auth")` line) |
-| `api-route-walk.ts` | the walk over every `app/api/**/route.ts` and the stand-ins that record any use of the database or the network - for the two guard tests |
+| `api-route-walk.ts` | the walk over every `app/api/**/route.ts` and the stand-ins that record any use of the database or the network - for the two guard tests and `folder-import-closed.test.ts` |
 | `source-code.ts` | the source of app files without comments, for rules checked over the text |
 | `bulk-import-stream.ts` | reading the event stream of the bulk-import routes; a TMDb search result |
 | `media-fixtures.ts` | a card of the Top lists, a part of a collection, the three library statuses |

@@ -4,8 +4,9 @@ import { NextRequest } from "next/server";
 /**
  * Every route file under `app/api`, found on the file system - for the
  * checks that must hold for all of them (`api-auth-guard.test.ts`,
- * `api-cache-guard.test.ts`). A route added later is walked without touching
- * a test.
+ * `api-cache-guard.test.ts`) and for the routes of the closed folder import
+ * (`folder-import-closed.test.ts`). A route added later is walked without
+ * touching a test.
  *
  * The route modules are loaded for real. What they would reach is replaced
  * by the test file itself, in its own `vi.mock` lines; the lists of
