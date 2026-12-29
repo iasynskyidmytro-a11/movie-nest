@@ -248,10 +248,12 @@ Deletion belongs to the sign-in story because it asks for the same kind of proof
 | The token is tampered with, or the account's email changed since | `400 Confirmation link invalid` |
 | Signed in as another user | `400 Confirmation link is for another account` |
 | No token in the request | `400 Email confirmation required` |
-| The account is already gone | `401 Unauthorized` |
+| The account is already gone, also when another confirmation at the same moment was first | `401 Unauthorized` |
 | The session could not be checked | `503`, the cookie is kept |
 
-**What a deletion does.** It is a hard delete - nothing can be restored. Deleting the `User` row removes by cascade its `Account` rows (the Google link), its `UserSession` rows (every session on every device ends) and its library rows (`UserMedia`, `UserMovieCollection`). A notice email is sent on a best-effort basis: it needs a place in the site's limit like every email, and without one the deletion stands all the same. The success answer also removes this browser's session cookie; a failed deletion leaves the cookie alone.
+**What a deletion does.** It is a hard delete - nothing can be restored. Deleting the `User` row removes by cascade its `Account` rows (the Google link), its `UserSession` rows (every session on every device ends) and its library rows (`UserMedia`, `UserMovieCollection`). A notice email is sent on a best-effort basis: it needs a place in the site's limit like every email, and without one the deletion stands all the same. It may also never be sent when the process stops right after the deletion. The success answer also removes this browser's session cookie; an error leaves the cookie alone, although the session on the server may already be deleted with the account.
+
+**When the end of the deletion is reported as an error,** the app asks the database what happened before it answers. If the outcome stays unknown, a second attempt shows it once the database answers again; while the failure lasts, it may end the same way. The answers: `docs/project-context/API_FLOW.md`, "Account deletion".
 
 ---
 

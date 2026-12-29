@@ -20,9 +20,11 @@ const ERROR_MESSAGES: Record<string, string> = {
         "Your session is no longer valid. Sign in again and reopen the link from the email. If the account was already deleted, there is nothing left to do.",
     // Neither of the two says "nothing was deleted" or "you are still signed
     // in". The first is shown when the session could not be checked - its
-    // state is then not known. The second is shown when the deletion itself
-    // failed, and a failure at its very last step can leave it done. Trying
-    // again settles it: an account that is gone answers "Unauthorized" above.
+    // state is then not known. The second is shown when the account is still
+    // there, or when the database could not say what became of the deletion.
+    // Once the database answers again, another try shows it: an account that
+    // is gone answers "Unauthorized" above. While the failure lasts, the
+    // outcome may stay unknown.
     "Service temporarily unavailable":
         "Movie Nest is temporarily unavailable. Please try again in a minute.",
     "Deletion failed":

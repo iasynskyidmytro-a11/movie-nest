@@ -171,7 +171,7 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   asks the registry again: during an outage a `401` can be wrong.
 - **The server removes the session cookie only after a confirmed end of
   the session** - in `/session-expired` and after an account deletion.
-  Never before, never on an error path.
+  Never before, never with an answer that reports an error.
 - **Every page under `app/(app)` calls `requireUserId()` first**, also
   when it needs no id: layouts are not rendered again on a navigation.
   → `__tests__/integration/app-pages-session-guard.test.ts`

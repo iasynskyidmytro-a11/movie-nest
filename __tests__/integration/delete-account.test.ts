@@ -9,6 +9,7 @@ vi.mock("@/lib/prisma",            () => ({
     prisma: {
         user:         { findUnique: vi.fn() },
         $transaction: vi.fn(),
+        $queryRaw:    vi.fn(),
     },
 }));
 vi.mock("@/lib/request-security",  () => ({
@@ -66,11 +67,46 @@ function validToken() {
     return buildDeleteToken(USER_ID, USER_EMAIL);
 }
 
-/** A transaction whose client can delete a user and nothing else: hence the cast. */
-function transactionDeletes(deleteUser: () => Promise<unknown>) {
-    vi.mocked(prisma.$transaction).mockImplementation(async (body) =>
-        body({ user: { delete: deleteUser } } as unknown as Prisma.TransactionClient)
-    );
+const TRANSACTION_ID = "7421";
+
+/**
+ * A transaction whose client can delete a user and tell its own id, and
+ * nothing else: hence the cast. With `lost`, its statements run and the app
+ * then gets that error in place of the answer to COMMIT.
+ */
+function transactionDeletes(deleteUser: () => Promise<unknown>, lost?: Error) {
+    vi.mocked(prisma.$transaction).mockImplementation(async (body) => {
+        const result = await body({
+            user:      { delete: deleteUser },
+            $queryRaw: () => Promise.resolve([{ id: TRANSACTION_ID }]),
+        } as unknown as Prisma.TransactionClient);
+        if (lost) throw lost;
+        return result;
+    });
+}
+
+/**
+ * What the database answers after a transaction that ended in an error: is the
+ * row of the account there, and what became of a transaction. An Error is a
+ * question that got no answer. The list returned holds the questions as they
+ * came, with the values that were sent beside the statement.
+ */
+function databaseSays(account: "there" | "gone" | Error, transaction?: string | null | Error) {
+    const asked: Array<[string, ...unknown[]]> = [];
+    const reply = (rows: unknown[] | Error) => (rows instanceof Error ? Promise.reject(rows) : Promise.resolve(rows));
+    vi.mocked(prisma.$queryRaw).mockImplementation(((statement: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = statement.join("?");
+        if (sql.includes('FROM "User"')) {
+            asked.push(["account", ...values]);
+            return reply(account instanceof Error ? account : account === "there" ? [{ id: USER_ID }] : []);
+        }
+        if (sql.includes("pg_xact_status(")) {
+            asked.push(["transaction", ...values]);
+            return reply(transaction instanceof Error ? transaction : [{ status: transaction }]);
+        }
+        throw new Error(`a statement this file does not know: ${sql}`);
+    }) as unknown as typeof prisma.$queryRaw);
+    return asked;
 }
 
 function setTxSuccess() {
@@ -95,13 +131,14 @@ afterAll(() => {
 });
 
 // Unless a test says otherwise: a signed-in user asks from the app's own
-// pages, the account exists under the address of the session, and the
-// email after the deletion is sent.
+// pages, the account exists under the address of the session - also after a
+// transaction that failed - and the email after the deletion is sent.
 beforeEach(() => {
     vi.clearAllMocks();
     site.limit = 1000;
     signedInAs(USER_ID, { email: USER_EMAIL });
     setUser(USER_EMAIL);
+    databaseSays("there");
     vi.mocked(isSameOrigin).mockReturnValue(true);
     vi.mocked(readSessionState).mockResolvedValue({ status: "none" });
     vi.mocked(sendEmail).mockResolvedValue(undefined);
@@ -453,8 +490,8 @@ describe("POST /api/account/delete - the session cookie", () => {
         error.mockRestore();
     });
 
-    // Everything that is not a completed deletion leaves the cookie alone:
-    // the session has not ended, so nothing may look like a sign-out.
+    // Every answer but the success leaves the cookie alone: only a deletion
+    // that this answer confirms may look like a sign-out.
     it.each([
         ["the deletion itself fails (500)", 500, () => { setTxFailure(); return { token: validToken() }; }],
         ["no session (401)",                401, () => { notSignedIn(); return { token: validToken() }; }],
@@ -481,7 +518,68 @@ describe("POST /api/account/delete - the session cookie", () => {
     });
 });
 
-// ── the database does not answer: nothing is deleted, nothing has ended ──────
+// ── the transaction ends in an error: the answer follows the database ────────
+
+describe("POST /api/account/delete - the transaction ends in an error", () => {
+    const COOKIE   = "next-auth.session-token=abc";
+    const LOST     = new Error("Server has closed the connection.");
+    const NO_ROW   = new Error("No record was found for a delete.");
+    const SILENT   = new Error("Can't reach database server at db.internal.example");
+    const FAILED   = { status: 500, body: { error: "Deletion failed" } };
+    const NO_ONE   = { status: 401, body: { error: "Unauthorized" } };
+
+    // How far the app's own transaction came before the error.
+    const deletedAndLost = () => transactionDeletes(() => Promise.resolve({ id: USER_ID }), LOST);
+    const foundNoRow     = () => transactionDeletes(() => Promise.reject(NO_ROW));
+    const neverStarted   = () => vi.mocked(prisma.$transaction).mockRejectedValue(SILENT);
+
+    // What may be asked, and with which value.
+    const ACCOUNT     = ["account", USER_ID];
+    const TRANSACTION = ["transaction", TRANSACTION_ID];
+
+    async function confirm() {
+        const res = await POST(makeRequest({ token: validToken() }, COOKIE));
+        return { status: res.status, body: await res.json(), cookies: res.headers.getSetCookie().map((instruction) => instruction.split("=")[0]) };
+    }
+
+    it("the answer to COMMIT is lost, and the database has carried the deletion out: 200, the cookie is removed, one notice", async () => {
+        deletedAndLost();
+        const asked = databaseSays("gone", "committed");
+
+        const answer = await confirm();
+
+        expect(answer).toEqual({ status: 200, body: { success: true }, cookies: ["next-auth.session-token"] });
+        expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([USER_EMAIL]);
+        expect(asked).toEqual([ACCOUNT, TRANSACTION]);
+    });
+
+    it.each([
+        // The account is gone, but not by this request: like a confirmation after the deletion.
+        ["another request was first, the delete found no row",             foundNoRow,     "gone",  undefined,     NO_ONE, [ACCOUNT]],
+        ["the transaction never started, another request deleted",         neverStarted,   "gone",  undefined,     NO_ONE, [ACCOUNT]],
+        ["the delete was rolled back, another request deleted",            deletedAndLost, "gone",  "aborted",     NO_ONE, [ACCOUNT, TRANSACTION]],
+        // The account is there: nothing was deleted, whoever asks.
+        ["the delete was rolled back, the account is there",               deletedAndLost, "there", undefined,     FAILED, [ACCOUNT]],
+        ["the transaction never started, the account is there",            neverStarted,   "there", undefined,     FAILED, [ACCOUNT]],
+        // Nobody can say who deleted, or whether anything was: never a success.
+        ["the account is gone, the transaction is too old to be known",    deletedAndLost, "gone",  null,          FAILED, [ACCOUNT, TRANSACTION]],
+        ["the account is gone, the transaction is said to be in progress", deletedAndLost, "gone",  "in progress", FAILED, [ACCOUNT, TRANSACTION]],
+        ["the account is gone, the question about the transaction fails",  deletedAndLost, "gone",  SILENT,        FAILED, [ACCOUNT, TRANSACTION]],
+        ["the question about the account fails",                           deletedAndLost, SILENT,  undefined,     FAILED, [ACCOUNT]],
+    ] as const)("%s: no success, no cookie is removed, no notice", async (_what, transactionEnds, account, transaction, expected, questions) => {
+        transactionEnds();
+        const asked = databaseSays(account, transaction);
+
+        const answer = await confirm();
+
+        expect(answer).toEqual({ ...expected, cookies: [] });
+        expect(asked).toEqual(questions);
+        expect(vi.mocked(reserveEmail)).not.toHaveBeenCalled();
+        expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();
+    });
+});
+
+// ── the session could not be checked: nothing is deleted, no end is claimed ──
 
 describe("POST /api/account/delete - the session could not be checked", () => {
     beforeEach(() => {

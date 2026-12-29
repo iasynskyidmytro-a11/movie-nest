@@ -193,15 +193,29 @@ contracts between the client and the server.
   means "unknown", never "still active".
 - **Account deletion** (`POST /api/account/delete`) accepts nothing but
   the emailed token. The session cookie is removed only by the success
-  answer; every error leaves the session and the cookie as they were.
-  `500 Deletion failed` does not prove that nothing was deleted - a
-  failure at the very last step can leave the deletion done, and the
-  next call then answers `401`. The deletion is a hard delete and final.
+  answer; every error leaves the cookie alone. The session behind it may
+  be gone all the same: it is deleted together with the account, and an
+  error can follow a deletion that was carried out.
+  When the transaction ends in an error, the answer still follows the
+  database: the route asks whether the account is there and what became
+  of its own transaction (`pg_xact_status`). `200` needs that
+  transaction to have deleted the account and to be committed. `401`:
+  the account is gone, but another request deleted it - the second of two
+  confirmations at the same moment gets this. `500 Deletion failed` is
+  everything else: the account is still there, or the database could not
+  say, so it does not prove that nothing was deleted. Once the database
+  answers again, a second attempt shows the outcome: `401` when the
+  account is gone, otherwise it deletes the account, as long as the link
+  is still valid. While the failure lasts, it may end in an error as
+  well. The deletion is a hard delete and final.
 - **An email request that the mail server was certainly never told the
   address of** is given back to the mailbox's limit and to the site's,
   never to the limit per network address or per account.
 - **The notice after an account deletion decides nothing.** The deletion is
-  answered `200` also when the site sends no more emails.
+  answered `200` also when the site sends no more emails. Only the request
+  that is answered `200` sends it, so there is never a second one - and
+  none at all when a deletion that was done could not be confirmed, or
+  when the process stops after the deletion and before the sending.
 - **A nickname** with a disallowed character is refused, never stripped.
   The rule is `lib/nickname.ts`; the session token takes a nickname from
   the browser by the same rule.

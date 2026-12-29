@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import { openTestDatabase, type TestDatabase } from "../helpers/test-database";
+import type { Prisma } from "@prisma/client";
+import { appDatabase, eventually, openTestDatabase, waitingForALock, type TestDatabase } from "../helpers/test-database";
 import { startBrowserRequests, signIn, send } from "../helpers/signed-in-request";
 
 /**
@@ -7,11 +8,13 @@ import { startBrowserRequests, signIn, send } from "../helpers/signed-in-request
  * deletes one row, and the database deletes everything that belongs to it
  * (ON DELETE CASCADE) - the library, the Google link, every session, the
  * franchise poster the person chose. A pretend database cannot show a
- * cascade, nor what a second confirmation finds once the rows are gone.
+ * cascade, nor what a second confirmation finds once the rows are gone, nor
+ * what PostgreSQL knows about a transaction whose answer never arrived.
  *
  * Real here: the database, the route handler, the emailed token, NextAuth
  * and the session registry. Replaced: the sending of the notice "your
- * account has been deleted" - no mail leaves this computer.
+ * account has been deleted" - no mail leaves this computer - and, where a
+ * test says so, what the app is told about the end of its transaction.
  *
  * The database: `__tests__/helpers/test-database.ts`. What this file leaves in
  * it: nothing - two titles and one franchise of the shared catalogue are made
@@ -43,6 +46,10 @@ const FRANCHISE_ID = 9000100;
 const EVERYTHING = { Account: 1, UserMedia: 2, UserMovieCollection: 1, UserSession: 2 };
 const NOTHING    = { Account: 0, UserMedia: 0, UserMovieCollection: 0, UserSession: 0 };
 const DELETED    = { status: 200, body: { success: true }, cookiesRemoved: ["next-auth.session-token"] };
+const GONE       = { status: 401, body: { error: "Unauthorized" }, cookiesRemoved: [] };
+const FAILED     = { status: 500, body: { error: "Deletion failed" }, cookiesRemoved: [] };
+
+const NO_ANSWER = new Error("Server has closed the connection.");
 
 describe("account deletion on PostgreSQL (TEST_DATABASE_URL)", () => {
     let db: TestDatabase;
@@ -93,6 +100,25 @@ describe("account deletion on PostgreSQL (TEST_DATABASE_URL)", () => {
         return { status: res.status, body: await res.json(), cookiesRemoved: res.headers.getSetCookie().map((instruction) => instruction.split("=")[0]) };
     };
 
+    /**
+     * The app's next transaction goes to `run`, which carries its statements
+     * out for real and decides what the app is told about the end. Everything
+     * else, a later transaction included, reaches the database as it is.
+     */
+    function nextTransaction(run: (statements: (tx: Prisma.TransactionClient) => Promise<unknown>) => Promise<never>) {
+        let taken = false;
+        appDatabase.client = new Proxy(db.raw, {
+            get(client, property): unknown {
+                if (property === "$transaction" && !taken) {
+                    taken = true;
+                    return run;
+                }
+                const value: unknown = client[property as keyof typeof client];
+                return typeof value === "function" ? value.bind(client) : value;
+            },
+        });
+    }
+
     beforeAll(async () => {
         db = await openTestDatabase("account-deletion");
         stopBrowserRequests = startBrowserRequests();
@@ -103,6 +129,7 @@ describe("account deletion on PostgreSQL (TEST_DATABASE_URL)", () => {
 
     beforeEach(() => {
         vi.mocked(sendEmail).mockReset();
+        appDatabase.client = db.raw;
     });
 
     afterAll(async () => {
@@ -140,7 +167,7 @@ describe("account deletion on PostgreSQL (TEST_DATABASE_URL)", () => {
         const sameBrowser  = await confirm(leaving.laptop, leaving.emailedToken);
         const otherBrowser = await confirm(leaving.phone, leaving.emailedToken);
 
-        expect(sameBrowser).toEqual({ status: 401, body: { error: "Unauthorized" }, cookiesRemoved: [] });
+        expect(sameBrowser).toEqual(GONE);
         expect(otherBrowser).toEqual(sameBrowser);
         expect(sendEmail).toHaveBeenCalledTimes(1);
     });
@@ -159,7 +186,109 @@ describe("account deletion on PostgreSQL (TEST_DATABASE_URL)", () => {
         expect(sendEmail).toHaveBeenCalledTimes(1);
     });
 
-    it.todo("two browsers confirm at the same moment: the one that comes second is answered like a confirmation after the deletion (401), not with a 500");
+    it("two browsers confirm at the same moment: the one that comes second is answered like a confirmation after the deletion (401), not with a 500", async () => {
+        const leaving = await anAccount("second");
+
+        // Both have passed every check and sent their DELETE before either is carried out.
+        let sent!: Promise<Array<Awaited<ReturnType<typeof confirm>>>>;
+        await db.inTransaction(async (lock) => {
+            await lock.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${leaving.id} FOR UPDATE`;
+            sent = Promise.all([confirm(leaving.laptop, leaving.emailedToken), confirm(leaving.phone, leaving.emailedToken)]);
+            // Awaited below. A request that fails earlier fails there, not as an unhandled rejection.
+            sent.catch(() => {});
+            expect(await eventually(async () => (await waitingForALock(lock)) === 2)).toBe(true);
+        });
+        const answers = await sent;
+
+        // Which of the two is first is up to PostgreSQL.
+        expect(answers.sort((a, b) => a.status - b.status)).toEqual([DELETED, GONE]);
+        expect(await exists(leaving)).toBe(false);
+        expect(await rowsOf(leaving.id)).toEqual(NOTHING);
+        expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([leaving.email]);
+    });
+
+    it("the deletion is committed, but its answer is lost: the app finds out and answers like after any deletion, with one notice", async () => {
+        const leaving = await anAccount("answer-lost");
+        nextTransaction(async (statements) => {
+            await db.raw.$transaction(statements);
+            throw NO_ANSWER;
+        });
+
+        const answer = await confirm(leaving.laptop, leaving.emailedToken);
+
+        expect(answer).toEqual(DELETED);
+        expect(await exists(leaving)).toBe(false);
+        expect(await rowsOf(leaving.id)).toEqual(NOTHING);
+        expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([leaving.email]);
+    });
+
+    it("the error comes while the deletion is not committed yet: the app waits for the outcome instead of finding the old row", async () => {
+        const leaving = await anAccount("still-committing");
+        let commit!: () => void;
+        const mayCommit = new Promise<void>((resolve) => { commit = resolve; });
+        let committed: Promise<unknown> | undefined;
+        nextTransaction((statements) => new Promise<never>((_resolve, reject) => {
+            committed = db.raw.$transaction(async (tx) => {
+                await statements(tx);
+                reject(NO_ANSWER);
+                await mayCommit;
+            });
+            // A transaction that fails before that is the app's error as well.
+            committed.catch(reject);
+        }));
+
+        const sent = confirm(leaving.laptop, leaving.emailedToken);
+        try {
+            expect(await eventually(async () => (await waitingForALock(db.raw)) === 1)).toBe(true);
+            expect(await exists(leaving)).toBe(true);
+        } finally {
+            commit();
+        }
+        await committed;
+
+        expect(await sent).toEqual(DELETED);
+        expect(await exists(leaving)).toBe(false);
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("the deletion of one browser is rolled back at its end, and the other browser deletes: only the other one is told so, one notice", async () => {
+        const leaving = await anAccount("rolled-back");
+        let other: Awaited<ReturnType<typeof confirm>> | undefined;
+        nextTransaction(async (statements) => {
+            await expect(db.raw.$transaction(async (tx) => {
+                await statements(tx);
+                throw NO_ANSWER;
+            })).rejects.toBe(NO_ANSWER);
+            expect(await exists(leaving)).toBe(true);
+            other = await confirm(leaving.phone, leaving.emailedToken);
+            throw NO_ANSWER;
+        });
+
+        const answer = await confirm(leaving.laptop, leaving.emailedToken);
+
+        expect(other).toEqual(DELETED);
+        expect(answer).toEqual(GONE);
+        expect(await exists(leaving)).toBe(false);
+        expect(vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.to)).toEqual([leaving.email]);
+    });
+
+    it("the deletion is rolled back at its end: 500, nothing is lost and no notice is sent - and the second try deletes", async () => {
+        const leaving = await anAccount("second-try");
+        nextTransaction((statements) => db.raw.$transaction(async (tx) => {
+            await statements(tx);
+            throw NO_ANSWER;
+        }));
+
+        const first = await confirm(leaving.laptop, leaving.emailedToken);
+
+        expect(first).toEqual(FAILED);
+        expect(await rowsOf(leaving.id)).toEqual(EVERYTHING);
+        expect(sendEmail).not.toHaveBeenCalled();
+
+        expect(await confirm(leaving.laptop, leaving.emailedToken)).toEqual(DELETED);
+        expect(await rowsOf(leaving.id)).toEqual(NOTHING);
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
 
     it("a link that was emailed to another account deletes nothing - neither that account nor the one that is signed in", async () => {
         const owner    = await anAccount("owner");

@@ -377,8 +377,9 @@ set**:
 - `__tests__/postgres/account-deletion-postgres.test.ts` - deleting an
   account with a library, a Google link and sessions: every row of the
   user is gone, the catalogue and other accounts stay, a second
-  confirmation. Run it when the deletion route or a relation of
-  `User` changes;
+  confirmation, two at the same moment, and a transaction whose answer
+  is lost, comes too early or is a rollback. Run it when the deletion
+  route or a relation of `User` changes;
 - `__tests__/postgres/email-signin-postgres.test.ts` - the emailed
   code and link: one winner among redemptions at the same moment, the
   tries of a code and of the hour under parallel wrong codes, a new
