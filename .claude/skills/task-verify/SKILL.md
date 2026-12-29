@@ -282,9 +282,12 @@ the private rule file takes over the public one by its path from there.
   <rule file> --log-opts="-m --full-history --all" .` Git shows what a merge
   commit itself changed only with `-m`.
 - The messages of the commits and tags, and the names of the refs, with
-  `pipefail` set: `{ git log --all --format=%B && git for-each-ref
-  --format='%(refname) %(contents)'; } | <gitleaks> stdin --redact
-  --no-banner --no-color --config <rule file>`
+  `pipefail` set: `sh internal/guard/messages | <gitleaks> stdin --redact
+  --no-banner --no-color --config <rule file>`. The script leaves out only what
+  `internal/README.md`, "The guard", names as accepted in a published message.
+  Where the script is not there, Git gives the text instead, in front of the
+  same `<gitleaks>` command: `{ git log --all --format=%B && git for-each-ref
+  --format='%(refname) %(contents)'; }`
 - What is staged: `<gitleaks> git --pre-commit --staged` with the same
   options and without `--log-opts`. What is not staged: the same without
   `--staged`, and with `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.safecrlf
