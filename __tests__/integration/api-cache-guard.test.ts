@@ -9,8 +9,9 @@ import { API_ROUTES, handlersOf, requestTo, ROUTE_CONTEXT, fetchOutOfReach, type
  * An answer that says something about one account (its library, its marks
  * on catalog rows, its settings, its sessions) must leave with
  * `Cache-Control: no-store`: the handler is wrapped in `noStore`
- * (`lib/no-store.ts`). An answer built from the shared catalog alone is
- * listed in SHARED below, with the reason. A method that is neither - a new
+ * (`lib/no-store.ts`). So is the health check, whose answer is true for the
+ * moment only. An answer built from the shared catalog alone is listed in
+ * SHARED below, with the reason. A method that is neither - a new
  * route, or a new method added to an old file - fails here until somebody
  * has looked at what it answers and made the choice.
  *
@@ -76,6 +77,11 @@ vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id:
 vi.mock("@/lib/auth/email-signin", () => ({ requestEmailSignIn: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("../helpers/api-route-walk")).prismaOutOfReach }));
 
+// Wrapped although it holds nothing of an account: its answer is true for the
+// moment only. It is public, so without a session it does not refuse; here it
+// says that the database cannot be reached.
+const HEALTH = "GET /api/health";
+
 type Exported = { key: string; route: string; method: string; handler: RouteHandler };
 const exported: Exported[] = [];
 
@@ -102,8 +108,9 @@ describe("API answers: who may keep a copy", () => {
             .map(({ key }) => key);
 
         // A method named here answers without `no-store` and nobody has said
-        // that this is right. Read what it answers: the account's data ->
-        // wrap it in noStore(); the shared catalog only -> add it to SHARED.
+        // that this is right. Read what it answers: the account's data, or
+        // what is true for the moment only -> wrap it in noStore(); the
+        // shared catalog only -> add it to SHARED.
         expect(undecided).toEqual([]);
     });
 
@@ -136,7 +143,7 @@ describe("API answers: who may keep a copy", () => {
         expect(byRoute.get("/api/auth/[...nextauth]")!.map((e) => e.method).sort()).toEqual(["GET", "POST"]);
     });
 
-    it("the per-user answers of today are wrapped - taking one out needs an entry in the shared list, with its reason", () => {
+    it("the per-user answers of today and the health check are wrapped - taking one out needs an entry in the shared list, with its reason", () => {
         expect(exported.filter(({ handler }) => isNoStore(handler)).map(({ key }) => key).sort()).toEqual([
             "DELETE /api/account/sessions",
             "DELETE /api/account/sessions/[id]",
@@ -144,6 +151,7 @@ describe("API answers: who may keep a copy", () => {
             "DELETE /api/movies/[id]",
             "GET /api/account/sessions",
             "GET /api/collections/[id]",
+            HEALTH,
             "GET /api/media/[mediaType]/[tmdbId]/recommendations",
             "GET /api/media/[mediaType]/[tmdbId]/watch-providers",
             "GET /api/movies",
@@ -170,16 +178,17 @@ describe("API answers: who may keep a copy", () => {
 });
 
 describe("API answers: the header is on the early answers too", () => {
-    it("every wrapped handler, asked without a session, refuses with the header on the refusal", async () => {
+    it("every wrapped handler, asked without a session, has the header on its refusal - the health check, which needs none, on its 503", async () => {
         const wrapped = exported.filter(({ handler }) => isNoStore(handler));
-        expect(wrapped.length).toBe(27);
+        expect(wrapped.length).toBe(28);
+        vi.spyOn(console, "error").mockImplementationOnce(() => {}); // the line of the health check
 
         for (const { key, route, method, handler } of wrapped) {
             const response = await handler(requestTo(route, method), ROUTE_CONTEXT);
 
             // The answer that comes before anything is read - where a
             // header set only on the success branch would be missing.
-            expect(response.status, key).toBe(401);
+            expect(response.status, key).toBe(key === HEALTH ? 503 : 401);
             expect(response.headers.get("Cache-Control"), key)
                 .toBe(STREAMED.has(key) ? "no-store, no-transform" : "no-store");
         }

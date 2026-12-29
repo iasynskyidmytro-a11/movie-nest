@@ -67,9 +67,10 @@ describe("proxy - the rest of the page protection is as it was", () => {
         expect(letThrough(await visit("/nest"))).toBe(true);
     });
 
-    it("an API route without a token: 401; NextAuth's own routes and the sign-in request are open", async () => {
+    it("an API route without a token: 401; NextAuth's own routes, the sign-in request and the health check are open", async () => {
         expect((await visit("/api/movies")).status).toBe(401);
         expect(letThrough(await visit("/api/auth/session"))).toBe(true);
         expect(letThrough(await visit("/api/email-signin/request"))).toBe(true);
+        expect(letThrough(await visit("/api/health"))).toBe(true);
     });
 });

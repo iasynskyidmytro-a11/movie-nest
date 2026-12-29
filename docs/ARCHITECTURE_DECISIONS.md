@@ -482,6 +482,14 @@ The session registry and the request limiter do have such limits, 3 and 2
 seconds: what they write does no harm when it arrives late
 (`lib/auth/sessions.ts`, `lib/rate-limit-postgres.ts`).
 
+The health check (`app/api/health/route.ts`) answers after 2 seconds and writes
+nothing. It is asked again and again, also during an outage, so it keeps its one
+query until that has ended and sends no second one beside it. Tried on Prisma
+6.8.2: a connection that is never answered fails after 5 seconds and a wait for a
+free one after 10, but a query sent into a connection that then goes silent has
+no limit of its own. The health check says `503` at least until that connection
+breaks or the process is restarted, also when other connections work again.
+
 **Why 8 seconds.** More than the 5 s of an interactive transaction, less than
 the 10 s a query waits for a free connection, and well above the slowest
 statement of the app, measured one at a time on a large made-up library.
@@ -571,6 +579,12 @@ production deployment exists yet.
 - Scaling out conflicts with the single-process assumption: scale up
   first, or move the throttling to a shared backend.
 - No scheduled job is wired yet; setting them up is part of going live.
+- The health check of the platform (`GET /api/health`) does not end with the
+  deployment: by Railway's documentation it goes on, and an instance that fails
+  it can be restarted; services in the Serverless mode are the exception. Not
+  tried yet. An outage of PostgreSQL fails it on every instance, and a restart of
+  the app does not bring the database back. So the restart policy and the maximum
+  number of restarts are chosen with that in mind when the hosting is set up.
 
 ## Account deletion is final
 

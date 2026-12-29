@@ -17,7 +17,8 @@ export default defineConfig({
     globalTeardown: "./__tests__/e2e/database.ts",
     webServer: {
         command: "node --import tsx __tests__/e2e/stand.ts",
-        url:     `${APP_URL}/login`,
+        // 200 only once the app reaches its database.
+        url:     `${APP_URL}/api/health`,
         // Never somebody else's server: a port in use ends the run.
         reuseExistingServer: false,
         timeout: 180_000,

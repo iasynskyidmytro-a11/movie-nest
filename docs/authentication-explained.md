@@ -273,7 +273,7 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 ## 10. Which security mechanisms are implemented
 
-**Two checks for every protected request.** `proxy.ts` stops requests without a session cookie (`401` for an API, a redirect to `/login?callbackUrl=...` for a page). Then the page or the API route checks the session itself through the registry: every API route outside `/api/auth` and `/api/email-signin` answers `401` without a session on its own, not only through the proxy. The first check is cheap and keeps visitors without a cookie out; only the second one can know that a session has ended. A page is checked by its layout and again by itself (section 12).
+**Two checks for every protected request.** `proxy.ts` stops requests without a session cookie (`401` for an API, a redirect to `/login?callbackUrl=...` for a page). Then the page or the API route checks the session itself through the registry: every API route outside `/api/auth`, `/api/email-signin` and `/api/health` answers `401` without a session on its own, not only through the proxy. The first check is cheap and keeps visitors without a cookie out; only the second one can know that a session has ended. A page is checked by its layout and again by itself (section 12).
 
 **Same-origin check.** The app's own routes described here that change something (the sign-in email request, the session routes, account deletion) compare the `Origin` header with `NEXT_PUBLIC_APP_URL` and answer `403` for another site, and for a request without the header, which no browser sends (`lib/request-security.ts`). The address is read when the server starts, not when it is built (`lib/app-url.ts`); with a wrong one a production server serves nothing. NextAuth's own POST actions - starting a sign-in, redeeming a code or link, signing out - require NextAuth's CSRF token instead.
 
@@ -319,7 +319,7 @@ There is no `PasswordReset`, `Session` or `VerificationToken` table.
 
 ## 12. Where a request is sent
 
-`proxy.ts` runs first, on every page and API request. It knows three lists: `PUBLIC_API_ROUTES` (API routes that need no session cookie: `/api/auth/*`, `/api/email-signin/*`), `authOnlyPublicPaths` (`/`, `/login` and what lies under it - pages a signed-in visitor is sent away from) and `allPublicPaths` (`/`, `/login`, `/terms`, `/privacy`, `/session-expired` - everything a visitor without a cookie may open). Everything else needs a session cookie. For `/api/*` the proxy also answers the browser's preflight requests and names `NEXT_PUBLIC_APP_URL` as the one allowed origin.
+`proxy.ts` runs first, on every page and API request. It knows three lists: `PUBLIC_API_ROUTES` (API routes that need no session cookie: `/api/auth/*`, `/api/email-signin/*`, `/api/health`), `authOnlyPublicPaths` (`/`, `/login` and what lies under it - pages a signed-in visitor is sent away from) and `allPublicPaths` (`/`, `/login`, `/terms`, `/privacy`, `/session-expired` - everything a visitor without a cookie may open). Everything else needs a session cookie. For `/api/*` the proxy also answers the browser's preflight requests and names `NEXT_PUBLIC_APP_URL` as the one allowed origin.
 
 | What happens | Who decides | Where it leads |
 |---|---|---|

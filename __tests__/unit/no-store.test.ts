@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { NextResponse } from "next/server";
 import { isNoStore, noStore } from "@/lib/no-store";
 
-// The wrapper around per-user route handlers: it may change one header and
-// nothing else.
+// The wrapper around the route handlers whose answers are not to be stored: it
+// may change one header and nothing else.
 
 describe("noStore", () => {
     it("puts Cache-Control: no-store on the answer", async () => {

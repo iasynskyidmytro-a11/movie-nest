@@ -1,14 +1,15 @@
 /**
- * Marks the answers of a route handler as belonging to one account:
- * whatever it answers - a list, an empty list, "not found", an error - is
- * sent with `Cache-Control: no-store`, so neither the browser nor anything
- * between it and the server keeps a copy.
+ * Marks the answers of a route handler as not to be stored: whatever it
+ * answers - a list, an empty list, "not found", an error - is sent with
+ * `Cache-Control: no-store`, so neither the browser nor anything between it
+ * and the server keeps a copy.
  *
  * Wrap every handler whose answer says something about the account: its
  * library, its marks on shared catalog rows ("in my library"), its
- * settings, its sessions. An answer built from the shared catalog alone
- * stays unwrapped, with its own caching, even when the route needs a
- * session. `__tests__/integration/api-cache-guard.test.ts` makes that
+ * settings, its sessions - and the health check, whose answer is true for
+ * the moment only. An answer built from the shared catalog alone stays
+ * unwrapped, with its own caching, even when the route needs a session.
+ * `__tests__/integration/api-cache-guard.test.ts` makes that
  * choice explicit for every exported method of every route file.
  *
  * Only `Cache-Control` is touched; a handler that throws still throws.
