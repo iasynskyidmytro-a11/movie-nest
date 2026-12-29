@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import {
   getTopPeople,
   type Role,
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     const results: TopPerson[] = await getTopPeople(role, limit);
     return NextResponse.json({ role, results });
   } catch (err) {
-    console.error('[people/top] failed:', err);
+    logError('[people/top] failed', err);
     return NextResponse.json(
       { error: 'Failed to load top people leaderboard' },
       { status: 500 },

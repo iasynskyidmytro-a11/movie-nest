@@ -12,6 +12,7 @@
 // Idempotent; the transaction rules out torn writes, and unique constraints
 // on (year, sort, rank) and (year, sort, tmdbId, mediaType) catch logic bugs.
 
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear, discoverTVByDecade } from '@/lib/tmdb';
 import {
@@ -202,10 +203,7 @@ async function ensureCatalogRow(
     }
     return true;
   } catch (err) {
-    console.error(
-      `[ranking-service] catalog ensure failed for tmdb=${tmdbId} mediaType=${mediaType}:`,
-      err instanceof Error ? err.message : err,
-    );
+    logError(`[ranking-service] catalog ensure failed for ${mediaType}/${tmdbId}`, err);
     return false;
   }
 }

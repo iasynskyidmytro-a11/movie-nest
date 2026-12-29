@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import {
   getOrCreateMediaItem,
   formatMediaItem,
@@ -52,7 +53,7 @@ export async function GET(_req: Request, { params }: Params) {
         { status: 404 },
       );
     }
-    console.error(`Failed to load media ${mediaType}/${tmdbId}:`, error);
+    logError(`Failed to load media ${mediaType}/${tmdbId}`, error);
     return NextResponse.json(
       { error: 'Failed to load media' },
       { status: 502 },

@@ -87,7 +87,8 @@ describe("describeMailError - what counts as 'not accepted'", () => {
         [{ code: "ESOCKET", originalCode: "ECONNRESET", command: "CONN" },                    "uncertain",    "ESOCKET ECONNRESET at CONN"],
         [{ code: "ESTREAM", command: "API" },                                                 "uncertain",    "ESTREAM at API"],
         [{ code: "EPROTOCOL", command: "CONN" },                                              "uncertain",    "EPROTOCOL at CONN"],
-        [{ code: "ESOMETHINGNEW" },                                                           "uncertain",    "ESOMETHINGNEW"],
+        // A word that is on no list, though it has the form of a code.
+        [{ code: "FAKE_SECRET", originalCode: "FAKE_SECRET", timeoutType: "FAKE_SECRET", command: "FAKE SECRET" }, "uncertain", "UNKNOWN"],
         [{},                                                                                  "uncertain",    "UNKNOWN"],
         // A 2xx or 3xx answer code is not a refusal.
         [{ code: "EPROTOCOL", responseCode: 250, command: "CONN" },                           "uncertain",    "EPROTOCOL 250 at CONN"],
@@ -164,7 +165,7 @@ describe("only the part of the mail library that its documentation describes", (
     });
 
     it("nothing of the library is reached past its documented entry points, and no member that begins with an underscore", () => {
-        const imports = [...code.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]).sort();
+        const imports = [...code.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("@/")).sort();
 
         expect(imports).toEqual(["nodemailer", "nodemailer", "nodemailer/lib/smtp-connection"]);
         expect(code).not.toMatch(/\.\s*_[A-Za-z]/);

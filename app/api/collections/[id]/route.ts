@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getCollectionWithRefresh,
@@ -133,7 +134,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   try {
     result = await getCollectionWithRefresh(id);
   } catch (err) {
-    console.error(`Failed to fetch collection ${id}:`, err);
+    logError(`Failed to fetch collection ${id}`, err);
     return NextResponse.json(
       { error: 'Failed to fetch collection' },
       { status: 502 },

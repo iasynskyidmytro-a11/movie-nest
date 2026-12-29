@@ -6,7 +6,9 @@ import { NextRequest } from "next/server";
 // asked to do. The same routes against a real PostgreSQL are in
 // `user-sessions-postgres.test.ts`.
 vi.mock("@/lib/auth/session-state", () => ({ readSessionState: vi.fn() }));
-vi.mock("@/lib/auth/sessions", () => ({
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/auth/sessions", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/auth/sessions")>()),
     listActiveSessions:  vi.fn(),
     countActiveSessions: vi.fn(),
     revokeSession:       vi.fn(),
@@ -16,7 +18,7 @@ vi.mock("@/lib/auth/sessions", () => ({
 import * as collection from "@/app/api/account/sessions/route";
 import * as single from "@/app/api/account/sessions/[id]/route";
 import { readSessionState } from "@/lib/auth/session-state";
-import { countActiveSessions, listActiveSessions, revokeAllSessions, revokeSession } from "@/lib/auth/sessions";
+import { countActiveSessions, listActiveSessions, revokeAllSessions, revokeSession, SessionStoreUnavailableError } from "@/lib/auth/sessions";
 
 const ORIGIN = "http://localhost:3000";
 const VALID = { status: "valid", userId: "user_1", sessionId: "sess_current" } as const;
@@ -26,6 +28,10 @@ const STORED = [
     { id: "sess_phone",   os: "Android", browser: "Chrome", createdAt: new Date("2026-11-22T08:30:00.000Z"), lastActiveAt: new Date("2026-11-26T16:00:00.000Z"), current: false },
     { id: "sess_mac",     os: "macOS",   browser: "Safari", createdAt: new Date("2026-11-10T09:00:00.000Z"), lastActiveAt: new Date("2026-11-25T12:00:00.000Z"), current: false },
 ];
+
+/** What the registry throws when the database cannot be reached. */
+const DOWN = new SessionStoreUnavailableError("FAKE", Object.assign(new Error("Can't reach database server at `FAKE_HOST:5432`"), { name: "PrismaClientInitializationError" }));
+const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
 function request(method: string, path: string, options: { origin?: string | null; body?: unknown } = {}) {
     const headers: Record<string, string> = { cookie: "next-auth.session-token=abc" };
@@ -133,12 +139,13 @@ describe("GET /api/account/sessions", () => {
     });
 
     it("the list itself cannot be read: 503 - never an empty list that looks like 'no sessions'", async () => {
-        vi.mocked(listActiveSessions).mockRejectedValue(new Error("Session store unavailable: list"));
+        vi.mocked(listActiveSessions).mockRejectedValue(DOWN);
 
         const res = await getList();
 
         expect(res.status).toBe(503);
         expect(await res.json()).toEqual({ error: "Service temporarily unavailable" });
+        expect(errors.mock.calls).toEqual([["[sessions] the sessions of an account could not be listed (PrismaClientInitializationError P1001)"]]);
     });
 
     it("no answer of this route touches the cookie", async () => {
@@ -240,12 +247,13 @@ describe("DELETE /api/account/sessions/[id]", () => {
     });
 
     it("the registry fails while ending it: 503 - never reported as ended", async () => {
-        vi.mocked(revokeSession).mockRejectedValue(new Error("Session store unavailable: revoke"));
+        vi.mocked(revokeSession).mockRejectedValue(DOWN);
 
         const res = await deleteOne("sess_phone");
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
+        expect(errors.mock.calls).toEqual([["[sessions] the end of a chosen session could not be confirmed (PrismaClientInitializationError P1001)"]]);
     });
 
     it("the route can only DELETE: no GET that would show a session by its id", () => {
@@ -307,12 +315,13 @@ describe("DELETE /api/account/sessions - sign out from all devices", () => {
     });
 
     it("the registry fails while ending them: 503 - never reported as done", async () => {
-        vi.mocked(revokeAllSessions).mockRejectedValue(new Error("Session store unavailable: revoke all"));
+        vi.mocked(revokeAllSessions).mockRejectedValue(DOWN);
 
         const res = await deleteAll();
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
+        expect(errors.mock.calls).toEqual([["[sessions] the end of all sessions of an account could not be confirmed (PrismaClientInitializationError P1001)"]]);
     });
 
     it("the collection can be read and emptied, nothing else", () => {

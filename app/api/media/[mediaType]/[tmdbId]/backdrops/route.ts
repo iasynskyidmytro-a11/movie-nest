@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { getBackdropsForMediaItem, type MediaTypeKey } from '@/lib/media-item-service';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/backdrops ────────────────────────────
@@ -38,7 +39,7 @@ export async function GET(_request: Request, { params }: Params) {
       },
     });
   } catch (err) {
-    console.error('[backdrops] failed:', err);
+    logError('[backdrops] failed', err);
     return NextResponse.json({ error: 'Failed to fetch backdrops' }, { status: 502 });
   }
 }

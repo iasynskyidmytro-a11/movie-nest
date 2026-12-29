@@ -1,3 +1,5 @@
+import { SettingError } from "@/lib/setting-error";
+
 /** Where the app is without a configured address - outside production only. */
 const LOCAL_ORIGIN = "http://localhost:3000";
 
@@ -22,16 +24,16 @@ export function appOrigin(env: Record<string, string | undefined> = process.env)
     const raw        = env.NEXT_PUBLIC_APP_URL?.trim();
 
     if (!raw) {
-        if (production) throw new Error("[env] NEXT_PUBLIC_APP_URL must be set in production: the public address of the app");
+        if (production) throw new SettingError("[env] NEXT_PUBLIC_APP_URL must be set in production: the public address of the app");
         return LOCAL_ORIGIN;
     }
 
     if (!BARE_ADDRESS.test(raw) || !URL.canParse(raw)) {
-        throw new Error("[env] NEXT_PUBLIC_APP_URL must be a scheme and a host, with nothing after them: https://app.example.com");
+        throw new SettingError("[env] NEXT_PUBLIC_APP_URL must be a scheme and a host, with nothing after them: https://app.example.com");
     }
     const url = new URL(raw);
     if (production && url.protocol !== "https:" && !LOOPBACK_HOSTS.has(url.hostname)) {
-        throw new Error("[env] NEXT_PUBLIC_APP_URL must start with https:// in production (http:// only on this computer)");
+        throw new SettingError("[env] NEXT_PUBLIC_APP_URL must start with https:// in production (http:// only on this computer)");
     }
     return url.origin;
 }

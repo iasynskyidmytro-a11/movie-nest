@@ -31,6 +31,7 @@ import {
     ENTRY_SECRET_HEADER,
 } from "@/lib/client-ip";
 import { RateLimitUnavailableError } from "@/lib/rate-limit";
+import { SettingError } from "@/lib/setting-error";
 
 const SECRET   = "entry-secret-of-the-test-0123456789-abcdefghij";
 const PREVIOUS = "the-secret-that-was-valid-before-0123456789-zz";
@@ -270,9 +271,9 @@ describe("proxy-address - a proxy with a known address stands in front", () => {
         ["a prefix that is too long", ["10.0.0.0/33"]],
         ["a prefix that is not one", ["10.0.0.0/8a"]],
         ["an address with a port",   ["10.0.0.5:8080"]],
-    ])("a list with %s is refused when the server starts", (_what, proxies) => {
-        use({ trust: "proxy-address", proxies, header: "x-real-ip" });
-        expect(() => checkClientIpSetup()).toThrow("TRUSTED_PROXY_ADDRESSES");
+    ])("a list with %s is refused when the server starts: the message says which entry, not what is in it", (_what, proxies) => {
+        use({ trust: "proxy-address", proxies: ["192.0.2.1", ...proxies], header: "x-real-ip" });
+        expect(() => checkClientIpSetup()).toThrow(new SettingError("[env] TRUSTED_PROXY_ADDRESSES: entry 2 is not an address or a CIDR block (a prefix of 0 is not accepted)"));
         // And at request time it is an error too, not a guess.
         expect(reasonOf(peer("10.0.0.5", { "x-real-ip": "203.0.113.7" }))).toBe("setup");
     });

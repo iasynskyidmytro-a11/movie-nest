@@ -330,8 +330,8 @@ export function MovieCard({ movie, isAdded, isInWishlist, onAddToNest, onAddToWi
         aria-label={onViewDetails ? `View details for ${title}` : undefined}
       >
         {poster && poster !== 'N/A' && !imgError ? (
-          // Raw `<img>`, like the grid view: the poster loads from TMDB's CDN
-          // instead of going through next/image's server-side optimizer.
+          // Raw `<img>`, like the grid view: TMDB's CDN serves the poster, and
+          // the optimizer of next/image is off (next.config.js).
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={poster}

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { parseLibraryId } from '@/lib/library-id';
@@ -145,7 +146,7 @@ export const POST = noStore(async function POST(request: Request) {
 
         return NextResponse.json({ added, removed });
     } catch (error) {
-        console.error('Failed to sync watchlist diff:', error);
+        logError('Failed to sync watchlist diff', error);
         return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }
 });

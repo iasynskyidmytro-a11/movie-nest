@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
 import { readSessionState } from "@/lib/auth/session-state";
-import { revokeSession } from "@/lib/auth/sessions";
+import { revokeSession, storeErrorKind } from "@/lib/auth/sessions";
 import { sessionUnauthorized, sessionUnavailable } from "@/lib/auth/session-responses";
 import { noStore } from "@/lib/no-store";
 
@@ -46,7 +46,8 @@ export const DELETE = noStore(async function DELETE(request: NextRequest, contex
     let ended: boolean;
     try {
         ended = await revokeSession(state.userId, id);
-    } catch {
+    } catch (err) {
+        console.error(`[sessions] the end of a chosen session could not be confirmed (${storeErrorKind(err)})`);
         return sessionUnavailable();
     }
     return ended ? NextResponse.json({ ok: true }) : notFound();

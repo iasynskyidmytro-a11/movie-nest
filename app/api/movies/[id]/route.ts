@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { fetchPeopleForMedia } from '@/lib/media-item-service';
@@ -57,7 +58,7 @@ export const GET = noStore(async function GET(_request: Request, { params }: Par
         );
         return NextResponse.json(formatUserMedia(result.um, people));
     } catch (error) {
-        console.error('Failed to fetch movie:', error);
+        logError('Failed to fetch movie', error);
         return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
     }
 });
@@ -176,7 +177,7 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
             previousBucketEnteredAt: previous instanceof Date ? previous.toISOString() : null,
         });
     } catch (error) {
-        console.error('Failed to update:', error);
+        logError('Failed to update', error);
         return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }
 });
@@ -199,7 +200,7 @@ export const DELETE = noStore(async function DELETE(request: Request, { params }
         await prisma.userMedia.delete({ where: { id: result.um.id } });
         return NextResponse.json({ ok: true });
     } catch (error) {
-        console.error('Failed to delete:', error);
+        logError('Failed to delete', error);
         return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
     }
 });

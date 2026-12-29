@@ -522,11 +522,14 @@ describe("POST /api/account/delete - the session cookie", () => {
 
 describe("POST /api/account/delete - the transaction ends in an error", () => {
     const COOKIE   = "next-auth.session-token=abc";
-    const LOST     = new Error("Server has closed the connection.");
+    const LOST     = Object.assign(new Error(`Server has closed the connection. ${USER_EMAIL}`), { name: "PrismaClientUnknownRequestError" });
     const NO_ROW   = new Error("No record was found for a delete.");
-    const SILENT   = new Error("Can't reach database server at db.internal.example");
+    const SILENT   = Object.assign(new Error("Can't reach database server at db.internal.example"), { name: "PrismaClientInitializationError" });
     const FAILED   = { status: 500, body: { error: "Deletion failed" } };
     const NO_ONE   = { status: 401, body: { error: "Unauthorized" } };
+    const there     = (kind: string) => [`[account/delete] a deletion is not confirmed: the account is still there (${kind})`];
+    const noEnd     = ["[account/delete] a deletion is not confirmed: its transaction has no known end (PrismaClientUnknownRequestError)"];
+    const notAsked  = ["[account/delete] a deletion is not confirmed: the database could not be asked (PrismaClientUnknownRequestError)"];
 
     // How far the app's own transaction came before the error.
     const deletedAndLost = () => transactionDeletes(() => Promise.resolve({ id: USER_ID }), LOST);
@@ -555,24 +558,28 @@ describe("POST /api/account/delete - the transaction ends in an error", () => {
 
     it.each([
         // The account is gone, but not by this request: like a confirmation after the deletion.
-        ["another request was first, the delete found no row",             foundNoRow,     "gone",  undefined,     NO_ONE, [ACCOUNT]],
-        ["the transaction never started, another request deleted",         neverStarted,   "gone",  undefined,     NO_ONE, [ACCOUNT]],
-        ["the delete was rolled back, another request deleted",            deletedAndLost, "gone",  "aborted",     NO_ONE, [ACCOUNT, TRANSACTION]],
+        ["another request was first, the delete found no row",             foundNoRow,     "gone",  undefined,     NO_ONE, [ACCOUNT], []],
+        ["the transaction never started, another request deleted",         neverStarted,   "gone",  undefined,     NO_ONE, [ACCOUNT], []],
+        ["the delete was rolled back, another request deleted",            deletedAndLost, "gone",  "aborted",     NO_ONE, [ACCOUNT, TRANSACTION], []],
         // The account is there: nothing was deleted, whoever asks.
-        ["the delete was rolled back, the account is there",               deletedAndLost, "there", undefined,     FAILED, [ACCOUNT]],
-        ["the transaction never started, the account is there",            neverStarted,   "there", undefined,     FAILED, [ACCOUNT]],
+        ["the delete was rolled back, the account is there",               deletedAndLost, "there", undefined,     FAILED, [ACCOUNT], there("PrismaClientUnknownRequestError")],
+        ["the transaction never started, the account is there",            neverStarted,   "there", undefined,     FAILED, [ACCOUNT], there("PrismaClientInitializationError P1001")],
         // Nobody can say who deleted, or whether anything was: never a success.
-        ["the account is gone, the transaction is too old to be known",    deletedAndLost, "gone",  null,          FAILED, [ACCOUNT, TRANSACTION]],
-        ["the account is gone, the transaction is said to be in progress", deletedAndLost, "gone",  "in progress", FAILED, [ACCOUNT, TRANSACTION]],
-        ["the account is gone, the question about the transaction fails",  deletedAndLost, "gone",  SILENT,        FAILED, [ACCOUNT, TRANSACTION]],
-        ["the question about the account fails",                           deletedAndLost, SILENT,  undefined,     FAILED, [ACCOUNT]],
-    ] as const)("%s: no success, no cookie is removed, no notice", async (_what, transactionEnds, account, transaction, expected, questions) => {
+        ["the account is gone, the transaction is too old to be known",    deletedAndLost, "gone",  null,          FAILED, [ACCOUNT, TRANSACTION], noEnd],
+        ["the account is gone, the transaction is said to be in progress", deletedAndLost, "gone",  "in progress", FAILED, [ACCOUNT, TRANSACTION], noEnd],
+        ["the account is gone, the question about the transaction fails",  deletedAndLost, "gone",  SILENT,        FAILED, [ACCOUNT, TRANSACTION], notAsked],
+        ["the question about the account fails",                           deletedAndLost, SILENT,  undefined,     FAILED, [ACCOUNT], notAsked],
+    ] as const)("%s: no success, no cookie is removed, no notice; the log says what is not known, and nothing about whom", async (_what, transactionEnds, account, transaction, expected, questions, lines) => {
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
         transactionEnds();
         const asked = databaseSays(account, transaction);
 
         const answer = await confirm();
 
+        const logged = log.mock.calls.map((call) => call.map(String));
+        log.mockRestore();
         expect(answer).toEqual({ ...expected, cookies: [] });
+        expect(logged).toEqual(lines.map((line) => [line]));
         expect(asked).toEqual(questions);
         expect(vi.mocked(reserveEmail)).not.toHaveBeenCalled();
         expect(vi.mocked(sendEmail)).not.toHaveBeenCalled();

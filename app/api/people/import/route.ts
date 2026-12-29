@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getPersonDetails, getPersonCombinedCredits } from '@/lib/tmdb';
 import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ person }, { status: 201 });
   } catch (error) {
-    console.error('Person import failed:', error);
+    logError('Person import failed', error);
     return NextResponse.json({ error: 'Failed to import person' }, { status: 502 });
   }
 }

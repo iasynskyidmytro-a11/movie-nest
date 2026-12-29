@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { limitRefusal } from '@/lib/rate-limit';
@@ -50,7 +51,7 @@ export const PATCH = noStore(async function PATCH(request: Request) {
       data:  { nickname },
     });
   } catch (err) {
-    console.error('[api/account/nickname] DB update failed', err);
+    logError('[api/account/nickname] DB update failed', err);
     return NextResponse.json({ error: 'Failed to update nickname' }, { status: 500 });
   }
 

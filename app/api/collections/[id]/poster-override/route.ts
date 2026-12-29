@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
@@ -81,7 +82,7 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
     });
     return NextResponse.json({ posterPath });
   } catch (err) {
-    console.error('[poster-override] PATCH failed:', err);
+    logError('[poster-override] PATCH failed', err);
     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
   }
 });

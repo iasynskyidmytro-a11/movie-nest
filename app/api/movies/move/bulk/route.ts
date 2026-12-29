@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { parseLibraryId } from '@/lib/library-id';
@@ -104,7 +105,7 @@ export const POST = noStore(async function POST(request: Request) {
 
         return NextResponse.json({ moved: result.count });
     } catch (error) {
-        console.error('Failed to bulk move:', error);
+        logError('Failed to bulk move', error);
         return NextResponse.json({ error: 'Failed to move' }, { status: 500 });
     }
 });

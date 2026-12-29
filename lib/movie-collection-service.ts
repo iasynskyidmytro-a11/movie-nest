@@ -1,3 +1,4 @@
+import { errorKind } from '@/lib/error-kind';
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
 import {
@@ -426,7 +427,9 @@ export async function getCollectionWithRefresh(
       return { kind: 'not_found', outcome: 'no_row_404' };
     }
     if (isUnreadableAnswer(err) && existing && !existing.tmdbDeletedAt) {
-      console.warn(`[movie-collection] ${err.message} - keeping the stored franchise and its date`);
+      console.warn(
+        `[movie-collection] TMDb answer for collection ${collectionId} cannot be used (${errorKind(err)}) - keeping the stored franchise and its date`,
+      );
       return { kind: 'live', row: existing, outcome: 'kept' };
     }
     throw err;

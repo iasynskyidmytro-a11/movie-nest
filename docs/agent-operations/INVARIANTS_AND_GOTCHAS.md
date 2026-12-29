@@ -64,6 +64,33 @@
   serves nothing in production; under a bare `next dev` sign-in by email
   is "temporarily unavailable". No `output: "standalone"`, no patching
   of Node.js or Next.js. → `AUTH_AND_SECURITY.md → Client address`
+- **The app has no Server Actions and takes no `multipart/form-data`** -
+  `server.js` answers such a `POST` with `400` itself, because Next.js prints
+  a call of an action it does not know whole: the header of the caller and the
+  paths of the server. A first action, or an upload of a file, needs another
+  answer to that before the check is taken away. → `isServerActionCall` in
+  `server.js`
+- **An error is logged by its kind, not by its text, unless `NODE_ENV` is
+  `development`** - `logError(where, err)` prints fields that are on a list
+  or have a closed form: a new class of error is added to that list, or the
+  log calls it "Error". `where` holds fixed words and values that are safe to
+  print, such as the type and the TMDb number of a title or the pattern of a
+  route. A value that a line did not have before is added to the list of the
+  guard test, under the file it is in and with the reason why it is safe there.
+  Prisma prints no error itself outside development (`createPrismaClient`), and
+  in production Next.js prints nothing of a failed request of a route or a page:
+  `quiet` in `server.js` with `onRequestError` in `instrumentation.ts`.
+  → `lib/error-kind.ts`, `lib/log-error.ts`,
+  `__tests__/integration/server-log-safety.test.ts`;
+  `docs/ARCHITECTURE_DECISIONS.md`, "The log has the kind of an error, not its
+  text"
+- **A wrong setting is a `SettingError`, and its text never repeats the value
+  that was found** - it is the one error whose text goes into the log, and a
+  secret can stand in the wrong variable. It names the variable, the allowed
+  values, a limit, or the number of the entry, and a value of another kind is
+  refused by the same guard test. What `register()` throws goes through
+  `printableError` first, except in development, because Next.js prints it
+  whole. → `lib/setting-error.ts`, `instrumentation.ts`
 - **`proxy.ts`, not `middleware.ts`** - the Next.js 16 name; it runs on
   the Node.js runtime. → `docs/authentication-explained.md` § 12
 - **`request.url` / `request.nextUrl.origin` is the server's own

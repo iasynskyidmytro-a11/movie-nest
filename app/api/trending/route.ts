@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { getCachedTrending } from '@/lib/trending-cache';
 
 // ─── GET /api/trending ────────────────────────────────────────────────────────
@@ -24,7 +25,7 @@ export async function GET() {
     const items = await getCachedTrending();
     return NextResponse.json({ fetchedAt: Date.now(), items });
   } catch (err) {
-    console.error('[trending] failed:', err);
+    logError('[trending] failed', err);
     return NextResponse.json({ error: 'Failed to fetch trending' }, { status: 502 });
   }
 }

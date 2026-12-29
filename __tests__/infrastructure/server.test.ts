@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "fs";
 import http from "http";
 import net from "net";
+import os from "os";
 import path from "path";
+import { spawn } from "child_process";
 import { createRequire } from "module";
 import type { AddressInfo } from "net";
 
@@ -23,6 +25,7 @@ const server = nodeRequire("../../server.js") as {
     createRequestListener(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, log?: (line: string) => void): http.RequestListener;
     installShutdown(server: http.Server, closeApp: () => unknown, options?: Record<string, unknown>): (signal: string) => void;
     listenErrorMessage(err: unknown, port: number): string;
+    startErrorMessage(err: unknown, hasBuild: boolean): string;
 };
 
 const open: http.Server[] = [];
@@ -43,9 +46,9 @@ async function listen(handle: (req: http.IncomingMessage, res: http.ServerRespon
 
 type Got = { status: number; body: string; headers: http.IncomingHttpHeaders };
 /** One request with exactly these header lines; an array value is sent as several lines. */
-function get(port: number, headers: Record<string, string | string[]> = {}, { localAddress = "127.0.0.1", agent }: { localAddress?: string; agent?: http.Agent } = {}): Promise<Got> {
+function get(port: number, headers: Record<string, string | string[]> = {}, { localAddress = "127.0.0.1", agent, target = "/", method = "GET" }: { localAddress?: string; agent?: http.Agent; target?: string; method?: string } = {}): Promise<Got> {
     return new Promise((resolve, reject) => {
-        const req = http.request({ host: "127.0.0.1", port, path: "/", method: "GET", localAddress, agent, headers: agent ? headers : { connection: "close", ...headers } }, (res) => {
+        const req = http.request({ host: "127.0.0.1", port, path: target, method, localAddress, agent, headers: agent ? headers : { connection: "close", ...headers } }, (res) => {
             let body = "";
             res.on("data", (chunk) => { body += chunk; });
             res.on("end", () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
@@ -80,7 +83,7 @@ describe("server.js and lib/client-ip.ts speak about the same header", () => {
     it("server.js uses only public APIs: no patching of Node.js or Next.js, no diagnostics channel", () => {
         const source = fs.readFileSync(path.join(process.cwd(), "server.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-        expect([...source.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]).sort()).toEqual(["http", "next"]);
+        expect([...source.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]).sort()).toEqual(["fs", "http", "next", "path", "util"]);
         expect(source).not.toMatch(/\.prototype\b|diagnostics_channel|next\/dist|process\.binding|Module\._/);
         expect(source).toMatch(/http\.createServer\(/);
         expect(source).toMatch(/req\.socket\.remoteAddress/);
@@ -157,16 +160,58 @@ describe("the address of the connection on every request", () => {
 describe("a request the app could not handle", () => {
     it("is answered 500 with two plain words - and the log gets the kind of the error, nothing of the request", async () => {
         const lines: string[] = [];
-        const { port } = await listen(() => { throw Object.assign(new Error("database at db.internal.example:5432 said no to person@example.com"), { name: "SomeError" }); }, (line) => lines.push(line));
+        const { port } = await listen(() => { throw Object.assign(new Error("database at db.internal.example:5432 said no to person@example.com"), { name: "FakeSecretError" }); }, (line) => lines.push(line));
 
         const got = await get(port, { cookie: "next-auth.session-token=secret-cookie", "x-forwarded-for": "203.0.113.7" });
 
         expect(got.status).toBe(500);
         expect(got.body).toBe("Internal Server Error");
-        expect(lines).toEqual(["[server] a request could not be handled (SomeError)"]);
-        for (const inside of ["db.internal.example", "person@example.com", "secret-cookie", "203.0.113.7", "127.0.0.1"]) {
+        expect(lines).toEqual(["[server] a request could not be handled (Error)"]);
+        for (const inside of ["FakeSecret", "db.internal.example", "person@example.com", "secret-cookie", "203.0.113.7", "127.0.0.1"]) {
             expect(got.body + lines.join("\n")).not.toContain(inside);
         }
+    });
+
+    it.each<[string, () => unknown, string]>([
+        ["a class of JavaScript", () => new TypeError("x"), "TypeError"],
+        ["a code of the system",  () => Object.assign(new Error("connect ECONNREFUSED FakeSecret"), { code: "ECONNREFUSED" }), "Error ECONNREFUSED"],
+        ["a code of its own",     () => Object.assign(new TypeError("x"), { code: "FAKE_SECRET" }), "TypeError"],
+        ["something else",        () => "FakeSecret",       "unknown error"],
+        ["an error that cannot be read", () => Object.defineProperty(new Error("x"), "name", { get() { throw new Error("FakeSecret"); } }), "unknown error"],
+    ])("the kind in the log: %s", async (_what, thrown, kind) => {
+        const lines: string[] = [];
+        const { port } = await listen(() => { throw thrown(); }, (line) => lines.push(line));
+
+        expect((await get(port)).status).toBe(500);
+        expect(lines).toEqual([`[server] a request could not be handled (${kind})`]);
+    });
+
+    it("a 500 that Next.js answered by itself leaves a line, another answer does not", async () => {
+        const lines: string[] = [];
+        const { port } = await listen((req, res) => { res.statusCode = Number(req.headers["x-status"]); res.end(); }, (line) => lines.push(line));
+
+        for (const status of ["200", "404", "503", "500"]) await get(port, { "x-status": status });
+
+        expect(lines).toEqual(["[server] a GET request for a page was answered with 500"]);
+    });
+
+    it.each([
+        ["GET",  "/people/123?name=FakeSecret",                 "a GET request for a page"],
+        ["POST", "/api/account/delete?token=FakeSecret",         "a POST request for the API"],
+        ["GET",  "/_next/image?url=https%3A%2F%2FFakeSecret",    "a GET request for a file of Next.js"],
+        ["GET",  "/FakeSecret/api/_next/",                       "a GET request for a page"],
+    ])("the line says what kind of address was asked for, not the address: %s %s", async (method, target, what) => {
+        const lines: string[] = [];
+        // Next.js may rewrite the address of the request while it handles it.
+        const { port } = await listen((req, res) => { req.url = "/FakeSecret"; res.statusCode = 500; res.end(); }, (line) => lines.push(line));
+
+        await get(port, { cookie: "FakeSecret" }, { method, target });
+
+        expect(lines).toEqual([`[server] ${what} was answered with 500`]);
+    });
+
+    it("Next.js prints no error of a request itself, except in development", () => {
+        expect(fs.readFileSync(path.join(process.cwd(), "server.js"), "utf8")).toMatch(/quiet: !options\.dev,/);
     });
 
     it("the same for a handler that fails later (a rejected promise)", async () => {
@@ -180,6 +225,67 @@ describe("a request the app could not handle", () => {
 
         await expect(get(port)).rejects.toThrow();
     });
+});
+
+/**
+ * In a process of its own, for both streams whole. What stands behind the
+ * listener prints every request it gets with all its headers, as Next.js does
+ * with a call of a Server Action it does not know.
+ */
+describe("a call of a Server Action, which the app has none of", () => {
+    const SCRIPT = `
+        const { createRequestListener } = require("./server.js");
+        const behind = (req, res) => { console.log("handled"); console.warn(new Error(JSON.stringify(req.headers))); req.pipe(res); };
+        const server = require("http").createServer(createRequestListener(behind));
+        server.listen(0, "127.0.0.1", () => process.send(server.address().port));
+        process.on("message", () => { server.closeAllConnections(); server.close(); process.disconnect(); });
+    `;
+
+    /** Sends the requests one after another; what each was answered, and what the server wrote. */
+    async function answers(requests: Array<{ method: string; target?: string; headers: Record<string, string>; body?: string }>) {
+        const child = spawn(process.execPath, ["-e", SCRIPT], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe", "ipc"], timeout: 30_000 });
+        let out = "", err = "";
+        child.stdout!.on("data", (chunk) => { out += chunk; });
+        child.stderr!.on("data", (chunk) => { err += chunk; });
+        const port = await new Promise<number>((resolve, reject) => { child.on("message", (sent) => resolve(Number(sent))); child.on("error", reject); });
+        const got: Array<{ status: number; body: string }> = [];
+        for (const { method, target = "/", headers, body } of requests) {
+            const res = await fetch(`http://127.0.0.1:${port}${target}`, { method, headers, body });
+            got.push({ status: res.status, body: await res.text() });
+        }
+        child.send("stop");
+        await new Promise((resolve) => child.on("close", resolve));
+        return { got, out, err };
+    }
+
+    it("is refused before Next.js: neither the header nor anything else of the request is on stdout or stderr", async () => {
+        const form = "--x\r\nContent-Disposition: form-data; name=\"$ACTION_ID_FAKE_SECRET\"\r\n\r\nFAKE_SECRET\r\n--x--\r\n";
+        const { got, out, err } = await answers([
+            { method: "POST", headers: { "next-action": "FAKE_SECRET", "content-type": "text/plain" }, body: "FAKE_SECRET" },
+            { method: "POST", headers: { "Next-Action": "00aabbccddeeff00112233445566778899aabbccdd" }, body: "[]" },
+            { method: "POST", headers: { "next-action": "" } },
+            { method: "POST", target: "/api/health/FAKE_SECRET", headers: { "next-action": "FAKE_SECRET" } },
+            { method: "POST", headers: { "content-type": "multipart/form-data; boundary=x", origin: "https://FAKE_SECRET.test" }, body: form },
+        ]);
+
+        const refusal = { status: 400, body: '{"error":"Server Actions and multipart/form-data are not supported"}' };
+        expect(got).toEqual([refusal, refusal, refusal, refusal, refusal]);
+        expect({ out, err }).toEqual({ out: "", err: "" });
+    }, 40_000);
+
+    it("the requests that the app and NextAuth make go through as they are", async () => {
+        const { got, out } = await answers([
+            { method: "POST",   target: "/api/movies",                       headers: { "content-type": "application/json" }, body: '{"id":"tmdb-movie-1"}' },
+            { method: "POST",   target: "/api/auth/callback/credentials",    headers: { "content-type": "application/x-www-form-urlencoded" }, body: "csrfToken=x" },
+            { method: "DELETE", target: "/api/account/sessions/current",     headers: {} },
+            { method: "GET",    target: "/nest",                             headers: { rsc: "1" } },
+        ]);
+
+        expect(got).toEqual([
+            { status: 200, body: '{"id":"tmdb-movie-1"}' }, { status: 200, body: "csrfToken=x" }, { status: 200, body: "" }, { status: 200, body: "" },
+        ]);
+        expect(out.trim().split(/\r?\n/)).toEqual(["handled", "handled", "handled", "handled"]);
+    }, 40_000);
 });
 
 describe("the options of a start", () => {
@@ -209,8 +315,14 @@ describe("the options of a start", () => {
         expect(() => server.readOptions(argv as string[], {})).toThrow("is not a port number");
     });
 
-    it("an option it does not know is refused instead of ignored", () => {
-        expect(() => server.readOptions(["--turbo"], {})).toThrow('unknown option "--turbo"');
+    it("the text says where the wrong port stands, and does not repeat it", () => {
+        expect(() => server.readOptions(["-p", "FAKE_SECRET"], {})).toThrow(/^the value of -p \/ --port is not a port number from 1 to 65535$/);
+        expect(() => server.readOptions([], { PORT: "FAKE_SECRET" })).toThrow(/^PORT is not a port number from 1 to 65535$/);
+    });
+
+    it("an option it does not know is refused instead of ignored: the text says which one by its place, and does not repeat it", () => {
+        expect(() => server.readOptions(["--dev", "--token=FAKE_SECRET"], {}))
+            .toThrow(/^argument 2 is an unknown option \(known: --dev, -p \/ --port, -H \/ --hostname\)$/);
     });
 
     it("what a failed start says: a busy port is named as that", () => {
@@ -218,6 +330,64 @@ describe("the options of a start", () => {
         expect(server.listenErrorMessage({ code: "EACCES" }, 80)).toContain("no permission to listen on port 80");
         expect(server.listenErrorMessage(new Error("boom"), 3000)).toBe("[server] could not start listening (Error)");
     });
+
+    it("an interface that this computer does not have: the text names the setting, not its value", async () => {
+        // 203.0.113.0/24 is for documentation: no computer has an address of it.
+        const err = await new Promise<Error>((resolve) => http.createServer().on("error", resolve).listen(0, "203.0.113.7"));
+        expect(err.message).toContain("203.0.113.7");
+
+        expect(server.listenErrorMessage(err, 3000)).toBe("[server] the interface named by -H / --hostname or LISTEN_HOST is not one of this computer (EADDRNOTAVAIL)");
+    });
+
+    it("what a start says that failed before: the kind of the error, and whether the build is missing", () => {
+        const err = Object.assign(new Error("Cannot find module '/srv/FAKE_PATH'"), { code: "MODULE_NOT_FOUND" });
+
+        expect(server.startErrorMessage(err, true)).toBe("[server] could not start (Error MODULE_NOT_FOUND)");
+        expect(server.startErrorMessage(err, false)).toBe("[server] could not start (Error MODULE_NOT_FOUND): there is no production build, run `npm run build` first");
+    });
+});
+
+/**
+ * The file as it is started, in a process of its own: both streams, whole.
+ * The folder it runs in is empty, so Next.js finds no build, no settings and
+ * nothing to change.
+ */
+describe("a start that fails, as the operator sees it", () => {
+    let folder: string;
+    beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), "movienest-start-")); });
+    afterEach(() => { fs.rmSync(folder, { recursive: true, force: true }); });
+
+    function start(args: string[], env: Record<string, string> = {}): Promise<{ out: string; err: string; code: number | null }> {
+        const { PORT: _port, LISTEN_HOST: _host, NEXT_DIST_DIR: _dist, ...rest } = process.env;
+        return new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, [path.join(process.cwd(), "server.js"), ...args], {
+                cwd: folder,
+                env: { ...rest, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", ...env },
+                timeout: 30_000,
+            });
+            let out = "", err = "";
+            child.stdout.on("data", (chunk) => { out += chunk; });
+            child.stderr.on("data", (chunk) => { err += chunk; });
+            child.on("error", reject);
+            child.on("close", (code) => resolve({ out, err, code }));
+        });
+    }
+
+    it.each<[string, string[], Record<string, string>, string]>([
+        ["an unknown option",       ["--token=FAKE_SECRET"], {},                      "argument 1 is an unknown option (known: --dev, -p / --port, -H / --hostname)"],
+        ["the same in development", ["--dev", "FAKE_SECRET"], {},                     "argument 2 is an unknown option (known: --dev, -p / --port, -H / --hostname)"],
+        ["a port that is not one",  [],                      { PORT: "FAKE_SECRET" }, "PORT is not a port number from 1 to 65535"],
+    ])("%s: one line with the reason, the process ends with 1", async (_what, args, env, reason) => {
+        expect(await start(args, env)).toEqual({ out: "", err: `[server] could not start: ${reason}\n`, code: 1 });
+    }, 40_000);
+
+    it("no production build: the line says what to do, no path and no stack stand in either stream", async () => {
+        const { out, err, code } = await start(["-p", "3999"], { LISTEN_HOST: "FAKE_HOST", NEXT_DIST_DIR: "FAKE_FOLDER" });
+
+        expect({ err, code }).toEqual({ err: "[server] could not start (Error): there is no production build, run `npm run build` first\n", code: 1 });
+        // Next.js may say there how long it read its settings.
+        for (const inside of ["FAKE", folder, process.cwd(), "    at "]) expect(out).not.toContain(inside);
+    }, 40_000);
 });
 
 describe("stopping", () => {

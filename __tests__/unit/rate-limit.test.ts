@@ -377,6 +377,7 @@ describe("rate limit - when the store cannot be asked", () => {
             "PrismaClientKnownRequestError P2010 42P01 - the table is missing: has the migration add_rate_limit_counters been applied?",
         );
         expect(limiter.storeErrorKind("text")).toBe("unknown error");
+        expect(limiter.storeErrorKind(Object.assign(new Error("FAKE"), { name: "FAKE_NAME", code: "FAKE_CODE", meta: { code: "FAKE1" } }))).toBe("Error");
     });
 
     it("settings that cannot be read are a refusal too, not a guess of a store", async () => {

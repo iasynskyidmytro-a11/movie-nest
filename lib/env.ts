@@ -4,18 +4,20 @@
  * Module-level code runs once per process (Node.js) or per cold start (Edge).
  */
 
+import { SettingError } from "@/lib/setting-error";
+
 const isProd = process.env.NODE_ENV === "production";
 
 function required(name: string): string {
     const val = process.env[name];
-    if (!val) throw new Error(`[env] Missing required env var: ${name}`);
+    if (!val) throw new SettingError(`[env] Missing required env var: ${name}`);
     return val;
 }
 
 function requiredInProd(name: string): string | undefined {
     const val = process.env[name];
     if (!val && isProd) {
-        throw new Error(`[env] Missing required env var in production: ${name}`);
+        throw new SettingError(`[env] Missing required env var in production: ${name}`);
     }
     if (!val) {
         console.warn(`[env] Warning: ${name} is not set (required in production)`);
@@ -79,7 +81,7 @@ export const GUIDE_IMAGES = process.env.GUIDE_IMAGES ?? "";
 //      NEXTAUTH_SECRET; optional with "memory" (each process makes up its
 //      own). The SAME on every instance; changing it resets every counter.
 //
-// Messages name the variable and never print the secret.
+// Messages name the variable and never repeat its value (`SettingError`).
 
 export type RateLimitStoreName = "memory" | "postgres";
 
@@ -100,33 +102,31 @@ export function readRateLimitConfig(
     const raw        = env.RATE_LIMIT_STORE?.trim() || undefined;
 
     if (production && raw !== "postgres") {
-        throw new Error(
+        throw new SettingError(
             `[env] RATE_LIMIT_STORE must be "postgres" in production (${
-                raw === undefined ? "it is not set" : `it is "${raw}"`
+                raw === undefined ? "it is not set" : "it has another value"
             }). The limits are then shared by all instances and survive a restart.`,
         );
     }
     if (raw !== undefined && !STORE_NAMES.includes(raw)) {
-        throw new Error(
-            `[env] Invalid RATE_LIMIT_STORE="${raw}". Allowed values: "memory", "postgres".`,
-        );
+        throw new SettingError('[env] Invalid RATE_LIMIT_STORE. Allowed values: "memory", "postgres".');
     }
     const store = (raw ?? "memory") as RateLimitStoreName;
 
     const secret = env.RATE_LIMIT_KEY_SECRET || undefined;
     if (store === "postgres" && secret === undefined) {
-        throw new Error(
+        throw new SettingError(
             "[env] Missing required env var: RATE_LIMIT_KEY_SECRET (required when RATE_LIMIT_STORE=postgres)",
         );
     }
     if (secret !== undefined) {
         if (secret.length < RATE_LIMIT_KEY_SECRET_MIN_LENGTH) {
-            throw new Error(
+            throw new SettingError(
                 `[env] RATE_LIMIT_KEY_SECRET is too short: at least ${RATE_LIMIT_KEY_SECRET_MIN_LENGTH} characters are required`,
             );
         }
         if (secret === env.NEXTAUTH_SECRET) {
-            throw new Error("[env] RATE_LIMIT_KEY_SECRET must not be the same value as NEXTAUTH_SECRET");
+            throw new SettingError("[env] RATE_LIMIT_KEY_SECRET must not be the same value as NEXTAUTH_SECRET");
         }
     }
 
@@ -159,12 +159,12 @@ export function readMailDailyLimit(
     const raw = env.MAIL_DAILY_LIMIT?.trim() || undefined;
     if (raw === undefined) {
         if (env.NODE_ENV === "production") {
-            throw new Error("[env] Missing required env var in production: MAIL_DAILY_LIMIT (emails in 24 hours; 0 stops all mail)");
+            throw new SettingError("[env] Missing required env var in production: MAIL_DAILY_LIMIT (emails in 24 hours; 0 stops all mail)");
         }
         return MAIL_DAILY_LIMIT_OUTSIDE_PRODUCTION;
     }
     if (!/^\d{1,6}$/.test(raw)) {
-        throw new Error(`[env] Invalid MAIL_DAILY_LIMIT="${raw}". A whole number from 0 to 999999 is expected.`);
+        throw new SettingError("[env] Invalid MAIL_DAILY_LIMIT. A whole number from 0 to 999999 is expected.");
     }
     return Number(raw);
 }
@@ -209,7 +209,7 @@ export function mailDailyLimit(): number {
 // Production: CLIENT_IP_TRUST must be set - nothing is assumed. A variable
 // of another mode is an error: it would only look as if it were in force.
 // "x-forwarded-for" is never read, in any mode. Messages name the variable
-// and never print a secret.
+// and never repeat its value (`SettingError`).
 
 export type ClientIpTrust = "none" | "proxy-address" | "entry-secret";
 
@@ -228,15 +228,15 @@ const TRUST_NAMES: readonly string[] = ["none", "proxy-address", "entry-secret"]
 
 function entrySecret(name: string, value: string, env: Record<string, string | undefined>): string {
     if (value.length < TRUSTED_ENTRY_SECRET_MIN_LENGTH) {
-        throw new Error(`[env] ${name} is too short: at least ${TRUSTED_ENTRY_SECRET_MIN_LENGTH} characters are required`);
+        throw new SettingError(`[env] ${name} is too short: at least ${TRUSTED_ENTRY_SECRET_MIN_LENGTH} characters are required`);
     }
     // It travels in a header: two header lines arrive joined by a comma, so
     // a comma inside the secret could not be told from a repeated header.
     if (/[\s,]/.test(value)) {
-        throw new Error(`[env] ${name} must not contain spaces or commas`);
+        throw new SettingError(`[env] ${name} must not contain spaces or commas`);
     }
     if (value === env.NEXTAUTH_SECRET || value === env.RATE_LIMIT_KEY_SECRET) {
-        throw new Error(`[env] ${name} must not be the same value as NEXTAUTH_SECRET or RATE_LIMIT_KEY_SECRET`);
+        throw new SettingError(`[env] ${name} must not be the same value as NEXTAUTH_SECRET or RATE_LIMIT_KEY_SECRET`);
     }
     return value;
 }
@@ -248,15 +248,13 @@ export function readClientIpConfig(
     const raw        = env.CLIENT_IP_TRUST?.trim() || undefined;
 
     if (raw === undefined && production) {
-        throw new Error(
+        throw new SettingError(
             '[env] CLIENT_IP_TRUST must be set in production: "none", "proxy-address" or "entry-secret". ' +
             "It says whose word about a caller's network address is believed; nothing is assumed.",
         );
     }
     if (raw !== undefined && !TRUST_NAMES.includes(raw)) {
-        throw new Error(
-            `[env] Invalid CLIENT_IP_TRUST="${raw}". Allowed values: "none", "proxy-address", "entry-secret".`,
-        );
+        throw new SettingError('[env] Invalid CLIENT_IP_TRUST. Allowed values: "none", "proxy-address", "entry-secret".');
     }
     const trust = (raw ?? "none") as ClientIpTrust;
 
@@ -268,7 +266,7 @@ export function readClientIpConfig(
     const foreign = (names: Array<[string, string | undefined]>) => {
         const set = names.filter(([, value]) => value !== undefined).map(([name]) => name);
         if (set.length > 0) {
-            throw new Error(
+            throw new SettingError(
                 `[env] ${set.join(" and ")} ${set.length > 1 ? "are" : "is"} set, but CLIENT_IP_TRUST is "${trust}": ` +
                 "a setting of another mode is not in force. Remove it, or choose that mode.",
             );
@@ -286,18 +284,18 @@ export function readClientIpConfig(
     if (trust === "proxy-address") {
         foreign([["TRUSTED_ENTRY_SECRET", secret], ["TRUSTED_ENTRY_SECRET_PREVIOUS", previous]]);
         if (proxies === undefined) {
-            throw new Error("[env] Missing required env var: TRUSTED_PROXY_ADDRESSES (required when CLIENT_IP_TRUST=proxy-address)");
+            throw new SettingError("[env] Missing required env var: TRUSTED_PROXY_ADDRESSES (required when CLIENT_IP_TRUST=proxy-address)");
         }
         const list = proxies.split(",").map((entry) => entry.trim()).filter((entry) => entry !== "");
         if (list.length === 0 || list.length > MAX_TRUSTED_PROXY_ENTRIES) {
-            throw new Error(`[env] TRUSTED_PROXY_ADDRESSES must list 1 to ${MAX_TRUSTED_PROXY_ENTRIES} addresses or CIDR blocks`);
+            throw new SettingError(`[env] TRUSTED_PROXY_ADDRESSES must list 1 to ${MAX_TRUSTED_PROXY_ENTRIES} addresses or CIDR blocks`);
         }
         if (header === undefined) {
-            throw new Error("[env] Missing required env var: TRUSTED_PROXY_HEADER (required when CLIENT_IP_TRUST=proxy-address)");
+            throw new SettingError("[env] Missing required env var: TRUSTED_PROXY_HEADER (required when CLIENT_IP_TRUST=proxy-address)");
         }
         if (!(TRUSTED_PROXY_HEADERS as readonly string[]).includes(header)) {
-            throw new Error(
-                `[env] Invalid TRUSTED_PROXY_HEADER="${header}". Allowed values: ${TRUSTED_PROXY_HEADERS.map((h) => `"${h}"`).join(", ")}.`,
+            throw new SettingError(
+                `[env] Invalid TRUSTED_PROXY_HEADER. Allowed values: ${TRUSTED_PROXY_HEADERS.map((h) => `"${h}"`).join(", ")}.`,
             );
         }
         return { trust, proxies: list, header: header as TrustedProxyHeader };
@@ -305,12 +303,12 @@ export function readClientIpConfig(
 
     foreign([["TRUSTED_PROXY_ADDRESSES", proxies], ["TRUSTED_PROXY_HEADER", header]]);
     if (secret === undefined) {
-        throw new Error("[env] Missing required env var: TRUSTED_ENTRY_SECRET (required when CLIENT_IP_TRUST=entry-secret)");
+        throw new SettingError("[env] Missing required env var: TRUSTED_ENTRY_SECRET (required when CLIENT_IP_TRUST=entry-secret)");
     }
     const secrets = [entrySecret("TRUSTED_ENTRY_SECRET", secret, env)];
     if (previous !== undefined) {
         if (previous === secret) {
-            throw new Error("[env] TRUSTED_ENTRY_SECRET_PREVIOUS must not be the same value as TRUSTED_ENTRY_SECRET");
+            throw new SettingError("[env] TRUSTED_ENTRY_SECRET_PREVIOUS must not be the same value as TRUSTED_ENTRY_SECRET");
         }
         secrets.push(entrySecret("TRUSTED_ENTRY_SECRET_PREVIOUS", previous, env));
     }

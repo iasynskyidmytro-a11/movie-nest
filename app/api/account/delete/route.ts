@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { reserveEmail } from "@/lib/mail-budget";
 import { describeMailFailure } from "@/lib/mailer";
 import { RateLimitUnavailableError } from "@/lib/rate-limit";
+import { errorKind } from "@/lib/error-kind";
 import { verifyDeleteToken, type DeleteTokenFailure } from "@/lib/auth/delete-token";
 import { clearSessionCookies } from "@/lib/auth/session-cookie";
 import { readSessionState } from "@/lib/auth/session-state";
@@ -21,9 +22,9 @@ const TOKEN_ERRORS: Record<DeleteTokenFailure, string> = {
 /**
  * What became of the deletion after its transaction ended in an error. The
  * error itself does not say: the answer to COMMIT can be lost after
- * PostgreSQL has carried it out. So the database is asked. "unconfirmed" covers
- * two cases: the account is still there, or the database could not say for
- * certain what happened.
+ * PostgreSQL has carried it out. So the database is asked. The last three
+ * outcomes are one to the person, "couldn't confirm", and are told apart in the
+ * log only.
  *
  * `transactionId` is the transaction in which this request deleted the row.
  * Without one, this request has deleted nothing.
@@ -31,22 +32,25 @@ const TOKEN_ERRORS: Record<DeleteTokenFailure, string> = {
 async function deletionAfterError(
     userId: string,
     transactionId: string | undefined,
-): Promise<"done" | "done by another request" | "unconfirmed"> {
+): Promise<
+    | "done" | "done by another request"
+    | "the account is still there" | "its transaction has no known end" | "the database could not be asked"
+> {
     try {
         // FOR KEY SHARE waits for a deletion that is still being decided. A
         // plain SELECT would find the row of an account that is about to be gone.
         const account = await prisma.$queryRaw<unknown[]>`
             SELECT "id" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
-        if (account.length > 0) return "unconfirmed";
+        if (account.length > 0) return "the account is still there";
         if (transactionId === undefined) return "done by another request";
 
         const [{ status }] = await prisma.$queryRaw<Array<{ status: string | null }>>`
             SELECT pg_xact_status(${transactionId}::text::xid8) AS "status"`;
         if (status === "committed") return "done";
         if (status === "aborted") return "done by another request";
-        return "unconfirmed";
+        return "its transaction has no known end";
     } catch {
-        return "unconfirmed";
+        return "the database could not be asked";
     }
 }
 
@@ -126,12 +130,13 @@ export const POST = noStore(async function POST(request: NextRequest) {
             const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT pg_current_xact_id()::text AS "id"`;
             transactionId = current.id;
         });
-    } catch {
+    } catch (err) {
         const deletion = await deletionAfterError(userId, transactionId);
         if (deletion === "done by another request") {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
         if (deletion !== "done") {
+            console.error(`[account/delete] a deletion is not confirmed: ${deletion} (${errorKind(err)})`);
             return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
         }
     }

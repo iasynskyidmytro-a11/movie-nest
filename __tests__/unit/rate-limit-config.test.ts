@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
+import { SettingError } from "@/lib/setting-error";
 
 // The settings of the request limiter (`lib/env.ts`): which store, and the
 // secret its keys are made with. The rules are those of the production
@@ -46,11 +47,11 @@ describe("limiter settings - production", () => {
             .toThrow("it is not set");
     });
 
-    it.each(["memory", "redis", "postgresql", "POSTGRES"])("RATE_LIMIT_STORE=%s: refused", async (store) => {
+    it.each(["memory", "redis", "postgresql", "POSTGRES", "FAKE_SECRET"])("RATE_LIMIT_STORE=%s: refused, and the message does not repeat it", async (store) => {
         const { readRateLimitConfig } = await loadEnv();
 
         expect(() => readRateLimitConfig(production({ RATE_LIMIT_STORE: store, RATE_LIMIT_KEY_SECRET: SECRET })))
-            .toThrow(`[env] RATE_LIMIT_STORE must be "postgres" in production (it is "${store}")`);
+            .toThrow(new SettingError('[env] RATE_LIMIT_STORE must be "postgres" in production (it has another value). The limits are then shared by all instances and survive a restart.'));
     });
 
     it("postgres without the secret: refused, naming the variable", async () => {
@@ -117,7 +118,7 @@ describe("limiter settings - development and tests", () => {
         const { readRateLimitConfig } = await loadEnv();
 
         expect(() => readRateLimitConfig({ RATE_LIMIT_STORE: store, REDIS_URL: "redis://localhost:6379" }))
-            .toThrow(`[env] Invalid RATE_LIMIT_STORE="${store}". Allowed values: "memory", "postgres".`);
+            .toThrow(new SettingError('[env] Invalid RATE_LIMIT_STORE. Allowed values: "memory", "postgres".'));
     });
 });
 
@@ -160,11 +161,11 @@ describe("the limit on emails for the whole site - MAIL_DAILY_LIMIT", () => {
         expect(readMailDailyLimit({ NODE_ENV: "development", MAIL_DAILY_LIMIT: value })).toBe(100);
     });
 
-    it.each(["-1", "1.5", "1e3", "200 a day", "off", "1000000"])("%j: refused everywhere", async (value) => {
+    it.each(["-1", "1.5", "1e3", "200 a day", "off", "1000000", "FAKE_SECRET"])("%j: refused everywhere, and the message does not repeat it", async (value) => {
         const { readMailDailyLimit } = await loadEnv();
 
         for (const NODE_ENV of ["production", "development"]) {
-            expect(() => readMailDailyLimit({ NODE_ENV, MAIL_DAILY_LIMIT: value })).toThrow("[env] Invalid MAIL_DAILY_LIMIT");
+            expect(() => readMailDailyLimit({ NODE_ENV, MAIL_DAILY_LIMIT: value })).toThrow(new SettingError("[env] Invalid MAIL_DAILY_LIMIT. A whole number from 0 to 999999 is expected."));
         }
     });
 });

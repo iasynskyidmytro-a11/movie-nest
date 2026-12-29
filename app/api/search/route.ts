@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { searchWithFallback } from '@/lib/media-search';
 
 // GET /api/search?query=...&year=...
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error('Search failed:', error);
+    logError('Search failed', error);
     return NextResponse.json(
       { error: 'Failed to search movies' },
       { status: 500 },

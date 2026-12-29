@@ -663,6 +663,7 @@ a stand-in again:
 | `media-fixtures.ts` | a card of the Top lists, a part of a collection, the three library statuses |
 | `fetch-replies.ts` | scripted answers of `fetch` and the list of requests that were sent |
 | `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above); the browser tests use `smtp-tls-stub.ts` |
+| `ask-unreachable-database.ts` | not imported but run as a process of its own: the app's client asks a database that is not there, and the test reads what is printed of it under each `NODE_ENV` |
 | `test-database.ts`, `signed-in-request.ts` | the guarded start of a PostgreSQL test and a route called with a real session ("Tests against a real PostgreSQL" above) |
 
 Two scripts fill a library for checks by hand of the bulk operations:

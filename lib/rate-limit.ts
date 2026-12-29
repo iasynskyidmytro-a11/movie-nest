@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { rateLimitConfig } from "@/lib/env";
+import { errorKind } from "@/lib/error-kind";
 import { UNAVAILABLE_MESSAGE } from "@/lib/retry-after";
 
 /**
@@ -108,16 +109,12 @@ function checkArguments(key: RateLimitKey, limit: number, windowMs?: number): vo
 // One line when the store stops answering, one when it answers again
 // ---------------------------------------------------------------------------
 
-// Error class and code only: a database error message can carry an address,
-// and nothing about the request (no key, no IP, no email) is ever printed.
+// Nothing about the request (no key, no IP, no email) is ever printed.
 export function storeErrorKind(err: unknown): string {
-    if (!(err instanceof Error)) return "unknown error";
-    const code = (err as { code?: unknown }).code;
-    const sqlState = (err as { meta?: { code?: unknown } }).meta?.code;
-    let text = typeof code === "string" ? `${err.name} ${code}` : err.name;
-    if (typeof sqlState === "string") text += ` ${sqlState}`;
-    if (sqlState === "42P01") text += " - the table is missing: has the migration add_rate_limit_counters been applied?";
-    return text;
+    const kind = errorKind(err);
+    return kind.endsWith(" 42P01")
+        ? `${kind} - the table is missing: has the migration add_rate_limit_counters been applied?`
+        : kind;
 }
 
 type Outage = { since: number; refused: number };

@@ -8,9 +8,12 @@ import { codeOf, sourceFiles } from "../helpers/source-code";
  */
 
 const made = vi.hoisted(() => [] as unknown[]);
+const listeners = vi.hoisted(() => new Map<string, (event: { target: string; message: string }) => void>());
 vi.mock("@prisma/client", () => ({
     PrismaClient: class {
+        user = { update: () => {} };
         constructor(settings: unknown) { made.push(settings); }
+        $on(event: string, listener: (event: { target: string; message: string }) => void) { listeners.set(event, listener); }
     },
 }));
 
@@ -18,6 +21,8 @@ const factory   = () => import("@/lib/create-prisma-client");
 const appClient = async () => (await import("@/lib/prisma")).prisma;
 const shared    = globalThis as { prisma?: unknown };
 const SERVER_MARK = Symbol.for("movienest.server");
+/** A script run by hand has no NODE_ENV at all. */
+const NOT_DEVELOPMENT = [undefined, "test", "production"];
 // A made-up database. The password has characters that an address has to encode.
 const DATABASE = {
     username:   "app",
@@ -55,6 +60,7 @@ const withOptions = (options: string) => ({ ...DATABASE, parameters: { ...DATABA
 beforeEach(() => {
     vi.resetModules();
     made.length = 0;
+    listeners.clear();
     delete shared.prisma;
 });
 
@@ -78,9 +84,33 @@ describe("createPrismaClient", () => {
         const { createPrismaClient } = await factory();
 
         createPrismaClient();
+        createPrismaClient({ log: ["warn"] });
+
+        expect(made).toEqual([{}, { log: ["warn"] }]);
+    });
+
+    it("in development Prisma prints the errors itself", async () => {
+        vi.stubEnv("NODE_ENV", "development");
+        const { createPrismaClient } = await factory();
+
         createPrismaClient({ log: ["warn", "error"] });
 
-        expect(made).toEqual([{}, { log: ["warn", "error"] }]);
+        expect(made).toEqual([{ log: ["warn", "error"] }]);
+        expect(listeners.size).toBe(0);
+    });
+
+    it.each(NOT_DEVELOPMENT)("NODE_ENV %j: Prisma prints no error, a line of ours names the call that failed", async (mode) => {
+        const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.stubEnv("NODE_ENV", mode);
+        const { createPrismaClient } = await factory();
+
+        createPrismaClient({ log: ["warn", "error"] });
+
+        expect(made).toEqual([{ log: ["warn", { emit: "event", level: "error" }] }]);
+        const message = "Can't reach database server at `db.internal.example:5432`";
+        for (const target of ["user.update", "quaint::connector::postgres", "user.FAKE_SECRET", "FAKE_SECRET"]) listeners.get("error")!({ target, message });
+        expect(printed.mock.calls).toEqual([["[prisma] user.update failed"], ["[prisma] the engine failed"], ["[prisma] the engine failed"], ["[prisma] the engine failed"]]);
+        printed.mockRestore();
     });
 
     it("a missing DATABASE_URL does not stop it: the module of the app's client is also loaded where no query is made", async () => {
@@ -157,13 +187,13 @@ describe("the client of the app (lib/prisma.ts)", () => {
         expect(made).toEqual([{ log: ["query", "warn", "error"] }]);
     });
 
-    it("in production it prints errors only and is not put on globalThis", async () => {
-        vi.stubEnv("NODE_ENV", "production");
+    it.each(NOT_DEVELOPMENT)("NODE_ENV %j: it is asked for the errors alone, and production alone does not put it on globalThis", async (mode) => {
+        vi.stubEnv("NODE_ENV", mode);
 
-        await appClient();
+        const client = await appClient();
 
-        expect(made).toEqual([{ log: ["error"] }]);
-        expect(shared.prisma).toBeUndefined();
+        expect(made).toEqual([{ log: [{ emit: "event", level: "error" }] }]);
+        expect(shared.prisma).toBe(mode === "production" ? undefined : client);
     });
 
     it("in the process that server.js started a statement has 8 seconds", async () => {
@@ -180,7 +210,8 @@ describe("the client of the app (lib/prisma.ts)", () => {
 
         await appClient();
 
-        expect(made).toEqual([{ log: ["query", "warn", "error"] }]);
+        expect(made).toHaveLength(1);
+        expect(made[0]).not.toHaveProperty("datasources");
     });
 });
 

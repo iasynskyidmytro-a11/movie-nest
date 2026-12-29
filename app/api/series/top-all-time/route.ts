@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
 import {
   getTopMoviesAllTime,
@@ -68,7 +69,7 @@ export const GET = noStore(async function GET(request: Request) {
 
     return NextResponse.json({ sort: 'rating', items });
   } catch (err) {
-    console.error('[series/top-all-time] failed:', err);
+    logError('[series/top-all-time] failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 });

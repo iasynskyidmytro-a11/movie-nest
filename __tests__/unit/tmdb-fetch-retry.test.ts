@@ -138,7 +138,8 @@ describe('tmdbFetch retry behaviour', () => {
 
   // The typed error shape that call sites (refreshMediaItem, refreshPersonCache,
   // /api/media/[mediaType]/[tmdbId], etc.) branch on. The message keeps the
-  // "TMDb request failed: <status>" prefix for log/grep compatibility.
+  // "TMDb request failed: <status>" prefix, which the scripts print.
+  // The endpoint is the path alone: the query can hold what a person searched for.
   it('throws TmdbHttpError with status + endpoint on non-2xx', async () => {
     fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(statusResponse(404));
 
@@ -147,7 +148,7 @@ describe('tmdbFetch retry behaviour', () => {
 
     expect(caught).toBeInstanceOf(TmdbHttpError);
     expect((caught as TmdbHttpError).status).toBe(404);
-    expect((caught as TmdbHttpError).endpoint).toBe('/movie/42?append_to_response=credits,external_ids');
+    expect((caught as TmdbHttpError).endpoint).toBe('/movie/42');
     expect((caught as TmdbHttpError).name).toBe('TmdbHttpError');
     expect((caught as Error).message).toMatch(/^TMDb request failed: 404/);
   });
