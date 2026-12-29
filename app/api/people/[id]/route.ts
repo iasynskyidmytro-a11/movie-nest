@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getPersonDetails,
@@ -420,7 +421,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         { status: 404 },
       );
     }
-    console.error(`Failed to fetch person ${tmdbPersonId}:`, error);
+    logError(`Failed to fetch person ${tmdbPersonId}`, error);
     return NextResponse.json({ error: 'Failed to fetch person' }, { status: 502 });
   }
 });

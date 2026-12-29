@@ -1,3 +1,4 @@
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getPersonDetails,
@@ -335,12 +336,17 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
         // Transient (5xx / network / Prisma) — leave the row alone so the next
         // TTL-driven read retries naturally. detailsSyncedAt stays old, so the
         // staleness check will fire again on the next access.
-        console.error(`Failed to refresh person ${tmdbPersonId}:`, error);
+        logError(`Failed to refresh person ${tmdbPersonId}`, error);
       }
     } finally {
       inFlight.delete(tmdbPersonId);
     }
   })();
+
+  // The soft-delete above can fail as well. Who waits for the refresh is told;
+  // most callers do not wait, and without this it would be an unhandled
+  // rejection, which Next.js prints whole.
+  promise.catch((error: unknown) => logError(`Failed to mark person ${tmdbPersonId} as deleted`, error));
 
   inFlight.set(tmdbPersonId, promise);
   return promise;

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getWatchProvidersForMediaItem,
@@ -75,7 +76,7 @@ export const GET = noStore(async function GET(_request: Request, { params }: Par
     const providers = sliceForRegion(full, region);
     return NextResponse.json({ region, providers });
   } catch (err) {
-    console.error('[watch-providers] failed:', err);
+    logError('[watch-providers] failed', err);
     return NextResponse.json({ error: 'Failed to fetch watch providers' }, { status: 502 });
   }
 });

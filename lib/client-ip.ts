@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "crypto";
 import { BlockList, isIPv6 } from "net";
 import { clientIpConfig, type ClientIpConfig, type ClientIpTrust, type TrustedProxyHeader } from "@/lib/env";
 import { RateLimitUnavailableError, type RateLimitKey } from "@/lib/rate-limit";
+import { SettingError } from "@/lib/setting-error";
 
 /**
  * The network address of whoever sent a request - the ONE place it is
@@ -168,7 +169,7 @@ const digest = (value: string) => createHash("sha256").update(value, "utf8").dig
 
 function proxyList(entries: string[]): BlockList {
     const list = new BlockList();
-    for (const entry of entries) {
+    for (const [index, entry] of entries.entries()) {
         const slash = entry.indexOf("/");
         const address = normalizeAddress(slash < 0 ? entry : entry.slice(0, slash));
         const prefixText = slash < 0 ? null : entry.slice(slash + 1);
@@ -176,7 +177,7 @@ function proxyList(entries: string[]): BlockList {
         const prefix = prefixText === null ? bits : /^\d{1,3}$/.test(prefixText) ? Number(prefixText) : NaN;
         // A block of "everything" would make every caller a trusted proxy.
         if (!address || !Number.isInteger(prefix) || prefix < 1 || prefix > bits) {
-            throw new Error(`[env] TRUSTED_PROXY_ADDRESSES: "${entry}" is not an address or a CIDR block (a prefix of 0 is not accepted)`);
+            throw new SettingError(`[env] TRUSTED_PROXY_ADDRESSES: entry ${index + 1} is not an address or a CIDR block (a prefix of 0 is not accepted)`);
         }
         list.addSubnet(address.text, prefix, address.family === 4 ? "ipv4" : "ipv6");
     }

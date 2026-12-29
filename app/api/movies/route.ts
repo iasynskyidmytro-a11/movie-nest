@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import {
@@ -67,7 +68,7 @@ export const GET = noStore(async function GET(request: Request) {
       ),
     );
   } catch (error) {
-    console.error('Failed to fetch library:', error);
+    logError('Failed to fetch library', error);
     return NextResponse.json([], { status: 500 });
   }
 });
@@ -157,7 +158,7 @@ export const POST = noStore(async function POST(request: Request) {
       // Defensive fall-through: P2002 without a findable row shouldn't
       // happen (P2002 implies the row exists). Drop to generic 500.
     }
-    console.error('Failed to add to library:', error);
+    logError('Failed to add to library', error);
     return NextResponse.json({ error: 'Failed to add to library' }, { status: 500 });
   }
 });

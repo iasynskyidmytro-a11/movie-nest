@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
 import {
   getTopMoviesByYear,
@@ -73,7 +74,7 @@ export const GET = noStore(async function GET(request: Request) {
       limit,
     });
   } catch (err) {
-    console.error('[series/top-by-decade] snapshot read failed:', err);
+    logError('[series/top-by-decade] snapshot read failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
@@ -106,7 +107,7 @@ export const GET = noStore(async function GET(request: Request) {
       items,
     });
   } catch (err) {
-    console.error('[series/top-by-decade] response build failed:', err);
+    logError('[series/top-by-decade] response build failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 });

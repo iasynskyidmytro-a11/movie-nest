@@ -63,6 +63,7 @@ describe("the mail code and the console", () => {
             "lib/auth/email-signin.ts: console.error(`[email-signin] Failed to send the sign-in email: ${failure.text}`)",
             'app/api/email-signin/request/route.ts: console.error("Email sign-in request error:", errorKind(err))',
             "app/api/account/delete/request/route.ts: console.error(`[account/delete/request] Failed to send confirmation email: ${failure.text}`)",
+            "app/api/account/delete/route.ts: console.error(`[account/delete] a deletion is not confirmed: ${deletion} (${errorKind(err)})`)",
             'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the site sends no more emails for now")',
             'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the limit on emails could not be checked")',
             "app/api/account/delete/route.ts: console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`)",

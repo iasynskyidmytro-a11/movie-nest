@@ -1,4 +1,5 @@
 import { errorKind } from '@/lib/error-kind';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getMovieDetails,
@@ -261,10 +262,7 @@ export async function getOrCreateMediaItem(
       // Default options: the TTL check spares a TMDb call when another caller
       // already cached the row. The result is not needed.
       void getCollectionWithRefresh(collectionId).catch((err: unknown) => {
-        console.error(
-          `Background MovieCollection fetch failed for ${collectionId}:`,
-          err,
-        );
+        logError(`Background MovieCollection fetch failed for ${collectionId}`, err);
       });
     }
   }
@@ -418,8 +416,7 @@ export async function getPostersForMediaItem(
             data:  { postersJson: posters as unknown as Prisma.InputJsonValue },
           });
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.warn(`[posters] fingerprints not stored for ${mediaType}/${tmdbId}: ${msg}`);
+          console.warn(`[posters] fingerprints not stored for ${mediaType}/${tmdbId}: ${errorKind(err)}`);
         }
       }
       return posters;
@@ -434,7 +431,7 @@ export async function getPostersForMediaItem(
     // Not a failure that passes by itself: thrown on, it could keep the picker
     // closed for as long as TMDb answers so.
     if (isUnreadableAnswer(err) && existing?.postersSyncedAt && Array.isArray(existing.postersJson)) {
-      console.warn(`[posters] ${err.message} - serving the stored list`);
+      console.warn(`[posters] TMDb answer for ${mediaType}/${tmdbId} cannot be used (${errorKind(err)}) - serving the stored list`);
       return existing.postersJson as unknown as SlimPoster[];
     }
     // Only swallow definitive "this resource does not exist" responses.
@@ -505,8 +502,7 @@ export async function getBackdropsForMediaItem(
             data:  { backdropsJson: frames as unknown as Prisma.InputJsonValue },
           });
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.warn(`[backdrops] fingerprints not stored for ${mediaType}/${tmdbId}: ${msg}`);
+          console.warn(`[backdrops] fingerprints not stored for ${mediaType}/${tmdbId}: ${errorKind(err)}`);
         }
       }
       return frames;
@@ -519,7 +515,7 @@ export async function getBackdropsForMediaItem(
     frames = readImages(data, 'backdrops', tmdbId, mediaType).filter((f) => f.iso639_1 === null);
   } catch (err) {
     if (isUnreadableAnswer(err) && existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
-      console.warn(`[backdrops] ${err.message} - serving the stored list`);
+      console.warn(`[backdrops] TMDb answer for ${mediaType}/${tmdbId} cannot be used (${errorKind(err)}) - serving the stored list`);
       return existing.backdropsJson as unknown as SlimPoster[];
     }
     // Same policy as posters: only TMDb's 404 is an answer (no frames);
@@ -749,11 +745,10 @@ export async function refreshMediaItem(
   let trailer: TrailerMeta | null | undefined;
   try {
     trailer = readTrailer(tmdbId, isTV ? await getTVVideos(tmdbId) : await getMovieVideos(tmdbId));
-    if (trailer === undefined) throw new Error("the answer is not a well-formed list of this title's videos");
+    if (trailer === undefined) throw new UnreadableTmdbAnswerError(`TMDb answer cannot be read: videos of ${mediaType} ${tmdbId}`);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
     console.warn(
-      `[refreshMediaItem] videos degraded for ${mediaType}/${tmdbId} - keeping existing trailer: ${msg}`,
+      `[refreshMediaItem] videos degraded for ${mediaType}/${tmdbId} - keeping existing trailer: ${errorKind(err)}`,
     );
   }
 
@@ -765,9 +760,8 @@ export async function refreshMediaItem(
     const images = await fetchMediaImages(tmdbId, mediaType);
     posters = readImages(images, 'posters', tmdbId, mediaType);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
     console.warn(
-      `[refreshMediaItem] images degraded for ${mediaType}/${tmdbId} - keeping existing posters: ${msg}`,
+      `[refreshMediaItem] images degraded for ${mediaType}/${tmdbId} - keeping existing posters: ${errorKind(err)}`,
     );
   }
 
@@ -925,7 +919,7 @@ export async function syncPeopleCreditsForMediaItem(
       ? pickPeopleFromTV(tmdbDetails)
       : pickPeopleFromMovie(tmdbDetails);
   } catch (err) {
-    console.error(`[syncPeople] credits not read (mediaItem=${mediaItem.id}):`, err);
+    logError(`[syncPeople] credits of ${mediaItem.mediaType}/${mediaItem.tmdbId} not read`, err);
     return;
   }
 
@@ -955,10 +949,7 @@ export async function syncPeopleCreditsForMediaItem(
       });
       personIdByTmdb.set(e.tmdbPersonId, person.id);
     } catch (err) {
-      console.error(
-        `[syncPeople] Person upsert failed (tmdbPersonId=${e.tmdbPersonId}, mediaItem=${mediaItem.id}):`,
-        err,
-      );
+      logError(`[syncPeople] person ${e.tmdbPersonId} of ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err);
     }
   }
 
@@ -987,10 +978,7 @@ export async function syncPeopleCreditsForMediaItem(
         update: {},
       });
     } catch (err) {
-      console.error(
-        `[syncPeople] PersonCredit upsert failed (tmdbCreditId=${e.tmdbCreditId}, mediaItem=${mediaItem.id}):`,
-        err,
-      );
+      logError(`[syncPeople] credit of person ${e.tmdbPersonId} in ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err);
     }
   }
 }

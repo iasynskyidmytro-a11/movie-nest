@@ -57,7 +57,7 @@ describe("GET /api/health", () => {
         expect(refused.status).toBe(503);
         expect(await refused.json()).toEqual(UNAVAILABLE);
         expect(refused.headers.get("Cache-Control")).toBe("no-store");
-        expect(log.mock.calls).toEqual([["[health] the database does not answer (PrismaClientInitializationError)"]]);
+        expect(log.mock.calls).toEqual([["[health] the database does not answer (PrismaClientInitializationError P1001)"]]);
         expect((await GET()).status).toBe(200);
     });
 

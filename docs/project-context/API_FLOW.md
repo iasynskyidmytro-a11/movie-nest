@@ -14,12 +14,15 @@
   `__tests__/integration/api-auth-guard.test.ts`: a new route is picked
   up by itself, and a deliberately public route or a read-only `POST`
   has to be added to its lists, with the reason.
-- **Order of the checks**: the session first (`401`), then the origin
-  (`403`), then the body or the parameters (`400`). The session routes
+- **Order of the checks in a handler**: the session first (`401`), then the
+  origin (`403`), then the body or the parameters (`400`). The session routes
   check the origin first. A request limit is counted before the input is
   read: a malformed request counts too. The two routes of the folder
   import are closed and answer `404` before any of these checks
-  (`BULK_IMPORT.md`).
+  (`BULK_IMPORT.md`). A `POST` with a `Next-Action` header or a
+  `multipart/form-data` body reaches neither the proxy nor a handler:
+  `server.js` answers it with `400`
+  (`INVARIANTS_AND_GOTCHAS.md`, "The app has no Server Actions").
 - **A JSON body is fields nobody has checked**: the handler gives it a
   type whose fields are `unknown`
   (`as { inWishList?: unknown } | null`) and checks each field it uses.
@@ -79,7 +82,8 @@
 
 `{ "error": "<short message>" }`. Don't introduce a new shape. Don't
 surface internals (stack traces, raw upstream payloads, DB error
-messages) - log them server-side instead. A failed item of an import
+messages); the server log gets the kind of the error (`logError`), not
+its text either. A failed item of an import
 carries a short fixed sentence, never the raw database or TMDb message.
 
 Two answers add fields, and clients rely on them:

@@ -36,11 +36,11 @@ describe("client address settings - production chooses explicitly", () => {
         expect(() => readClientIpConfig(production({ CLIENT_IP_TRUST: "   " }))).toThrow("CLIENT_IP_TRUST must be set in production");
     });
 
-    it.each(["private", "railway", "x-forwarded-for", "true", "NONE", "proxy"])("CLIENT_IP_TRUST=%s is not a mode", async (value) => {
+    it.each(["private", "railway", "x-forwarded-for", "true", "NONE", "proxy", "FAKE_SECRET"])("CLIENT_IP_TRUST=%s is not a mode, and the message does not repeat it", async (value) => {
         const { readClientIpConfig } = await loadEnv();
 
-        expect(() => readClientIpConfig(production({ CLIENT_IP_TRUST: value })))
-            .toThrow(`[env] Invalid CLIENT_IP_TRUST="${value}". Allowed values: "none", "proxy-address", "entry-secret".`);
+        expect(messageOf(() => readClientIpConfig(production({ CLIENT_IP_TRUST: value }))))
+            .toBe('[env] Invalid CLIENT_IP_TRUST. Allowed values: "none", "proxy-address", "entry-secret".');
     });
 
     it("none, named explicitly, is accepted (the connection is the caller)", async () => {
@@ -82,9 +82,9 @@ describe("client address settings - proxy-address", () => {
         const { readClientIpConfig } = await loadEnv();
 
         expect(() => readClientIpConfig(production({ ...base, TRUSTED_PROXY_HEADER: undefined }))).toThrow("[env] Missing required env var: TRUSTED_PROXY_HEADER");
-        for (const header of ["x-forwarded-for", "forwarded", "cf-connecting-ip", "x-movienest-peer-address", "x-movienest-entry-secret"]) {
-            expect(() => readClientIpConfig(production({ ...base, TRUSTED_PROXY_HEADER: header })))
-                .toThrow(`[env] Invalid TRUSTED_PROXY_HEADER="${header}". Allowed values: "x-real-ip", "x-movienest-client-ip".`);
+        for (const header of ["x-forwarded-for", "forwarded", "cf-connecting-ip", "x-movienest-peer-address", "x-movienest-entry-secret", "fake-secret"]) {
+            expect(messageOf(() => readClientIpConfig(production({ ...base, TRUSTED_PROXY_HEADER: header }))))
+                .toBe('[env] Invalid TRUSTED_PROXY_HEADER. Allowed values: "x-real-ip", "x-movienest-client-ip".');
         }
     });
 

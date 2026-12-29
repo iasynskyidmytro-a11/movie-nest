@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import type { Transport } from "nodemailer";
 import SMTPConnection from "nodemailer/lib/smtp-connection";
+import { isKnownCode, isMailWord } from "@/lib/error-kind";
 
 /**
  * Outgoing mail: the one place a message leaves the app (sign-in code and
@@ -94,11 +95,6 @@ export class MailSendError extends Error {
     }
 }
 
-/** A code of the mail library or of the system: capitals, digits, "_", "-", spaces. Nothing else is repeated. */
-const CODE_WORD = /^[A-Z][A-Z0-9_ -]{0,39}$/;
-const word = (value: unknown): string | null =>
-    typeof value === "string" && CODE_WORD.test(value) ? value : null;
-
 type Fields = {
     code: string | null;
     originalCode: string | null;
@@ -113,10 +109,10 @@ function readFields(err: Error): Fields {
         code?: unknown; originalCode?: unknown; responseCode?: unknown; command?: unknown; timeoutType?: unknown;
     };
     return {
-        code:         word(raw.code),
-        originalCode: word(raw.originalCode),
-        timeoutType:  word(raw.timeoutType),
-        command:      word(raw.command),
+        code:         isKnownCode(raw.code) ? raw.code : null,
+        originalCode: isKnownCode(raw.originalCode) ? raw.originalCode : null,
+        timeoutType:  isMailWord(raw.timeoutType) ? raw.timeoutType : null,
+        command:      isMailWord(raw.command) ? raw.command : null,
         responseCode:
             typeof raw.responseCode === "number" && Number.isInteger(raw.responseCode) &&
             raw.responseCode >= 200 && raw.responseCode <= 599

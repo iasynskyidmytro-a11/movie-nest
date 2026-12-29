@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import pLimit from 'p-limit';
+import { SettingError } from '@/lib/setting-error';
 import type {
   TmdbCollection,
   TmdbImages,
@@ -17,19 +18,22 @@ import type {
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 
+const pathOf = (endpoint: string): string => endpoint.split('?', 1)[0];
+
 // Thrown on every non-2xx response (after the retries of a transient one).
 // Callers check `err instanceof TmdbHttpError && err.status === 404`, not the
 // message. The message keeps the "TMDb request failed: <status>" prefix that
-// logs and test regexes match.
+// test regexes match. `endpoint` is the path without the query, which can hold
+// what a person searched for (`pathOf`).
 export class TmdbHttpError extends Error {
   readonly status: number;
   readonly endpoint: string;
   readonly retryAfterMs: number | null;
   constructor(status: number, endpoint: string, retryAfterMs: number | null = null) {
-    super(`TMDb request failed: ${status} (${endpoint})`);
+    super(`TMDb request failed: ${status} (${pathOf(endpoint)})`);
     this.name = 'TmdbHttpError';
     this.status = status;
-    this.endpoint = endpoint;
+    this.endpoint = pathOf(endpoint);
     this.retryAfterMs = retryAfterMs;
   }
 }
@@ -39,7 +43,7 @@ export class TmdbHttpError extends Error {
 // deleted.
 export class TmdbTimeoutError extends Error {
   constructor(limitMs: number, endpoint: string) {
-    super(`TMDb request timed out: no complete answer within ${limitMs / 1000} s (${endpoint})`);
+    super(`TMDb request timed out: no complete answer within ${limitMs / 1000} s (${pathOf(endpoint)})`);
     this.name = 'TmdbTimeoutError';
   }
 }
@@ -81,9 +85,7 @@ const JITTER_MAX_MS   = 500;
 function readMaxConcurrency(): number {
   const raw = Number(process.env.TMDB_MAX_CONCURRENCY ?? 4);
   if (!Number.isFinite(raw) || raw < 1) {
-    throw new Error(
-      `[tmdb] Invalid TMDB_MAX_CONCURRENCY="${process.env.TMDB_MAX_CONCURRENCY}". Must be a positive integer.`,
-    );
+    throw new SettingError('[tmdb] Invalid TMDB_MAX_CONCURRENCY. Must be a positive integer.');
   }
   return Math.floor(raw);
 }
@@ -171,7 +173,7 @@ async function tmdbFetch<T>(endpoint: string): Promise<T> {
 
 async function sendWithRetries<T>(endpoint: string, call: AbortSignal, deadline: number): Promise<T> {
   const token = process.env.TMDB_API_TOKEN;
-  if (!token) throw new Error('TMDB_API_TOKEN is not set');
+  if (!token) throw new SettingError('[tmdb] TMDB_API_TOKEN is not set');
 
   for (let attempt = 0; ; attempt++) {
     // Out of time in the queue or in a pause: nothing is sent any more.
@@ -186,7 +188,7 @@ async function sendWithRetries<T>(endpoint: string, call: AbortSignal, deadline:
         : err instanceof TmdbTimeoutError ? 'no answer in time'
         : 'network error';
       console.warn(
-        `[tmdbFetch] ${reason} on ${endpoint} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(pauseMs)}ms`,
+        `[tmdbFetch] ${reason} on ${pathOf(endpoint)} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(pauseMs)}ms`,
       );
       await sleep(pauseMs);
     }

@@ -555,6 +555,60 @@ three values (`CLIENT_IP_TRUST`: `none`, `proxy-address`,
 - `request.url` is still the server's own address; public links come
   from `appBaseUrl()`, and redirects inside the site are relative.
 
+## The log has the kind of an error, not its text
+
+**Decision.** The server writes down what kind an error was: its class, its
+code, the state that PostgreSQL gave or the HTTP status of TMDb, and the places
+in the built files. The text, the other fields and the stack are printed in
+development only. This is a small module of our own, `lib/log-error.ts`, with
+the lists of what may be printed in `lib/error-kind.ts`. One text is let
+through, that of a `SettingError`, which is written for the log.
+
+**Why.**
+
+- The text of an error is written by others around our data. Prisma puts the
+  address of the database or the values of a query into it, a mail server the
+  address of the recipient, the parser of JSON a piece of the answer.
+- A list of what may be printed also holds for an error nobody has thought of.
+  A list of what has to be hidden would have to know it beforehand.
+
+**Why not a logging library** (such as `pino`). It formats lines, sets levels
+and hides fields that are named in advance. What is confidential here stands in
+the middle of a free text and has no name to hide it by. The part that decides
+what may be printed would be our own with a library as well, and the library one
+more dependency beside it. The module is small and holds no state, and its
+callers know one function, `logError`: a library that is needed for another
+reason, such as sending the log elsewhere, can be put behind it.
+
+**What an update of Next.js or Prisma has to check.** Three things rest on how
+the installed version behaves, and its documentation does not fix them:
+
+- which request Next.js takes for a call of a Server Action:
+  `isServerActionCall` in `server.js` repeats its rule;
+- which errors of a request Next.js still prints itself with `quiet`, and which
+  it gives to `onRequestError` in `instrumentation.ts`;
+- the words by which a failed connection and a state of PostgreSQL are
+  recognised in an error of Prisma without a code. With other words the line
+  loses the code; the text does not get into it.
+
+The tests run the real client of Prisma against a database that is not there.
+None reads what a production build of Next.js prints when its requests fail. So
+after an update of either the log is looked through by hand: `npm run build`,
+then `npm start` with a throwaway database and made-up secrets. Let a route, a
+page, a query and the connection to the database fail, let TMDb refuse and
+answer with something unreadable, call a Server Action, and start with a wrong
+setting. Ask `/_next/image` for a made-up address as well: it has to answer
+`404`. Neither stream may show one of the secrets, a value of a request, an
+address, a stack or a path of the server outside `.next/`.
+
+**Implications.**
+
+- The log can tell less apart: an unknown class is "Error", and an answer of
+  TMDb that cannot be read is named without the reason. The rest is found by
+  repeating the failure in development (`DEBUGGING_GUIDE.md`, "The log has only
+  the class and the code of an error").
+- The rules for a new line: `INVARIANTS_AND_GOTCHAS.md`, "Runtime assumptions".
+
 ## Hosting: Railway over Vercel
 
 **Decision.** Railway - a long-lived container - is the planned
@@ -688,6 +742,7 @@ app, and a new feature is not a reason by itself.
 | `Activity` for the tabs of a person | It would keep the filters and the scroll of a hidden tab, which nobody has missed |
 | `useOptimistic`, `useActionState`, `ref` as a prop | A rewrite of working, tested code that a person using the app would not notice |
 | Pages without `loading.tsx` | React keeps a skeleton for about 300 ms once it is shown, but on a slow network it is what answers a click at once |
+| The image optimizer, `/_next/image` (off by `images.unoptimized` in `next.config.js`) | Nothing went through it: the browser takes posters straight from TMDb's image host, the pictures of the app are prepared files, and the logo is an SVG. Switched on, the route answers without a session, and Next.js prints the address that a visitor gives it. `next/image` works without it and passes the file on as it is |
 | Experimental flags (`inlineCss`, `turbopackChunking` and others) | Their gain does not pay for a build that can change with any update |
 
 **Implications.** `motion` is imported from `framer-motion`, which loads all

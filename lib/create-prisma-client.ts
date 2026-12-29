@@ -1,7 +1,11 @@
 import { PrismaClient, type Prisma } from '@prisma/client';
 
 type Settings = {
-  /** What the client prints; Prisma's own default when left out. */
+  /**
+   * What the client prints; nothing when left out. The text of an error has the
+   * address of the database in it, so 'error' prints it in development only. In
+   * any other process one line names the call that failed.
+   */
   log?: Prisma.LogLevel[];
   /**
    * A database other than the one DATABASE_URL names. Given but empty, it is
@@ -32,6 +36,12 @@ function withStatementTimeout(address: string | undefined, ms: number): string |
   return target.toString();
 }
 
+/** What an error event names, if it is a method of the client: the engine reports its own failures too, by its internal names. */
+function failedCall(client: PrismaClient, target: string): string {
+  const method = target.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], client);
+  return typeof method === 'function' ? target : 'the engine';
+}
+
 /**
  * The one place that makes a Prisma client: the app's (`lib/prisma.ts`), the
  * one of a script, those of the tests. Every call makes a client with a
@@ -50,8 +60,13 @@ export function createPrismaClient(settings: Settings = {}): PrismaClient {
   const address = statementTimeoutMs
     ? withStatementTimeout(url ?? process.env.DATABASE_URL, statementTimeoutMs)
     : url;
-  return new PrismaClient({
-    ...(log && { log }),
-    ...(address && { datasources: { db: { url: address } } }),
-  });
+  const database = address && { datasources: { db: { url: address } } };
+  if (process.env.NODE_ENV === 'development' || !log?.includes('error')) {
+    return new PrismaClient({ ...(log && { log }), ...database });
+  }
+
+  const others = log.filter((level) => level !== 'error');
+  const client = new PrismaClient({ log: [...others, { emit: 'event', level: 'error' }], ...database });
+  client.$on('error', ({ target }) => console.error(`[prisma] ${failedCall(client, target)} failed`));
+  return client;
 }

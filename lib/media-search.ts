@@ -8,6 +8,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { buildLibraryId } from '@/lib/library-id';
+import { logError } from '@/lib/log-error';
 import { multiSearch } from '@/lib/tmdb';
 import type { MediaTypeKey } from '@/lib/media-item-service';
 import type { TmdbListItem } from '@/types/tmdb';
@@ -176,7 +177,7 @@ export async function searchWithFallback(args: {
   } catch (err) {
     // TMDB unreachable or over quota (after the client's own retries): show
     // the local hits rather than fail the request.
-    console.error('[searchWithFallback] TMDB fallback failed:', err);
+    logError('[searchWithFallback] TMDB fallback failed', err);
     return { source: 'db', results: localHits };
   }
 

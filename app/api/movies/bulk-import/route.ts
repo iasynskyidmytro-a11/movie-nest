@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { FOLDER_IMPORT_OPEN } from '@/lib/folder-import';
+import { logError } from '@/lib/log-error';
 import { limitRefusal } from '@/lib/rate-limit';
 import { isSameOrigin } from '@/lib/request-security';
 import {
@@ -159,11 +160,10 @@ export const POST = noStore(async function POST(request: Request) {
               tally(summary, result.status);
               send(null, result);
             } catch (err) {
-              // The full error goes to the server log; the client gets a
-              // short summary, since raw Prisma / TMDB messages carry SQL
-              // fragments, stack traces and internal field names that
-              // confuse the user and leak schema details.
-              console.error('[bulk-import] processOne failed:', err);
+              // The client gets a short summary, since raw Prisma / TMDB
+              // messages carry SQL fragments, stack traces and internal
+              // field names that confuse the user and leak schema details.
+              logError('[bulk-import] processOne failed', err);
               tally(summary, 'failed');
               send(null, {
                 index,

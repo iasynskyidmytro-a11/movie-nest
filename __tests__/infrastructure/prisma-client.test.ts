@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import net from "node:net";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createPrismaClient } from "@/lib/create-prisma-client";
 
@@ -63,4 +65,49 @@ describe("the database a client connects to", () => {
         expect(ofTheApp.connections()).toBeGreaterThan(0);
         expect(named.connections()).toBe(0);
     }, 30_000);
+});
+
+/**
+ * What a process writes when the database cannot be reached: a real
+ * process, because the engine could write past the console of the test. Nothing
+ * listens on port 1.
+ */
+describe.concurrent("the log of the app's client", () => {
+    function run(NODE_ENV: string | undefined): Promise<{ out: string; err: string; code: number | null }> {
+        const address = "postgresql://FAKE_USER:not-a-real-password@127.0.0.1:1/FAKE_DATABASE?connect_timeout=2";
+        return new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, [path.join("node_modules", "tsx", "dist", "cli.mjs"), "--tsconfig", "tsconfig.json", path.join("__tests__", "helpers", "ask-unreachable-database.ts")], {
+                cwd: process.cwd(),
+                env: { ...process.env, NODE_ENV: NODE_ENV as "production", DATABASE_URL: address, DIRECT_URL: address },
+                timeout: 30_000,
+            });
+            let out = "", err = "";
+            child.stdout.on("data", (chunk) => { out += chunk; });
+            child.stderr.on("data", (chunk) => { err += chunk; });
+            child.on("error", reject);
+            child.on("close", (code) => resolve({ out, err, code }));
+        });
+    }
+
+    it.each([undefined, "test", "production"])("NODE_ENV %j: the call and the kind of the error on stderr, nothing on stdout, no address and no value on either", async (mode) => {
+        const { out, err, code } = await run(mode);
+
+        expect(out).toBe("");
+        expect(err.trim().split(/\r?\n/)).toEqual([
+            "[prisma] user.findUnique failed",
+            "[test] failed: PrismaClientInitializationError P1001",
+            "[prisma] $queryRaw failed",
+            "[test] failed: PrismaClientInitializationError P1001",
+            "[test] failed: PrismaClientValidationError",
+        ]);
+        expect(code).toBe(0);
+    }, 60_000);
+
+    it("in development: the whole error, from Prisma and from our own line", async () => {
+        const { out, err, code } = await run("development");
+
+        expect(`${out}${err}`).toMatch(/prisma:error[^]*Can't reach database server at `127\.0\.0\.1:1`/);
+        expect(err).toMatch(/\[test\] failed: PrismaClientInitializationError: [^]*Can't reach database server at `127\.0\.0\.1:1`/);
+        expect(code).toBe(0);
+    }, 60_000);
 });

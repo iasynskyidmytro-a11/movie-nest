@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { appOrigin } from "@/lib/app-url";
+import { SettingError } from "@/lib/setting-error";
 
 // The app's own address, as it is read from `NEXT_PUBLIC_APP_URL`. The origin
 // check compares with it, so a wrong setting must stop the server and must
@@ -34,8 +35,8 @@ describe("appOrigin - an address that is not a bare one is refused, in developme
         // The whole message: it names the variable and does not repeat its value.
         const message = "[env] NEXT_PUBLIC_APP_URL must be a scheme and a host, with nothing after them: https://app.example.com";
 
-        expect(() => inProduction(configured)).toThrow(new Error(message));
-        expect(() => inDevelopment(configured)).toThrow(new Error(message));
+        expect(() => inProduction(configured)).toThrow(new SettingError(message));
+        expect(() => inDevelopment(configured)).toThrow(new SettingError(message));
     });
 });
 

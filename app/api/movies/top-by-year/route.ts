@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear } from '@/lib/tmdb';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
@@ -80,7 +81,7 @@ export const GET = noStore(async function GET(request: Request) {
   try {
     snapshot = await getTopMoviesByYear({ year, mediaType: 'movie', sort, limit });
   } catch (err) {
-    console.error('[top-by-year] snapshot read failed:', err);
+    logError('[top-by-year] snapshot read failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
@@ -89,7 +90,7 @@ export const GET = noStore(async function GET(request: Request) {
     try {
       return await respondFromSnapshot(userId, yearRaw, sort, snapshot);
     } catch (err) {
-      console.error('[top-by-year] snapshot response build failed:', err);
+      logError('[top-by-year] snapshot response build failed', err);
       return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
   }
@@ -100,7 +101,7 @@ export const GET = noStore(async function GET(request: Request) {
   try {
     return await respondFromTmdbDiscover(userId, yearRaw, year, sort, limit);
   } catch (err) {
-    console.error('[top-by-year] fallback build failed:', err);
+    logError('[top-by-year] fallback build failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 });
@@ -141,7 +142,7 @@ async function respondFromTmdbDiscover(
   try {
     discover = await discoverMoviesByYear({ year, sort });
   } catch (err) {
-    console.error('[top-by-year] TMDb discover failed:', err);
+    logError('[top-by-year] TMDb discover failed', err);
     return NextResponse.json(
       { error: 'TMDb request failed' },
       { status: 502 },

@@ -30,7 +30,10 @@
  * a custom server (same page of its docs).
  */
 
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
+const util = require('util');
 
 /** The header this server writes. The same name is in `lib/client-ip.ts` (a test keeps the two equal). */
 const PEER_ADDRESS_HEADER = 'x-movienest-peer-address';
@@ -40,6 +43,13 @@ const SERVER_MARK = Symbol.for('movienest.server');
 
 /** How long requests in progress get to finish after a stop signal. */
 const SHUTDOWN_GRACE_MS = 10000;
+
+/**
+ * A start that cannot work, in words written here: the only errors whose text
+ * `startErrorMessage` prints. Their text never repeats what was found in an
+ * option or a variable, because a secret can stand in the wrong place.
+ */
+class StartError extends Error {}
 
 /** The options of one start. Throws on a port that is not one. */
 function readOptions(argv, env) {
@@ -51,12 +61,12 @@ function readOptions(argv, env) {
         else if (arg.startsWith('--port=')) options.port = arg.slice('--port='.length);
         else if (arg === '-H' || arg === '--hostname') options.hostname = argv[++i];
         else if (arg.startsWith('--hostname=')) options.hostname = arg.slice('--hostname='.length);
-        else throw new Error(`unknown option "${arg}" (known: --dev, -p / --port, -H / --hostname)`);
+        else throw new StartError(`argument ${i + 1} is an unknown option (known: --dev, -p / --port, -H / --hostname)`);
     }
     const rawPort = options.port !== undefined ? options.port : (env.PORT || '3000');
     const port = Number(rawPort);
     if (!/^\d{1,5}$/.test(String(rawPort)) || port < 1 || port > 65535) {
-        throw new Error(`"${rawPort}" is not a port number`);
+        throw new StartError(`${options.port !== undefined ? 'the value of -p / --port' : 'PORT'} is not a port number from 1 to 65535`);
     }
     const hostname = options.hostname !== undefined ? options.hostname : (env.LISTEN_HOST || undefined);
     return { dev: options.dev, port, hostname };
@@ -83,17 +93,71 @@ function stampPeerAddress(req) {
     return address;
 }
 
+/** Every code that a call of the system can fail with, and those of a file that is missing from the installation. */
+const ERROR_CODES = new Set([
+    ...[...util.getSystemErrorMap().values()].map(([name]) => name),
+    'MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM',
+]);
+
+/** The kind of an error for the log: a class of JavaScript itself, any other is an "Error", and a code that is on the list. Its text and a name of its own stay out. */
+function errorKind(err) {
+    try {
+        if (!(err instanceof Error)) return 'unknown error';
+        const { name, code } = err;
+        const kind = typeof name === 'string' && /Error$/.test(name) && typeof globalThis[name] === 'function' ? name : 'Error';
+        return ERROR_CODES.has(code) ? `${kind} ${code}` : kind;
+    } catch {
+        return 'unknown error';
+    }
+}
+
+/** What was asked for, without the address: that can hold what a person searched for, or the secret of a link. */
+function requestKind(req) {
+    const method = http.METHODS.includes(req.method) ? req.method : 'non-standard';
+    const url = String(req.url);
+    const target = url.startsWith('/api/') ? 'the API' : url.startsWith('/_next/') ? 'a file of Next.js' : 'a page';
+    return `${method} request for ${target}`;
+}
+
+/**
+ * Whether Next.js would take the request for a call of a Server Action. The app
+ * has none, and Next.js prints such a call whole, also with `quiet`: the header
+ * as it was sent, and a stack with the paths of the server.
+ *
+ * The rule is the one of Next.js, except for a form in the URL encoding: Next.js
+ * prints nothing about that, and NextAuth is called with it.
+ */
+function isServerActionCall(req) {
+    if (req.method !== 'POST') return false;
+    const type = req.headers['content-type'];
+    return req.headers['next-action'] !== undefined || (type !== undefined && type.startsWith('multipart/form-data'));
+}
+
 /** What the HTTP server calls for every request: stamp first, then Next.js. */
 function createRequestListener(handle, log = console.error) {
     return function onRequest(req, res) {
+        if (isServerActionCall(req)) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Server Actions and multipart/form-data are not supported' }));
+            return;
+        }
         stampPeerAddress(req);
+        const kind = requestKind(req);
         Promise.resolve()
             .then(() => handle(req, res))
+            .then(() => {
+                // Next.js is started with `quiet`. What fails before the code
+                // of a route runs, such as a file missing from the build,
+                // does not reach `onRequestError` either: without this line
+                // the log would say nothing about it.
+                if (res.statusCode === 500) log(`[server] a ${kind} was answered with 500`);
+            })
             .catch((err) => {
                 // Next.js answers its own errors; this is for what it could
                 // not. Only the kind of the error is written - no address,
                 // no URL, no header.
-                log(`[server] a request could not be handled (${(err && err.name) || 'unknown error'})`);
+                log(`[server] a request could not be handled (${errorKind(err)})`);
                 if (res.headersSent) {
                     res.destroy();
                     return;
@@ -141,13 +205,23 @@ function installShutdown(server, closeApp, {
     return stop;
 }
 
-/** What a failed `listen` says, in words. */
+/** What a failed `listen` says, in words. The port has been checked: it is a number. */
 function listenErrorMessage(err, port) {
     if (err && err.code === 'EADDRINUSE') {
         return `[server] port ${port} is already in use. Stop the other server, or start this one with another port: -p <port>`;
     }
     if (err && err.code === 'EACCES') return `[server] no permission to listen on port ${port}`;
-    return `[server] could not start listening (${(err && (err.code || err.name)) || 'unknown error'})`;
+    if (err && (err.code === 'EADDRNOTAVAIL' || err.code === 'ENOTFOUND')) {
+        return `[server] the interface named by -H / --hostname or LISTEN_HOST is not one of this computer (${err.code})`;
+    }
+    return `[server] could not start listening (${errorKind(err)})`;
+}
+
+/** What a start that failed before `listen` says. */
+function startErrorMessage(err, hasBuild) {
+    if (err instanceof StartError) return `[server] could not start: ${err.message}`;
+    const reason = hasBuild ? '' : ': there is no production build, run `npm run build` first';
+    return `[server] could not start (${errorKind(err)})${reason}`;
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -158,7 +232,15 @@ async function main(argv = process.argv.slice(2)) {
     globalThis[SERVER_MARK] = { peerAddressHeader: PEER_ADDRESS_HEADER };
 
     const next = require('next');
-    const app = next({ dev: options.dev, port: options.port, hostname: options.hostname || 'localhost' });
+    const app = next({
+        dev: options.dev,
+        port: options.port,
+        hostname: options.hostname || 'localhost',
+        // Next.js prints an error of a route or a page whole, with the values
+        // of a query in it. `onRequestError` in `instrumentation.ts` writes
+        // the line instead. A failed start is printed all the same.
+        quiet: !options.dev,
+    });
     const server = http.createServer(createRequestListener(app.getRequestHandler()));
     server.on('error', (err) => {
         console.error(listenErrorMessage(err, options.port));
@@ -172,13 +254,21 @@ async function main(argv = process.argv.slice(2)) {
 
     server.listen(options.port, options.hostname, () => {
         const mode = options.dev ? 'development' : 'production';
-        console.log(`> Movie Nest (${mode}) is ready on http://${options.hostname || 'localhost'}:${options.port}`);
+        const place = options.hostname
+            ? `port ${options.port} of the interface that -H / --hostname or LISTEN_HOST names`
+            : `http://localhost:${options.port}`;
+        console.log(`> Movie Nest (${mode}) is ready on ${place}`);
     });
 }
 
 if (require.main === module) {
     main().catch((err) => {
-        console.error(`[server] could not start: ${(err && err.message) || err}`);
+        if (process.env.NODE_ENV === 'development' && !(err instanceof StartError)) {
+            console.error('[server] could not start:', err);
+        } else {
+            const buildId = path.join(process.cwd(), process.env.NEXT_DIST_DIR || '.next', 'BUILD_ID');
+            console.error(startErrorMessage(err, fs.existsSync(buildId)));
+        }
         process.exit(1);
     });
 }
@@ -192,5 +282,6 @@ module.exports = {
     createRequestListener,
     installShutdown,
     listenErrorMessage,
+    startErrorMessage,
     main,
 };

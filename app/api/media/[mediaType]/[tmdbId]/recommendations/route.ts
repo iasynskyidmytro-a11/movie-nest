@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { limitRefusal } from '@/lib/rate-limit';
 import {
@@ -107,10 +108,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         { status: 404 },
       );
     }
-    console.error(
-      `Failed to load recommendations for ${mediaType}/${tmdbId}:`,
-      error,
-    );
+    logError(`Failed to load recommendations for ${mediaType}/${tmdbId}`, error);
     return NextResponse.json(
       { error: 'Failed to load recommendations' },
       { status: 502 },

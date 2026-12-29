@@ -2,14 +2,20 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth/session-state", () => ({ readSessionState: vi.fn() }));
-vi.mock("@/lib/auth/sessions", () => ({ revokeSession: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/auth/sessions", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/auth/sessions")>()),
+    revokeSession: vi.fn(),
+}));
 
 import { DELETE } from "@/app/api/account/sessions/current/route";
 import { readSessionState } from "@/lib/auth/session-state";
-import { revokeSession } from "@/lib/auth/sessions";
+import { revokeSession, SessionStoreUnavailableError } from "@/lib/auth/sessions";
 
 const ORIGIN = "http://localhost:3000";
 const VALID = { status: "valid", userId: "user_1", sessionId: "sess_current" } as const;
+
+const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
 function request(origin: string | null = ORIGIN, url = `${ORIGIN}/api/account/sessions/current`, body?: unknown) {
     const headers: Record<string, string> = { cookie: "next-auth.session-token=abc" };
@@ -72,12 +78,13 @@ describe("DELETE /api/account/sessions/current - it could not be confirmed", () 
     });
 
     it("the delete itself fails: 503 - never a success for a session that may still be valid", async () => {
-        vi.mocked(revokeSession).mockRejectedValue(new Error("Session store unavailable: revoke"));
+        vi.mocked(revokeSession).mockRejectedValue(new SessionStoreUnavailableError("FAKE", new Error("no answer from the database in 3000 ms FAKE")));
 
         const res = await DELETE(request());
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
+        expect(errors.mock.calls).toEqual([["[sessions] the end of the current session could not be confirmed (Error (timed out))"]]);
     });
 
     it.each(["unavailable", "valid-but-delete-fails"])("%s: the answer does not touch the cookie", async (kind) => {

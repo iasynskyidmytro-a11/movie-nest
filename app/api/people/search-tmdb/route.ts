@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { searchPerson } from '@/lib/tmdb';
 
 export async function POST(request: Request) {
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ results });
   } catch (error) {
-    console.error('TMDB person search failed:', error);
+    logError('TMDB person search failed', error);
     return NextResponse.json({ error: 'Failed to search TMDB' }, { status: 502 });
   }
 }

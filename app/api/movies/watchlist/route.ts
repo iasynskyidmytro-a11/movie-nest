@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
@@ -45,7 +46,7 @@ export const PATCH = noStore(async function PATCH(request: Request) {
 
         return NextResponse.json({ count: result.count });
     } catch (error) {
-        console.error('Failed to bulk update watchlist:', error);
+        logError('Failed to bulk update watchlist', error);
         return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }
 });

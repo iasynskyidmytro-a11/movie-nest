@@ -27,12 +27,20 @@
   Compare `detailsSyncedAt` / `creditsSyncedAt` / `tmdbSyncedAt` with
   `DATABASE.md` ("Cache TTL policy"); the core fields of a title are
   refreshed only when a script is run.
-- **"TMDb answer for ... is about ..." or "... has no name" in the log** -
-  TMDb answered with something else than was asked for. Nothing was
-  written and no date moved; the next refresh asks again.
+- **`UnreadableTmdbAnswerError` in the log** - TMDb answered with
+  something else than was asked for: about another title, without a name,
+  or without a part that is needed. Where stored data is served or kept
+  instead, the line has the number of the title, the franchise or the person,
+  and the next refresh asks again. With nothing stored the request fails, and
+  the line of its route can be without a number, such as `[posters] failed`:
+  repeat the request in development to see what the answer was about.
+  The details of a title are a plain `Error` in the log instead when they have
+  neither `title` nor `name`, or both, when they are of the other media type,
+  or when the franchise in them cannot be read.
 - **"column ... does not exist" / "table ... does not exist" after
-  pulling changes** - a migration is pending. Nothing applies migrations
-  automatically: `npm run db:migrate` (back up the database first).
+  pulling changes, in the log of production `P2022` / `P2021`** - a
+  migration is pending. Nothing applies migrations automatically: `npm run
+  db:migrate` (back up the database first).
 - **`function unaccent(unknown, text) does not exist`** - the database, or
   the dump, is without the migration
   `20261220120000_schema_qualify_immutable_unaccent`: `immutable_unaccent()`
@@ -173,13 +181,13 @@
   deploy** - the `UserSession` table is missing: its migration was not
   applied (`npx prisma migrate status`, then `npm run db:migrate`).
   Nothing is lost; sessions work again as soon as the table exists.
-- **`401` / `503` right after the database came back, `P1017` "Server has
-  closed the connection" in the log** - the connection pool still holds
-  connections to the old server. Most fail one request each and are
-  replaced. One that fails while a statement is being prepared is not
-  thrown away and fails again, until Prisma 6 checks it: only when its
-  last check is 15 seconds old. So the refusals can go on for about that
-  long, above all when the app has only just started. They end by
+- **`401` / `503` right after the database came back, `P1017` in the log**
+  (in the words of Prisma: "Server has closed the connection") - the
+  connection pool still holds connections to the old server. Most fail one
+  request each and are replaced. One that fails while a statement is being
+  prepared is not thrown away and fails again, until Prisma 6 checks it: only
+  when its last check is 15 seconds old. So the refusals can go on for about
+  that long, above all when the app has only just started. They end by
   themselves: nothing was signed out, and the app needs no restart. A
   script that restarts the database right after starting the app must
   allow for that.
@@ -192,7 +200,9 @@
 - **"Sign-out not confirmed"** - the server step of the log out answered
   503 or did not answer. Nothing was cleared on purpose, and whether the
   session ended is not known - the database may carry the request out
-  late. Repeating the log out settles it either way.
+  late. Repeating the log out settles it either way. The line `[sessions]
+  the end of ... could not be confirmed (...)` in the server log has the
+  class and code of the error.
 - **"We couldn't confirm whether ... was signed out" in Settings →
   Security** - the request to end a session got a `503` or no answer;
   the outcome is unknown on purpose. The list under the message is what
@@ -207,11 +217,54 @@
 - **Every request answers a bare 500 right after a start** - a required
   setting is missing or wrong, or production was started with `next
   start`. The reason is in the log next to "Failed to prepare server":
-  `[env] ...` or `[server] start the app with npm start ...`.
+  `[env] ...` or `[server] start the app with npm start ...`. It names the
+  variable and what is allowed, never the value that was found; a wrong
+  entry of a list is named by its number. The same reason is repeated for
+  every request. A class and a code in its place, such as `Error
+  ECONNREFUSED`, is a failure that is not a setting: start the app in
+  development ("The log has only the class and the code of an error" below).
+- **`[server] could not start: ...`, and the process ends** - an option of
+  the command or `PORT` is wrong. An unknown option is named by its place
+  in the command, not repeated. `there is no production build`: run
+  `npm run build`.
 - **`[server] port 3000 is already in use`** - `server.js` does not move
   to another port by itself: stop the other server, or pass `-p <port>`.
-- **A request fails after about 8 seconds, the log says `canceling statement
-  due to statement timeout` (`57014`)** - PostgreSQL cancelled a statement of
+  `the interface named by ... is not one of this computer`: correct
+  `LISTEN_HOST` or `-H`, or leave it out to listen on all interfaces.
+- **`[request] GET /api/... failed (...): ...` in the log of production** -
+  an error of a route or a page that our code did not catch. The line has
+  the pattern of the route, the class and the code of the error, those of
+  its cause after `<`, and the places in the built files, the nearest
+  first. `digest` is the code that the page showed to the person. The text
+  of the error is left out on purpose, because values of a query can be in
+  it: repeat the request in development ("The log has only the class and the
+  code of an error" below).
+- **`[server] a GET request for a page was answered with 500` and no line before it** -
+  the failure came before any code of a route ran, for example a file is
+  missing from the build. Build again. After another line about the same
+  request it says nothing new.
+- **`400` "Server Actions and multipart/form-data are not supported"** -
+  `server.js` refuses such a `POST` to any address, before the proxy and the
+  route. Nothing of the app sends one: the API takes JSON.
+- **`[account/delete] a deletion is not confirmed: ...` in the log** - the
+  person was answered `500`, which does not say whether the account is
+  gone. The line has what the database answered when it was asked.
+  `the account is still there`: nothing was deleted. `its transaction has
+  no known end`: the account is gone, and PostgreSQL cannot say whether
+  this request deleted it. `the database could not be asked`: neither is
+  known. The brackets hold the class and code of the error that the
+  deletion ended with.
+  - Confirming again shows the outcome only once the database answers
+    again; while the failure lasts, it can end the same way.
+  - A `401` to that does not prove a deletion on its own: a session that
+    ended for another reason is answered the same. Whether the account is
+    gone is shown by the database: its row in `User`.
+- **`[prisma] user.update failed` in the log** - the call of the client that
+  failed; the line of whoever made the call says why.
+  `the engine` in its place: Prisma's engine reported a failure of its own,
+  such as a lost connection.
+- **A request fails after about 8 seconds, the log says `57014` (`canceling
+  statement due to statement timeout`)** - PostgreSQL cancelled a statement of
   the app. Nothing of its transaction was stored. Either it waited for a lock
   (`pg_stat_activity`, `wait_event_type = 'Lock'`; `pg_blocking_pids()` names
   the holder - often a migration or a script), or the query is too slow for
@@ -238,6 +291,29 @@
 
 Procedures for the local database: `DATABASE_LOCAL.md`.
 
+- **The log has only the class and the code of an error** - that is what
+  `logError` prints unless `NODE_ENV` is exactly `development`, so also in a
+  script run by hand, for which nothing sets `NODE_ENV`. The whole error can
+  hold the address of the database, values of a query and data of people. It
+  is printed in a safe local environment only: your own computer, the local
+  database, an output that goes nowhere else. Read it before you hand a part
+  of it on.
+  - The app: `npm run dev` is development, `npm start` never is.
+  - A script, in PowerShell - and then remove the variable, because it holds
+    for everything started from the same window, a build as well:
+
+    ```powershell
+    $env:NODE_ENV = "development"
+    npx tsx scripts/X.ts
+    Remove-Item Env:NODE_ENV
+    ```
+
+    In Git Bash, for one command: `NODE_ENV=development npx tsx scripts/X.ts`.
+  - What Prisma prints itself follows the same rule: its errors, and the
+    queries of the app's client, appear in development only. Elsewhere the
+    line `[prisma] user.update failed` names the call.
+  - A script can still print the error that stops it whole, in a `catch` of
+    its own. Its output is for the person who runs it.
 - **`docker compose up` stops with `environment variable
   "POSTGRES_PASSWORD" required by secret ... is not set`** - `.env` lost
   that variable. A running container is not touched. Put the variable

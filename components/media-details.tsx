@@ -813,9 +813,8 @@ export function MediaDetails({
                     {displayPoster ? (
                       // Raw <img>, as for the other TMDb posters: next/image
                       // takes one source, so it would send the large file to
-                      // every screen, and it re-encodes what TMDb's CDN already
-                      // serves. `src` stays the last attribute: React sets them
-                      // in order, and Safari starts on `src` at once.
+                      // every screen. `src` stays the last attribute: React
+                      // sets them in order, and Safari starts on `src` at once.
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                           alt={`${item.title} poster`}

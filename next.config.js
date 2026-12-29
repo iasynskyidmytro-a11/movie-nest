@@ -30,8 +30,8 @@ function contentSecurityPolicy(dev) {
     // `style` attributes, and the <style> tags that the dialog, toast and
     // theme libraries add while the page runs.
     "style-src 'self' 'unsafe-inline'",
-    // Posters and photos come straight from TMDb's image host, or from it
-    // through /_next/image. `data:` is the grain texture in app/globals.css.
+    // Posters and photos come straight from TMDb's image host. `data:` is
+    // the grain texture in app/globals.css.
     "img-src 'self' data: https://image.tmdb.org",
     "font-src 'self'",
     // fetch, XHR, WebSocket: this site's own API only.
@@ -98,14 +98,11 @@ module.exports = (phase) => ({
   // Without this a bare `next dev` writes a block of its own into
   // AGENTS.md, which holds the rules of this project.
   agentRules: false,
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'image.tmdb.org',
-      },
-    ],
-  },
+  // No picture of the app needs the optimizer. Switched on, /_next/image
+  // answers without a session, and Next.js prints the address that a visitor
+  // gives it: docs/ARCHITECTURE_DECISIONS.md, "Next.js and React features that
+  // are left out".
+  images: { unoptimized: true },
   // Pages that existed while accounts had passwords. Sign-in is now one
   // page; old bookmarks and links from old emails land on it instead of a
   // 404. Query strings are passed through, so /login/code?callbackUrl=...

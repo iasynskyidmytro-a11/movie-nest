@@ -90,6 +90,38 @@ describe('refreshPersonCache — TMDb 404 → soft-delete', () => {
     });
 });
 
+describe('refreshPersonCache - the soft-delete itself fails', () => {
+    const FAILED = Object.assign(new Error("Can't reach database server at `FAKE_HOST:5432`"), { name: 'PrismaClientInitializationError' });
+
+    it('a caller that does not wait: one line in the log, and no unhandled rejection; the next refresh runs anew', async () => {
+        vi.mocked(getPersonDetails).mockRejectedValue(new TmdbHttpError(404, '/person/42'));
+        vi.mocked(prisma.person.updateMany).mockRejectedValueOnce(FAILED);
+        const unhandled = vi.fn();
+        process.on('unhandledRejection', unhandled);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        void refreshPersonCache(42);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        const logged = errSpy.mock.calls.map((call) => call.map(String));
+        errSpy.mockRestore();
+        process.off('unhandledRejection', unhandled);
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(logged).toEqual([['Failed to mark person 42 as deleted: PrismaClientInitializationError P1001']]);
+        await expect(refreshPersonCache(42)).resolves.toBeUndefined();
+        expect(prisma.person.updateMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('a caller that waits is told', async () => {
+        vi.mocked(getPersonDetails).mockRejectedValue(new TmdbHttpError(404, '/person/42'));
+        vi.mocked(prisma.person.updateMany).mockRejectedValueOnce(FAILED);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        await expect(refreshPersonCache(42)).rejects.toBe(FAILED);
+        errSpy.mockRestore();
+    });
+});
+
 describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () => {
 
     it('symmetric undelete: 200 path includes tmdbDeletedAt: null in the update payload', async () => {

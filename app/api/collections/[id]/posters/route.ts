@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
 import type { SlimPoster } from '@/lib/slim-posters';
@@ -100,7 +101,7 @@ export async function GET(_request: Request, { params }: Params) {
       { headers: { 'Cache-Control': POSTERS_CACHE_HEADER } },
     );
   } catch (err) {
-    console.error('[collections/posters] failed:', err);
+    logError('[collections/posters] failed', err);
     return NextResponse.json({ error: 'Failed to fetch posters' }, { status: 502 });
   }
 }

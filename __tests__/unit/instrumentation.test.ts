@@ -1,4 +1,6 @@
+import { inspect } from "node:util";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { SettingError } from "@/lib/setting-error";
 
 // `instrumentation.ts → register()`: what happens once when a server
 // process starts - and what must NOT happen during a build or in the Edge
@@ -20,11 +22,14 @@ async function register(vars: { NEXT_RUNTIME?: string; NEXT_PHASE?: string; NODE
     vi.resetModules();
     vi.stubEnv("NEXT_RUNTIME", vars.NEXT_RUNTIME as string);
     vi.stubEnv("NEXT_PHASE", vars.NEXT_PHASE as string);
-    vi.stubEnv("NODE_ENV", vars.NODE_ENV ?? "production");
+    vi.stubEnv("NODE_ENV", "NODE_ENV" in vars ? vars.NODE_ENV : "production");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", vars.NEXT_PUBLIC_APP_URL ?? "https://app.example.com");
     const instrumentation = await import("@/instrumentation");
     await instrumentation.register();
 }
+
+/** Everything but an explicit `development`, a variable that is not set included. */
+const NOT_DEVELOPMENT = [undefined, "test", "production"];
 
 const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -68,7 +73,7 @@ describe("register() - a server that starts", () => {
     });
 
     it("a wrong limit on emails makes the hook fail", async () => {
-        env.mailDailyLimit.mockImplementation(() => { throw new Error("[env] Missing required env var in production: MAIL_DAILY_LIMIT"); });
+        env.mailDailyLimit.mockImplementation(() => { throw new SettingError("[env] Missing required env var in production: MAIL_DAILY_LIMIT"); });
 
         await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" })).rejects.toThrow("MAIL_DAILY_LIMIT");
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
@@ -90,7 +95,7 @@ describe("register() - a server that starts", () => {
     });
 
     it("a wrong client-address setting makes the hook fail as well", async () => {
-        clientIp.checkClientIpSetup.mockImplementation(() => { throw new Error("[env] CLIENT_IP_TRUST must be set in production"); });
+        clientIp.checkClientIpSetup.mockImplementation(() => { throw new SettingError("[env] CLIENT_IP_TRUST must be set in production"); });
 
         await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" }))
             .rejects.toThrow("CLIENT_IP_TRUST must be set in production");
@@ -114,11 +119,31 @@ describe("register() - a server that starts", () => {
     });
 
     it("a wrong limiter setting makes the hook fail - and no cleanup is started behind it", async () => {
-        env.rateLimitConfig.mockImplementation(() => { throw new Error('[env] RATE_LIMIT_STORE must be "postgres" in production (it is not set)'); });
+        env.rateLimitConfig.mockImplementation(() => { throw new SettingError('[env] RATE_LIMIT_STORE must be "postgres" in production (it is not set)'); });
 
         await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" }))
             .rejects.toThrow('RATE_LIMIT_STORE must be "postgres" in production');
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
+    });
+});
+
+describe("register() - what Next.js is given to print when the start fails", () => {
+    const failed = Object.assign(new Error("FAKE_MESSAGE"), { code: "ECONNREFUSED", secret: "FAKE_FIELD", cause: new TypeError("FAKE_CAUSE") });
+    const start = (NODE_ENV: string | undefined) => {
+        env.rateLimitConfig.mockImplementation(() => { throw failed; });
+        return register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server", NODE_ENV }).catch((err: unknown) => err);
+    };
+
+    it.each(NOT_DEVELOPMENT)("NODE_ENV %s: the start still fails, with the kind of the error and no path, no field and no text of it", async (mode) => {
+        const thrown = await start(mode);
+
+        expect(thrown).toBeInstanceOf(Error);
+        expect(inspect(thrown)).toMatch(/^\[?Error: Error ECONNREFUSED < TypeError\]?$/);
+        expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
+    });
+
+    it("in development: the error itself", async () => {
+        expect(await start("development")).toBe(failed);
     });
 });
 
@@ -142,5 +167,35 @@ describe("register() - where nothing of the limiter may run", () => {
 
         expect(env.rateLimitConfig).not.toHaveBeenCalled();
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
+    });
+});
+
+describe("onRequestError() - an error that our code did not catch", () => {
+    const FAKE = Object.assign(new Error("FAKE_MESSAGE"), { name: "PrismaClientKnownRequestError", code: "P2010", meta: { code: "42P01", message: "FAKE_META" }, digest: "1234567" });
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    async function report(err: unknown, { method = "GET", vars = {} }: { method?: string; vars?: Record<string, string | undefined> } = {}) {
+        printed.mockClear();
+        for (const [name, value] of Object.entries({ NEXT_RUNTIME: "nodejs", NODE_ENV: "production", ...vars })) vi.stubEnv(name, value);
+        const { onRequestError } = await import("@/instrumentation");
+        await onRequestError(
+            err,
+            { path: "/api/item/FAKE_ID?q=FAKE_QUERY", method, headers: { cookie: "FAKE_COOKIE" } },
+            { routerKind: "App Router", routePath: "/api/item/[id]", routeType: "route", revalidateReason: undefined },
+        );
+        return printed.mock.calls;
+    }
+
+    it.each(NOT_DEVELOPMENT)("NODE_ENV %s, one line: the method, the pattern of the route, the code the page shows and the kind of the error", async (mode) => {
+        expect(await report(FAKE, { vars: { NODE_ENV: mode } })).toEqual([["[request] GET /api/item/[id] failed (route, digest 1234567): PrismaClientKnownRequestError P2010 42P01"]]);
+    });
+
+    it("a digest or a method that is not one is left out", async () => {
+        expect(await report(Object.assign(new Error("FAKE"), { digest: "FAKE_DIGEST" }), { method: "FAKE_METHOD" }))
+            .toEqual([[expect.stringMatching(/^\[request\] other method \/api\/item\/\[id\] failed \(route\): Error$/)]]);
+    });
+
+    it("in development Next.js prints the error itself, so nothing is added", async () => {
+        expect(await report(FAKE, { vars: { NODE_ENV: "development" } })).toEqual([]);
     });
 });
