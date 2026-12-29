@@ -8,6 +8,7 @@ import { appOrigin } from "@/lib/app-url";
 const PUBLIC_API_ROUTES = [
     "/api/auth",          // NextAuth internals (/api/auth/*)
     "/api/email-signin",  // sign-in by emailed code/link: /api/email-signin/request
+    "/api/health",        // the health check of the host and of an outside monitor
 ];
 
 export async function proxy(req: NextRequest) {

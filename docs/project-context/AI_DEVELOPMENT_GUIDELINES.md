@@ -137,7 +137,7 @@ session payload, Prisma include/select projections, route protection.
 - `lib/auth.ts` — NextAuth callbacks (`jwt`, `session`, `signIn`),
   session structure, cookie config
 - Public API route contracts (`/api/email-signin/request`,
-  `/api/auth/*`)
+  `/api/auth/*`, `/api/health`)
 - Prisma schema (any field, relation, cascade, or unique constraint)
 - Authorization checks, same-origin enforcement, rate limits
 - Request → response shape of any auth/security route

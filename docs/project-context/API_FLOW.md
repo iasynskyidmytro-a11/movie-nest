@@ -25,8 +25,9 @@
   (`as { inWishList?: unknown } | null`) and checks each field it uses.
   A body that is not a JSON object is a `400` like any other wrong
   input; only the two people searches answer it like an empty query.
-- **Public routes** are only NextAuth's own (`/api/auth/*`) and
-  `POST /api/email-signin/request` (`PUBLIC_API_ROUTES` in `proxy.ts`).
+- **Public routes** are only NextAuth's own (`/api/auth/*`),
+  `POST /api/email-signin/request` and `GET /api/health`
+  (`PUBLIC_API_ROUTES` in `proxy.ts`).
 - **Routes are orchestration.** They write the caller's own rows and
   never a shared catalog row; a read path asks the database first and
   calls TMDb only when a cached value is missing or past its TTL
@@ -128,6 +129,8 @@ the route needs a session.
   say `no-store, no-transform` - on the stream and on the JSON answers
   that come before a stream exists (`noStore(..., { noTransform: true })`);
   the stream also sends `X-Accel-Buffering: no`.
+- **The health check** is wrapped although it says nothing about an
+  account: its answer is true for the moment only.
 - **Answers built from the shared catalog alone** are not wrapped and
   keep what they declare themselves: the posters and the backdrops of a
   title and the posters of a franchise `private, max-age=86400,
@@ -142,7 +145,8 @@ Every exported method is either wrapped or listed as shared, with the
 reason, in `__tests__/integration/api-cache-guard.test.ts`. A new route,
 or a new method in an old file, fails there until the choice is made;
 the same test asks every wrapped handler without a session and expects
-the header on the refusal.
+the header on the refusal - for the health check, which needs no session,
+on its `503`.
 
 Two things the header does not do:
 
@@ -157,6 +161,26 @@ Two things the header does not do:
   or a monitor that waits for "network idle" never gets there. So client
   code reads the answer to its end even when only the status matters; a
   few calls that follow a click still look at the status alone.
+
+## Health check
+
+`GET /api/health` tells a host or an outside monitor whether this instance
+of the app reaches PostgreSQL: `200 { "status": "ok" }`, or `503` with the
+usual error envelope. It is public and always `no-store`. The answer names no
+version, no address and no reason; the log has the kind of the error
+(`[health]`), one line for a check and not one for everybody who waited.
+
+- **Only the database is asked**, with `SELECT 1` through the app's own
+  connections, so a pool with none free is a `503` as well. TMDb, mail and the
+  background jobs are left out: the app serves without them.
+- **The answer comes within 2 seconds, and one query runs at a time.** The
+  limit does not end the query. Until it has ended, everybody is answered from
+  that one check, after the limit at once with `503`; the first request after
+  its end asks anew. Why: `ARCHITECTURE_DECISIONS.md`, "Statements of the web
+  app have a time limit".
+- **It has no request limit.** The limiter needs the same database, and a
+  request of the host itself may carry no client address that can be trusted.
+- **A server with wrong settings** answers `500` here as everywhere.
 
 ## Sign-in, sessions and the account
 

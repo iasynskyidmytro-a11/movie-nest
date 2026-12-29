@@ -38,9 +38,10 @@ vi.mock("@/lib/client-ip", () => ({ ipLimitKey: (scope: string) => ({ scope, id:
 // is any use of the network (`fetchOutOfReach`, below).
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("../helpers/api-route-walk")).prismaOutOfReach }));
 
-// Public on purpose: NextAuth's own endpoints and the "send me a sign-in
-// code" request (it is how a visitor without a session gets one).
-const PUBLIC = new Set(["/api/auth/[...nextauth]", "/api/email-signin/request"]);
+// Public on purpose: NextAuth's own endpoints, the "send me a sign-in code"
+// request (it is how a visitor without a session gets one) and the health check
+// (a host and a monitor have no session; it says only whether the database answers).
+const PUBLIC = new Set(["/api/auth/[...nextauth]", "/api/email-signin/request", "/api/health"]);
 
 // POST is used only to carry a query in the body; nothing is written, so no
 // origin check is needed. Anything added here must really be read-only.
@@ -65,9 +66,9 @@ describe("API routes: discovery", () => {
         expect(protectedRoutes).toContain("/api/account/delete");
     });
 
-    it("the only routes open without a session are the two meant to be", () => {
+    it("the only routes open without a session are the three meant to be", () => {
         const open = API_ROUTES.filter((r) => PUBLIC.has(r));
-        expect(open).toEqual(["/api/auth/[...nextauth]", "/api/email-signin/request"]);
+        expect(open).toEqual(["/api/auth/[...nextauth]", "/api/email-signin/request", "/api/health"]);
     });
 });
 
