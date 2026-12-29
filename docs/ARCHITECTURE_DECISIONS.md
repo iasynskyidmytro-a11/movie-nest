@@ -595,8 +595,8 @@ every session go with it. No "soft delete" is planned.
 **Implications.**
 
 - The person is told before the deletion and after it that it cannot be
-  undone: on the confirmation page, in the notice email, in the Privacy
-  Policy and the Terms.
+  undone: on the confirmation page, in the notice email when it is sent,
+  in the Privacy Policy and the Terms.
 - Deletion is deliberately hard to do by accident: it is confirmed
   through an emailed link and then a button (`FEATURES.md` § 10).
 - The only way back is a database backup, and a restore brings back

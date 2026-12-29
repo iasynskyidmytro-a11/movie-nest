@@ -19,6 +19,38 @@ const TOKEN_ERRORS: Record<DeleteTokenFailure, string> = {
 };
 
 /**
+ * What became of the deletion after its transaction ended in an error. The
+ * error itself does not say: the answer to COMMIT can be lost after
+ * PostgreSQL has carried it out. So the database is asked. "unconfirmed" covers
+ * two cases: the account is still there, or the database could not say for
+ * certain what happened.
+ *
+ * `transactionId` is the transaction in which this request deleted the row.
+ * Without one, this request has deleted nothing.
+ */
+async function deletionAfterError(
+    userId: string,
+    transactionId: string | undefined,
+): Promise<"done" | "done by another request" | "unconfirmed"> {
+    try {
+        // FOR KEY SHARE waits for a deletion that is still being decided. A
+        // plain SELECT would find the row of an account that is about to be gone.
+        const account = await prisma.$queryRaw<unknown[]>`
+            SELECT "id" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
+        if (account.length > 0) return "unconfirmed";
+        if (transactionId === undefined) return "done by another request";
+
+        const [{ status }] = await prisma.$queryRaw<Array<{ status: string | null }>>`
+            SELECT pg_xact_status(${transactionId}::text::xid8) AS "status"`;
+        if (status === "committed") return "done";
+        if (status === "aborted") return "done by another request";
+        return "unconfirmed";
+    } catch {
+        return "unconfirmed";
+    }
+}
+
+/**
  * Step 2 of account deletion: deletes the signed-in account once the token
  * from the confirmation email (`POST /api/account/delete/request`) checks
  * out. Every account deletes this way; accepting anything but the emailed
@@ -27,11 +59,15 @@ const TOKEN_ERRORS: Record<DeleteTokenFailure, string> = {
  * Deleting the user row deletes every session of the account with it
  * (`UserSession`, ON DELETE CASCADE), on every device. The success answer
  * also removes this browser's session cookie, so the page has no sign-out
- * step of its own to get wrong. The cookie is touched ONLY after the
- * deletion went through: earlier returns and a failed deletion leave it
- * alone. A deletion that fails at its very last step can still have
- * happened, so the page says "couldn't confirm" and a second attempt
- * answers 401 for an account that is gone.
+ * step of its own to get wrong. No other answer touches the cookie, also
+ * when the account may already be gone.
+ *
+ * Success is answered, and the notice sent, by the one request whose own
+ * transaction deleted the account. Another one that confirms at the same
+ * moment gets the 401 of an account that is gone. The answer is 500 when the
+ * account is still there or the database cannot say what happened: the page
+ * then says "couldn't confirm". A second attempt shows the outcome once the
+ * database answers again; while the failure lasts, it may end the same way.
  */
 export const POST = noStore(async function POST(request: NextRequest) {
     if (!isSameOrigin(request)) return forbiddenResponse();
@@ -40,8 +76,8 @@ export const POST = noStore(async function POST(request: NextRequest) {
     if (!userId) {
         // "Nobody" has two meanings, and here the difference is shown to
         // the person: a session that could not be checked because the
-        // database did not answer has NOT ended, and must not be reported
-        // as if it had.
+        // database did not answer is not known to have ended, and must not
+        // be reported as if it had.
         const state = await readSessionState(request);
         if (state.status === "unavailable") {
             return NextResponse.json(
@@ -81,12 +117,23 @@ export const POST = noStore(async function POST(request: NextRequest) {
         return NextResponse.json({ error: TOKEN_ERRORS[check.reason] }, { status: 400 });
     }
 
+    let transactionId: string | undefined;
     try {
         await prisma.$transaction(async (tx) => {
             await tx.user.delete({ where: { id: userId } });
+            // Only after the delete: it throws when it finds no row, so an id
+            // that is known always belongs to a transaction that deleted one.
+            const [current] = await tx.$queryRaw<Array<{ id: string }>>`SELECT pg_current_xact_id()::text AS "id"`;
+            transactionId = current.id;
         });
     } catch {
-        return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
+        const deletion = await deletionAfterError(userId, transactionId);
+        if (deletion === "done by another request") {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        if (deletion !== "done") {
+            return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
+        }
     }
 
     // To the address the account had in the database, read above. The session
