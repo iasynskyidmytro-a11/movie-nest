@@ -249,10 +249,11 @@ describe('details that are not those of the title', () => {
     ['a series\' details for a film', makeExistingMovieRow, tvDetailsWithMultipleCreators],
     ['a film\'s details for a series', makeExistingTvRow, movieDetailsWithFullCast],
     ['an answer that is null', makeExistingMovieRow, () => null as unknown as TmdbMovieDetails],
+    ['the details of another film', makeExistingMovieRow, () => ({ ...movieDetailsWithFullCast(), id: 998 })],
   ])('%s: refused by the refresh, skipped by the people sync - nothing is written', async (_name, row, details) => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(refreshCastAndCreators(row(), details())).rejects.toThrow(/given for a title of type/);
+    await expect(refreshCastAndCreators(row(), details())).rejects.toThrow(/given for a title of type|is about 998/);
     await expect(syncPeopleCreditsForMediaItem(row(), details())).resolves.toBeUndefined();
 
     expect(logged).toHaveBeenCalledTimes(1);
@@ -260,6 +261,40 @@ describe('details that are not those of the title', () => {
     expect(db.person.upsert).not.toHaveBeenCalled();
     expect(db.personCredit.upsert).not.toHaveBeenCalled();
     logged.mockRestore();
+  });
+});
+
+// The Person row is shared by every title: one bad entry would empty the name everywhere.
+describe('people whose name in the credits is empty', () => {
+  const film = () => {
+    const details = movieDetailsWithFullCast();
+    details.credits.cast[0].name = '';
+    details.credits.crew[0].name = '   ';
+    return details;
+  };
+  const series = () => {
+    const details = tvDetailsWithMultipleCreators();
+    details.aggregate_credits.cast[0].name = '';
+    details.created_by[0].name = '   ';
+    return details;
+  };
+
+  it.each([
+    ['a film: actor and director', makeExistingMovieRow, film, [1, 50]],
+    ['a series: actor and creator', makeExistingTvRow, series, [1, 100]],
+  ])('%s keep the stored name, the others are written', async (_name, row, details, nameless) => {
+    const names = new Map([...nameless, 2].map((id) => [id, 'Stored Name']));
+    db.person.upsert.mockImplementation(async ({ where, create, update }: Prisma.PersonUpsertArgs) => {
+      const id = where.tmdbPersonId as number;
+      names.set(id, (names.has(id) ? update : create).name as string);
+      return { id: `p_${id}` };
+    });
+
+    await syncPeopleCreditsForMediaItem(row(), details());
+
+    for (const id of nameless) expect(names.get(id)).toBe('Stored Name');
+    expect(names.get(2)).toBe('Actor Two');
+    expect(names.get(3)).toBe('Actor Three');
   });
 });
 

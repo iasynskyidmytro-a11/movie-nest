@@ -4,6 +4,7 @@ import {
   getPersonCombinedCredits,
   TmdbHttpError,
 } from '@/lib/tmdb';
+import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
 import type { Person } from '@prisma/client';
 import type { TmdbPersonCredit } from '@/types/tmdb';
 
@@ -241,6 +242,8 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
         getPersonDetails(tmdbPersonId),
         getPersonCombinedCredits(tmdbPersonId),
       ]);
+      assertAnswerIsFor('person', tmdbPersonId, details);
+      assertHasName('person', tmdbPersonId, details.name);
 
       // Need person.id (cuid) for the FK in PersonCredit rows.
       const existingPerson = await prisma.person.findUnique({

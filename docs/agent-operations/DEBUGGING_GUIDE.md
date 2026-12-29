@@ -7,9 +7,9 @@
 
 ## Catalog and data
 
-- **Duplicate `MediaItem` rows** - almost always a bypass of the
-  composite-unique upsert in `getOrCreateMediaItem`. Look for a call
-  site that builds a `MediaItem` by hand.
+- **Duplicate `MediaItem` rows** - almost always a bypass of
+  `getOrCreateMediaItem`, which inserts under the composite unique key.
+  Look for a call site that builds a `MediaItem` by hand.
 - **The wrong title, or a uniqueness error** - a lookup that omits
   `mediaType` against the `(tmdbId, mediaType)` key. The pattern:
   `app/api/movies/[id]/route.ts → resolveUserMedia`.
@@ -27,6 +27,9 @@
   Compare `detailsSyncedAt` / `creditsSyncedAt` / `tmdbSyncedAt` with
   `DATABASE.md` ("Cache TTL policy"); the core fields of a title are
   refreshed only when a script is run.
+- **"TMDb answer for ... is about ..." or "... has no name" in the log** -
+  TMDb answered with something else than was asked for. Nothing was
+  written and no date moved; the next refresh asks again.
 - **"column ... does not exist" / "table ... does not exist" after
   pulling changes** - a migration is pending. Nothing applies migrations
   automatically: `npm run db:migrate` (back up the database first).

@@ -7,8 +7,7 @@ vi.mock('@/lib/prisma', () => ({
 // Use importOriginal so the real `TmdbHttpError` class survives the mock —
 // call sites discriminate via `err instanceof TmdbHttpError` and would
 // otherwise crash with "Right-hand side of instanceof is not callable".
-// Replaced: the three TMDb calls of a refresh (details, videos, images) and
-// the trailer choice.
+// Replaced: the three TMDb calls of a refresh (details, videos, images).
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tmdb')>(),
   fetchMediaImages: vi.fn(),
@@ -16,7 +15,6 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
   getMovieVideos:   vi.fn(),
   getTVDetails:     vi.fn(),
   getTVVideos:      vi.fn(),
-  pickBestTrailer:  vi.fn().mockReturnValue(null),
 }));
 
 import type { MediaItem } from '@prisma/client';
@@ -56,7 +54,8 @@ const VALID_TV_DETAILS = {
   genres: [],
   external_ids: {},
 };
-const VALID_VIDEOS = { results: [] };
+const VALID_VIDEOS = { id: 550, results: [] };
+const TRAILER_FIELDS = ['trailerSite', 'trailerKey', 'trailerType', 'trailerName', 'trailerOfficial', 'trailerPublishedAt'];
 const VALID_IMAGES = { posters: [] };
 
 /** The stored row of the film as `refreshMediaItem` finds it. */
@@ -115,7 +114,7 @@ describe('refreshMediaItem', () => {
         id: 'cuid-3', tmdbId: 1399, mediaType: 'tv', tmdbDeletedAt: null,
       });
       vi.mocked(getTVDetails).mockResolvedValue(VALID_TV_DETAILS);
-      vi.mocked(getTVVideos).mockResolvedValue(VALID_VIDEOS);
+      vi.mocked(getTVVideos).mockResolvedValue({ id: 1399, results: [] });
 
       await refreshMediaItem(1399, 'tv');
 
@@ -154,6 +153,8 @@ describe('refreshMediaItem', () => {
       // trailer preserved → update must NOT write any trailer* field
       expect('trailerKey' in data).toBe(false);
       expect('trailerSite' in data).toBe(false);
+      // ...and the row was not read in full, so its date stays as well
+      expect('tmdbSyncedAt' in data).toBe(false);
       // still a real refresh — soft-delete cleared, posters written (images ok)
       expect(data.tmdbDeletedAt).toBeNull();
       expect('postersJson' in data).toBe(true);
@@ -169,6 +170,7 @@ describe('refreshMediaItem', () => {
       expect(result).toBe('updated');
       const data = writtenData();
       expect('trailerKey' in data).toBe(false);
+      expect('tmdbSyncedAt' in data).toBe(false);
       expect(data.tmdbDeletedAt).toBeNull();
     });
 
@@ -185,6 +187,8 @@ describe('refreshMediaItem', () => {
       const data = writtenData();
       expect('postersJson' in data).toBe(false);
       expect('postersSyncedAt' in data).toBe(false);
+      // the posters have a date of their own: the title's moves
+      expect(data.tmdbSyncedAt).toBeInstanceOf(Date);
       // still a real refresh — soft-delete cleared
       expect(data.tmdbDeletedAt).toBeNull();
     });
@@ -203,6 +207,64 @@ describe('refreshMediaItem', () => {
       expect('postersJson' in data).toBe(false);
       expect('postersSyncedAt' in data).toBe(false);
       expect(data.tmdbDeletedAt).toBeNull();
+    });
+  });
+
+  describe('the trailer', () => {
+    it('is replaced by the best of the listed videos, and the date moves', async () => {
+      vi.mocked(getMovieVideos).mockResolvedValue({ id: 550, results: [
+        { key: 'a-clip',  site: 'YouTube', type: 'Clip' },
+        { key: 'the-one', site: 'YouTube', type: 'Trailer', name: 'Official Trailer', official: true, published_at: '1999-09-01' },
+      ] });
+
+      await refreshMediaItem(550, 'movie');
+
+      expect(writtenData()).toMatchObject({
+        trailerSite: 'YouTube', trailerKey: 'the-one', trailerType: 'Trailer', trailerName: 'Official Trailer', trailerOfficial: true, trailerPublishedAt: '1999-09-01',
+        tmdbSyncedAt: expect.any(Date),
+      });
+    });
+
+    // The whole block goes: a key without its site, or the other way round, would be half a trailer.
+    it.each([
+      ['an empty list',                      []],
+      ['a list in which no video is usable', [{ key: '', site: 'YouTube', type: 'Trailer' }, { key: 'k', site: '', type: 'Clip' }]],
+    ])('is removed when TMDb confirms that there is none: %s', async (_what, results) => {
+      vi.mocked(getMovieVideos).mockResolvedValue({ id: 550, results });
+
+      expect(await refreshMediaItem(550, 'movie')).toBe('updated');
+
+      const data = writtenData();
+      for (const field of TRAILER_FIELDS) expect(data[field], field).toBeNull();
+      expect(data.tmdbSyncedAt).toBeInstanceOf(Date);
+    });
+
+    const USABLE = { key: 'k', site: 'YouTube', type: 'Trailer' };
+    it.each([
+      ['the videos of another title',             { id: 551, results: [USABLE] }],
+      ['an empty list of another title',          { id: 551, results: [] }],
+      ['no id',                                   { results: [] }],
+      ['no list',                                 { id: 550 }],
+      ['a list that is not one',                  { id: 550, results: {} }],
+      ['an entry without a key, nothing usable',  { id: 550, results: [{ site: 'YouTube', type: 'Trailer' }] }],
+      ['an entry that is null, nothing usable',   { id: 550, results: [null] }],
+      ['a usable entry before a malformed one',   { id: 550, results: [USABLE, { site: 'YouTube', type: 'Trailer' }] }],
+      ['a usable entry after one that is null',   { id: 550, results: [null, USABLE] }],
+      ['null',                                    null],
+    ])('stays, with the date of the last full reading, when the answer does not tell: %s', async (_what, answer) => {
+      vi.mocked(getMovieVideos).mockResolvedValue(answer as never);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const result = await refreshMediaItem(550, 'movie');
+
+      const warned = warnSpy.mock.calls.length;
+      warnSpy.mockRestore();
+      expect(result).toBe('updated');
+      const data = writtenData();
+      for (const field of [...TRAILER_FIELDS, 'tmdbSyncedAt']) expect(data, field).not.toHaveProperty(field);
+      // The rest of the refresh goes through.
+      expect(data).toMatchObject({ releaseDate: '1999-10-15', postersSyncedAt: expect.any(Date) });
+      expect(warned).toBe(1);
     });
   });
 
@@ -229,10 +291,14 @@ describe('refreshMediaItem', () => {
       expect(prisma.mediaItem.update).not.toHaveBeenCalled();
     });
 
-    it('throws and writes nothing when the answer is not the details of a film', async () => {
-      vi.mocked(getMovieDetails, { partial: true }).mockResolvedValue({ id: 550 });
+    it.each([
+      ['is not the details of a film', { id: 550 },                             /neither a film nor a series/],
+      ['is about another film',        { ...VALID_MOVIE_DETAILS, id: 551 },     /is about 551/],
+      ['has an empty title',           { ...VALID_MOVIE_DETAILS, title: '' },   /has no name/],
+    ])('throws and writes nothing when the answer %s', async (_what, answer, message) => {
+      vi.mocked(getMovieDetails, { partial: true }).mockResolvedValue(answer);
 
-      await expect(refreshMediaItem(550, 'movie')).rejects.toThrow(/neither a film nor a series/);
+      await expect(refreshMediaItem(550, 'movie')).rejects.toThrow(message);
       expect(prisma.mediaItem.update).not.toHaveBeenCalled();
     });
   });

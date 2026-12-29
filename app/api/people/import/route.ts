@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { prisma } from '@/lib/prisma';
 import { getPersonDetails, getPersonCombinedCredits } from '@/lib/tmdb';
+import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 
 function parseTmdbDate(value: unknown): Date | null {
@@ -45,6 +46,8 @@ export async function POST(request: Request) {
       getPersonDetails(tmdbPersonId),
       getPersonCombinedCredits(tmdbPersonId),
     ]);
+    assertAnswerIsFor('person', tmdbPersonId, details);
+    assertHasName('person', tmdbPersonId, details.name);
 
     // Step 3 — insert. Use upsert to absorb the race where a parallel request
     // inserted the row between Step 1 and Step 3, AND to clear any prior

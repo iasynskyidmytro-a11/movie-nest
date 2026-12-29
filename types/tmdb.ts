@@ -3,7 +3,10 @@
 // Nothing is checked when an answer arrives. TMDb leaves fields out and sends
 // null for others, so a field is required here only where the code relies on
 // it without a check; for every other one the reader says what it does
-// without it.
+// without it. Before a row is written, the id and the name are checked in the
+// details of a title, a franchise and a person (`lib/tmdb-answer.ts`), the id
+// and the entries in the list of a title's videos (`readTrailer`). No other
+// answer is compared with what was asked for.
 
 export interface TmdbList<T> {
   results?: T[];
@@ -116,6 +119,11 @@ export interface TmdbVideo {
   published_at?: string | null;
 }
 
+// `id` is the title's.
+export interface TmdbVideos extends TmdbList<TmdbVideo> {
+  id?: number;
+}
+
 export interface TmdbImage {
   file_path?:    string;
   iso_639_1?:    string | null;
@@ -150,6 +158,7 @@ export interface TmdbCollectionPart {
 }
 
 export interface TmdbCollection {
+  id?:            number;
   name?:          string;
   overview?:      string | null;
   poster_path?:   string | null;

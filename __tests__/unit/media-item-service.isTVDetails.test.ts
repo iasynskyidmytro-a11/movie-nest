@@ -5,11 +5,12 @@ vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 import { isTVDetails } from '@/lib/media-item-service';
 import type { TmdbMovieDetails, TmdbTVDetails } from '@/types/tmdb';
 
-// What TMDb may send whatever its type says.
-const ask = (answer: unknown, mediaType: string) => isTVDetails(answer as TmdbMovieDetails | TmdbTVDetails, mediaType);
-
 const FILM   = { id: 550, title: 'Fight Club' };
 const SERIES = { id: 1399, name: 'Game of Thrones' };
+
+// What TMDb may send whatever its type says, for the series or the film above.
+const ask = (answer: unknown, mediaType: string) =>
+  isTVDetails(answer as TmdbMovieDetails | TmdbTVDetails, { tmdbId: mediaType === 'tv' ? SERIES.id : FILM.id, mediaType });
 
 describe('isTVDetails', () => {
   it('tells the details of a series from those of a film', () => {
@@ -40,5 +41,21 @@ describe('isTVDetails', () => {
     ['an array',                        [FILM]],
   ])('refuses an answer that is neither: %s', (_name, answer) => {
     for (const mediaType of ['movie', 'tv']) expect(() => ask(answer, mediaType)).toThrow(/neither a film nor a series/);
+  });
+
+  it.each([
+    ['another film',                    { ...FILM, id: 551 },           'movie'],
+    ['another series',                  { ...SERIES, id: 1400 },        'tv'],
+    ['a film without an id',            { title: 'Fight Club' },        'movie'],
+    ['an id that is a text',            { ...FILM, id: '550' },         'movie'],
+  ])('refuses the details of another title: %s', (_name, answer, mediaType) => {
+    expect(() => ask(answer, mediaType)).toThrow(/^TMDb answer for (movie 550|tv 1399) is about /);
+  });
+
+  it.each([
+    ['a film with an empty title',      { ...FILM, title: '' },         'movie'],
+    ['a series with a blank name',      { ...SERIES, name: '  ' },      'tv'],
+  ])('refuses details without a name: %s', (_name, answer, mediaType) => {
+    expect(() => ask(answer, mediaType)).toThrow(/has no name$/);
   });
 });
