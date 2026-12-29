@@ -14,7 +14,9 @@ import type { SlimPoster } from '@/lib/slim-posters';
 //   * postersJson = []      -> TMDb has no alternatives; no refresh (it would
 //     run on every open). One entry is synthesized from posterPath, so the
 //     user sees the current poster and can Reset instead of an empty grid.
-//   * postersJson IS NULL   -> never hydrated: force-refresh once, then as above.
+//   * postersJson IS NULL   -> never read: TMDb is asked. Its list is stored and
+//     returned as above; when the answer cannot be read, 502, and the next open
+//     asks again.
 //   * no row / soft-deleted -> 404.
 //
 // Cache headers match the movie/series picker; `private` because behind auth.
@@ -81,13 +83,18 @@ export async function GET(_request: Request, { params }: Params) {
     // without it getCollectionWithRefresh answers `cached_fresh` while
     // `syncedAt` is within the 30-day TTL and returns the same NULL row, so
     // the response would fall back to the synthesized entry even when TMDb
-    // has alternatives. One forced refetch hydrates postersJson for good.
+    // has alternatives. An answer that can be read hydrates postersJson for good.
     const result = await getCollectionWithRefresh(id, { forceRefresh: true });
     if (result.kind !== 'live') {
       // not_found or soft_deleted — both collapse to 404 here.
       return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
     }
-    const cached = result.row.postersJson as unknown as SlimPoster[] | null;
+    if (result.row.postersJson === null) {
+      // TMDb's answer could not be read, so the list is still not known. The
+      // synthesized entry would pass for it, in the browser for a day.
+      return NextResponse.json({ error: 'Failed to fetch posters' }, { status: 502 });
+    }
+    const cached = result.row.postersJson as unknown as SlimPoster[];
     return NextResponse.json(
       { posters: resolvePosters(cached, result.row.posterPath) },
       { headers: { 'Cache-Control': POSTERS_CACHE_HEADER } },

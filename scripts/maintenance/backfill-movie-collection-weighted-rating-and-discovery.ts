@@ -57,6 +57,9 @@ async function processOne(id: number): Promise<{ outcome: LoopOutcome; reason?: 
       skipWriteIfUnchanged: true,
     });
     if (r.kind === 'live') {
+      if (r.outcome === 'kept') {
+        return { outcome: 'failed', reason: "TMDb's answer could not be read, the stored row is kept" };
+      }
       // `cached_fresh` is unreachable under forceRefresh:true (the cache
       // short-circuit is bypassed); treat defensively as a no-op outcome
       // if it ever surfaces, e.g. clock-skew weirdness.

@@ -4,9 +4,11 @@
 // null for others, so a field is required here only where the code relies on
 // it without a check; for every other one the reader says what it does
 // without it. Before a row is written, the id and the name are checked in the
-// details of a title, a franchise and a person (`lib/tmdb-answer.ts`), the id
-// and the entries in the list of a title's videos (`readTrailer`). No other
-// answer is compared with what was asked for.
+// details of a title, a franchise and a person, the images and the votes in the
+// details of a title and a franchise, the entries in the lists of images and of
+// the parts of a franchise (`lib/tmdb-answer.ts`), and the entries in the list of
+// a title's videos (`readTrailer`); a list that is asked for on its own, for its
+// id as well. Nothing else is checked.
 
 export interface TmdbList<T> {
   results?: T[];
@@ -133,7 +135,10 @@ export interface TmdbImage {
   vote_count?:   number;
 }
 
+// `id` is the title's; the images that come inside another answer
+// (`append_to_response`) have none.
 export interface TmdbImages {
+  id?:        number;
   posters?:   TmdbImage[];
   backdrops?: TmdbImage[];
 }
@@ -147,9 +152,13 @@ export interface TmdbWatchProvidersResponse {
 
 // ─── Collections ──────────────────────────────────────────────────────────────
 
+// TMDb's reference calls the name of a part `name`; the answers this app has
+// stored called it `title`. This app takes an empty `release_date` for a film
+// without a date; that is its own rule, not a promise of TMDb.
 export interface TmdbCollectionPart {
   id?:           number;
   title?:        string;
+  name?:         string;
   release_date?: string;
   poster_path?:  string | null;
   vote_average?: number;

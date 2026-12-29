@@ -91,16 +91,15 @@ async function retryDatabaseTimeout<T>(fn: () => Promise<T>, label: string): Pro
 }
 
 // "Would enrich?" predicate for dry-run mode — mirrors enrichExistingMediaItem's
-// whitelist. If any of these is NULL on the existing row, a real run would
-// produce a non-empty patch and write 'updated'.
+// whitelist. If any of these is NULL on the existing row (the rating and the
+// votes: both), a real run would produce a non-empty patch and write 'updated'.
 function wouldEnrich(existing: MediaItem): boolean {
   return (
     existing.revenue       == null ||
     existing.budget        == null ||
     existing.runtime       == null ||
-    existing.tmdbRating    == null ||
-    existing.tmdbVoteCount == null ||
-    existing.trailerKey    == null
+    existing.trailerKey    == null ||
+    (existing.tmdbRating == null && existing.tmdbVoteCount == null)
   );
 }
 

@@ -166,25 +166,47 @@ Routes never construct, update or delete a `MediaItem`, a `Person` or a
 **Details are written only under the id they were asked for.** Before the
 details of a title, a franchise or a person are written, their id and name
 are checked (`lib/tmdb-answer.ts`; `isTVDetails` for a title, together
-with its media type). Details of another id or without a name throw: the
-stored row and its dates stay as they are. The list of a title's videos is
-checked for its id and its entries (`readTrailer`), and a person in the
-credits of a title who has no name there is left out. No other answer is
-compared with what was asked for before it is written.
+with its media type). Details of another id or without a name are not
+written: the stored row and its dates stay as they are. The list of a
+title's videos is checked for its id and its entries (`readTrailer`), and a
+person in the credits of a title who has no name there is left out. No other
+answer is compared with what was asked for before it is written, except the
+images (below).
+
+**An answer that does not tell never takes the place of what is stored.**
+It holds for the lists of images, the parts of a franchise, the main poster
+and the backdrop of a title or a franchise, and the rating with its number of
+votes (`lib/tmdb-answer.ts`):
+
+- "None" is an answer and is stored: an empty list, `null` for one image, a
+  rating of 0 with 0 votes, an empty date for a part of a franchise.
+- A list that is missing, or in which a single entry cannot be read, does not
+  tell - the other entries would pass for the whole list. An image needs its
+  file; a part of a franchise its id, name, date (a day that exists, as
+  `YYYY-MM-DD`, or empty), poster (or `null`), rating and votes. A date that
+  is missing or `null` is not an empty one.
+- A field that is missing or malformed does not tell either. The rating, 0 to
+  10, and the votes, a whole number from 0, are read together or not at all.
+- What is stored then stays with its date and is served to the reader, also
+  when the whole answer is about something else or is not JSON; TMDb is asked
+  again at the next read, for a field of a title at its next refresh.
+  An empty list that was read counts as stored; a list that was never read
+  (`NULL`) is a failure, 502.
 
 `MediaItem` rows are **immutable after creation** except via:
 
 - `enrichExistingMediaItem` - only fills NULL fields from a fixed
   whitelist (`revenue`, `budget`, `runtime`, `tmdbRating`,
-  `tmdbVoteCount`, the trailer block). Never overwrites a populated
-  field, never touches `UserMedia`, never re-runs the people sync, never
-  moves `tmdbSyncedAt`.
+  `tmdbVoteCount`, the trailer block); the rating and the votes only
+  together, when both are NULL and the answer tells both. Never overwrites
+  a populated field, never touches `UserMedia`, never re-runs the people
+  sync, never moves `tmdbSyncedAt`.
 - `refreshMediaItem` - full re-fetch from TMDb, overwrites everything
   except `title`. On a TMDb 404 it sets `tmdbDeletedAt` instead of
   writing fresh fields; every successful write sets `tmdbDeletedAt: null`.
-  The videos and the posters may fail without failing the refresh: what
-  is stored of them stays, with the date that covers it ("Cache TTL
-  policy").
+  The videos, the posters, the two main images and the votes may be
+  unreadable without failing the refresh: what is stored of them stays,
+  with the date that covers it ("Cache TTL policy").
 - `getPostersForMediaItem` / `getBackdropsForMediaItem` - write
   `postersJson` / `backdropsJson` and their `...SyncedAt` on a cache miss
   or a read past the TTL, and the list alone when they add fingerprints
@@ -317,16 +339,25 @@ letters such as ø and ł are found as o and l besides.
 
 - **`MediaItem.tmdbSyncedAt` says that the core fields and the trailer
   were read in full.** It moves only when both were read and written; an
-  error, a timeout, a refused answer and a write of a part leave it. The
-  posters do not count: they have a date of their own. It is `NULL` for a
-  title created while the answer about its videos could not be used;
-  `refresh-stale-rows.ts` takes such rows first.
+  error, a timeout, a refused answer and a write of a part leave it - also
+  an answer that does not tell the main poster, the backdrop or the votes.
+  The list of posters does not count: it has a date of its own. It is
+  `NULL` for a title created while its videos, or one of those fields,
+  could not be read; `refresh-stale-rows.ts` takes such rows first.
 - **`MovieCollection.syncedAt`** is the date of the last full answer: a
   404 moves `tmdbDeletedAt` alone, and a soft-deleted franchise is asked
-  for again 30 days after that date.
+  for again 30 days after that date. It is the one date of the parts, the
+  images and the rating, so the row is written from an answer in which all
+  of them can be read, or not at all: while TMDb's images of a franchise
+  are malformed, a new part does not show either.
 - Refresh is **pull-based**: a value refreshed on read is refreshed only
   when somebody reads it; the core fields of `MediaItem` only when a
   script is run.
+- **A stored value can outlive its TTL, including the 180-day limit.** This
+  holds for the posters, the backdrops, the trailer and the rating with the
+  votes of a title, and for a franchise as a whole: when a TMDb response
+  cannot be read, the stored value is served without advancing its
+  synchronization date.
 - An aged but present `Person` is served from the cache while a
   background refresh runs - never a synchronous TMDb call on an
   otherwise valid cache. Only a row whose details were never fetched
@@ -489,11 +520,14 @@ release year AND the 1990s TV decade - so every read query names
   `persistMovieCollection`: an upsert of every field except
   `hiddenReason`, or, on a TMDb 404 for a cached row, an update that
   sets `tmdbDeletedAt` and keeps the last body with its `syncedAt`. A
-  404 for an id never cached writes nothing. Callers: `GET
+  404 for an id never cached writes nothing. An answer that is about
+  something else, is not JSON or cannot be read in full writes nothing
+  either: a live row is returned as it is (outcome `kept`), no new row is
+  made, and a soft-deleted one stays so. Callers: `GET
   /api/collections/[id]` (past the TTL); `getOrCreateMediaItem` - a
   fire-and-forget fetch when a NEWLY created movie belongs to a
   collection; `GET
-  /api/collections/[id]/posters` - once, while `postersJson` is `NULL`;
+  /api/collections/[id]/posters` while `postersJson` is `NULL`;
   and the maintenance script
   `scripts/maintenance/backfill-movie-collection-weighted-rating-and-discovery.ts`,
   which refreshes every live row and creates the rows that
