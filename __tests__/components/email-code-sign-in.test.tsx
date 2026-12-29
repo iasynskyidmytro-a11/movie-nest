@@ -37,6 +37,7 @@ const tooMany = (seconds?: number, code = "too_many_emails"): Reply => ({
 const sent: Reply = { status: 200, body: { ok: true } };
 
 const emailInput = () => screen.getByPlaceholderText("Email") as HTMLInputElement;
+const codeInput = () => screen.getByPlaceholderText("6-digit code") as HTMLInputElement;
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const typeAddress = (address: string) => fireEvent.change(emailInput(), { target: { value: address } });
 const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
@@ -352,6 +353,69 @@ describe("sign-in form - on the code step", () => {
 
         await pressSend("Send a new code");
         expect(await screen.findByText(/A new code is on its way/)).toBeTruthy();
+    });
+
+    // One error name stands for two limits: the tries of this code and those of the hour. The
+    // form cannot tell them apart, so the text has to be true for both.
+    it("too many wrong codes: the text leads to \"Send a new code\", which tells the wait when there is one", async () => {
+        await reachCodeStep();
+        vi.mocked(signIn).mockResolvedValue({ error: "EmailCodeLocked", status: 401, ok: false, url: null });
+        fireEvent.change(codeInput(), { target: { value: "123456" } });
+        fireEvent.click(button("Sign in"));
+
+        expect(await screen.findByText('Too many wrong codes. This code no longer works. Press "Send a new code" to get another one or see how long to wait.')).toBeTruthy();
+        expect(button("Sign in").disabled).toBe(true);
+        expect(button("Send a new code").disabled).toBe(false);
+
+        replies.push(tooMany(23 * 60, "too_many_wrong_codes"));
+        await pressSend("Send a new code");
+        expect(await screen.findByText(/You can request a new code in 23 minutes\./)).toBeTruthy();
+    });
+});
+
+describe("sign-in form - the focus", () => {
+
+    // A mouse takes the focus to the button. Without that a check here proves nothing: jsdom,
+    // unlike a browser, leaves the focus in a field that is disabled.
+    const press = (name: string) => { button(name).focus(); fireEvent.click(button(name)); };
+    const focusIsIn = (field: () => HTMLElement) => waitFor(() => expect(document.activeElement).toBe(field()));
+
+    it("is in the field of the step after every answer and every change of step", async () => {
+        replies.push(tooMany(), sent, sent);
+        vi.mocked(signIn).mockResolvedValue({ error: "EmailCodeInvalid", status: 401, ok: false, url: null });
+        render(<EmailCodeSignIn />);
+        typeAddress("user@example.com");
+
+        press("Send code");
+        await screen.findByText(/Too many sign-in emails were requested/);
+        await focusIsIn(emailInput);
+
+        press("Send code");
+        await focusIsIn(codeInput);
+
+        fireEvent.change(codeInput(), { target: { value: "123456" } });
+        press("Sign in");
+        await screen.findByText(/That code is not right/);
+        await focusIsIn(codeInput);
+
+        press("Send a new code");
+        await screen.findByText(/A new code is on its way/);
+        await focusIsIn(codeInput);
+
+        press("Use another email");
+        await focusIsIn(emailInput);
+    });
+
+    it("stays outside the form when the visitor has gone there during a request", async () => {
+        replies.push(sent);
+        render(<><EmailCodeSignIn /><button type="button">Elsewhere</button></>);
+        typeAddress("user@example.com");
+
+        press("Send code");
+        button("Elsewhere").focus();
+        await waitFor(() => expect(button("Sign in").disabled).toBe(false));
+
+        expect(document.activeElement).toBe(button("Elsewhere"));
     });
 });
 
