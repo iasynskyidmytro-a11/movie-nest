@@ -64,6 +64,10 @@ vi.mock("next-auth", () => ({
     default: () => async () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+// Open here, so that the checks below reach the answers of the folder import.
+// Closed, as it is in the app, it answers 404 to everybody
+// (`folder-import-closed.test.ts`).
+vi.mock("@/lib/folder-import", () => ({ FOLDER_IMPORT_OPEN: true }));
 vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
 vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 vi.mock("@/lib/mail-budget", () => ({ reserveEmail: async () => null }));

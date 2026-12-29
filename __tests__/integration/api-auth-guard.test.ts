@@ -21,6 +21,10 @@ const { getServerSession, isSameOrigin } = vi.hoisted(() => ({
 
 vi.mock("next-auth", () => ({ getServerSession }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+// Open here, so that the checks below also hold for the routes of the folder
+// import once it is opened. Closed, as they are in the app, they answer 404 to
+// everybody (`folder-import-closed.test.ts`).
+vi.mock("@/lib/folder-import", () => ({ FOLDER_IMPORT_OPEN: true }));
 vi.mock("@/lib/request-security", () => ({
     isSameOrigin,
     forbiddenResponse: () =>

@@ -17,7 +17,9 @@
 - **Order of the checks**: the session first (`401`), then the origin
   (`403`), then the body or the parameters (`400`). The session routes
   check the origin first. A request limit is counted before the input is
-  read: a malformed request counts too.
+  read: a malformed request counts too. The two routes of the folder
+  import are closed and answer `404` before any of these checks
+  (`BULK_IMPORT.md`).
 - **A JSON body is fields nobody has checked**: the handler gives it a
   type whose fields are `unknown`
   (`as { inWishList?: unknown } | null`) and checks each field it uses.
@@ -249,19 +251,19 @@ Every surface that adds or moves a title goes through
 | `PATCH /api/movies/watchlist` | Sets the watchlist flag on ALL rows of one page (Nest or Wishlist) in one statement; answers the number of rows really changed | - |
 | `POST /api/movies/watchlist/sync` | Applies a diff (`add`, `remove`) of the multi-select mode in ONE transaction, so a half-applied state is impossible; the two sets must be disjoint; answers the real counts | `add` + `remove` ≤ 50 000 ids |
 | `POST /api/movies/move/bulk` | Moves rows between Nest and Wishlist; the direction is implied by `fromWishList` | 1..50 000 ids |
-| `POST /api/movies/bulk-import/preview` | Dry run of the folder import: writes no `MediaItem` and no `UserMedia` | 500 items; 3 / minute / user |
-| `POST /api/movies/bulk-import` | Adds movies to the library | 500 items; 1 / minute / user |
+| `POST /api/movies/bulk-import/preview` | **Closed, answers `404`.** Dry run of the folder import: writes no `MediaItem` and no `UserMedia` | 500 items; 3 / minute / user |
+| `POST /api/movies/bulk-import` | **Closed, answers `404`.** Adds movies to the library | 500 items; 1 / minute / user |
 
 - The bulk routes take library ids, group them by media type and resolve
   each group with one `tmdbId IN (...)` lookup on the composite key - not
   one predicate per id.
-- The two imports answer a stream of events, 5 items at a time, and are
-  movie-only. An ambiguous title without a chosen match fails - it is
-  never guessed; a title already in the library is not moved, whatever
-  destination was asked. When the client goes away, items already
-  started still finish; a repeated import adds no duplicates. The
-  preview has a limit of its own, so it does not use up the import's.
-  Events and matching rules: `BULK_IMPORT.md`.
+- The two imports, while they are open, answer a stream of events, 5
+  items at a time, and are movie-only. An ambiguous title without a
+  chosen match fails - it is never guessed; a title already in the
+  library is not moved, whatever destination was asked. When the client
+  goes away, items already started still finish; a repeated import adds
+  no duplicates. The preview has a limit of its own, so it does not use
+  up the import's. Events and matching rules: `BULK_IMPORT.md`.
 
 ## Catalog reads
 

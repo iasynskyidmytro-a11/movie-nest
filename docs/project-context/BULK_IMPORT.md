@@ -22,8 +22,14 @@ Three rules hold everywhere below:
 
 **Not offered in the interface yet.** The flow lives on `/transfer`,
 which has no nav item or link, and `proxy.ts` redirects `/transfer` to
-`/nest`. The redirect covers the page only: the two API routes answer
-a signed-in caller as described here.
+`/nest`. The redirect covers the page only, so the two API routes are
+closed by themselves: `FOLDER_IMPORT_OPEN` (`lib/folder-import.ts`) is
+`false`, and both answer `404` `{ "error": "Not found" }` to every
+request that reaches them. That comes before everything else, the
+session check included, because that check records the activity of the
+session and a closed route writes nothing. The rest of this document
+describes the import as it works when it is open; what opening it takes
+is said in `lib/folder-import.ts`.
 
 ---
 
@@ -446,12 +452,13 @@ more is sent. The import is idempotent, so a retry adds no duplicates.
 
 ### Both routes
 
-Session, same origin, then a request limit per user, then the body.
-Refusals before the stream are JSON: 400 for a malformed body (`Too
-many items: max 500, got N`, `Invalid item at index N`, ...), 401,
-403, 429, and 503 when the limit could not be checked - nothing is
-looked up or imported then (`API_FLOW.md`, "API error contract";
-the cache headers of the stream: "Cache headers" there).
+While the import is open: session, same origin, then a request limit
+per user, then the body. Refusals before the stream are JSON: 400 for a
+malformed body (`Too many items: max 500, got N`,
+`Invalid item at index N`, ...), 401, 403, 429, and 503 when the limit
+could not be checked - nothing is looked up or imported then
+(`API_FLOW.md`, "API error contract"; the cache headers of the stream:
+"Cache headers" there).
 
 ---
 
