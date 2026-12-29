@@ -148,6 +148,28 @@ describe('refreshPersonCache — transient errors do NOT soft-delete', () => {
     });
 });
 
+describe('refreshPersonCache - an answer that is not about the person', () => {
+
+    it.each([
+        ['another person', { ...VALID_DETAILS, id: 43 }],
+        ['an empty name',  { ...VALID_DETAILS, name: ' ' }],
+    ])('%s: the stored details and filmography stay, no date moves, the failure is logged', async (_what, details) => {
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue({ id: 'cuid-42' });
+        vi.mocked(getPersonDetails).mockResolvedValue(details);
+
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await refreshPersonCache(42);
+        const logged = errSpy.mock.calls.length;
+        errSpy.mockRestore();
+
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.personCredit.deleteMany).not.toHaveBeenCalled();
+        expect(prisma.person.update).not.toHaveBeenCalled();
+        expect(prisma.person.updateMany).not.toHaveBeenCalled();
+        expect(logged).toBe(1);
+    });
+});
+
 describe('refreshPersonCache — non-existent Person row (cache miss safety)', () => {
 
     it('does not run the transaction when person row is missing', async () => {

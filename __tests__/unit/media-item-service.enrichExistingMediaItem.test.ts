@@ -4,9 +4,9 @@ vi.mock('@/lib/prisma', () => ({
   prisma: { mediaItem: { findUnique: vi.fn(), update: vi.fn() } },
 }));
 
-// Every case here is a film that already has a trailer: only these two TMDb
-// calls can be reached.
-vi.mock('@/lib/tmdb', () => ({
+// Every case here is a film: only these two TMDb calls can be reached.
+vi.mock('@/lib/tmdb', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/tmdb')>(),
   getMovieDetails: vi.fn(),
   getMovieVideos:  vi.fn(),
 }));
@@ -61,7 +61,7 @@ function makeExisting(overrides: Partial<MediaItem> = {}): Partial<MediaItem> {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getMovieDetails).mockResolvedValue(TMDB_DETAILS);
-  vi.mocked(getMovieVideos).mockResolvedValue({ results: [] });
+  vi.mocked(getMovieVideos).mockResolvedValue({ id: 100, results: [] });
 });
 
 describe('enrichExistingMediaItem', () => {
@@ -82,7 +82,27 @@ describe('enrichExistingMediaItem', () => {
     expect(updateCall.data.runtime).toBe('120 min');
     expect(updateCall.data.tmdbRating).toBe(7.5);
     expect(updateCall.data.tmdbVoteCount).toBe(1234);
-    expect(updateCall.data.tmdbSyncedAt).toBeInstanceOf(Date);
+    // Only the empty fields were filled, so the row does not count as read in full.
+    expect(updateCall.data).not.toHaveProperty('tmdbSyncedAt');
+  });
+
+  it('a row without a trailer: the trailer is filled, the date of the last full reading stays', async () => {
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting({ trailerKey: null, trailerSite: null }));
+    vi.mocked(getMovieVideos).mockResolvedValue({ id: 100, results: [{ key: 'found', site: 'YouTube', type: 'Trailer' }] });
+
+    expect(await enrichExistingMediaItem(100, 'movie')).toBe('updated');
+
+    const { data } = vi.mocked(prisma.mediaItem.update).mock.calls[0][0];
+    expect(data).toMatchObject({ trailerKey: 'found', trailerSite: 'YouTube', trailerType: 'Trailer' });
+    expect(data).not.toHaveProperty('tmdbSyncedAt');
+  });
+
+  it('details of another title: throws and writes nothing', async () => {
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting());
+    vi.mocked(getMovieDetails).mockResolvedValue({ ...TMDB_DETAILS, id: 101 });
+
+    await expect(enrichExistingMediaItem(100, 'movie')).rejects.toThrow('TMDb answer for movie 100 is about 101');
+    expect(prisma.mediaItem.update).not.toHaveBeenCalled();
   });
 
   it('Case 2: existing item already has every whitelisted field → returns skipped, no DB write', async () => {

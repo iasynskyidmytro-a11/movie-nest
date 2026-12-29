@@ -125,9 +125,10 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     return NextResponse.json({ error: 'Invalid collection id' }, { status: 400 });
   }
 
-  // Default options: TTL refresh on stale, no diff-skip (syncedAt must
-  // bump on every fetch or the row will re-fetch forever after TTL),
-  // soft-deleted rows collapse to `not_found` (same 404 response).
+  // Default options: TTL refresh on stale, no diff-skip (an answer that is
+  // not written leaves syncedAt old, and a stale row would be fetched on
+  // every request), soft-deleted rows collapse to `not_found` (same 404
+  // response).
   let result;
   try {
     result = await getCollectionWithRefresh(id);

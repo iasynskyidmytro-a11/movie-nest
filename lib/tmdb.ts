@@ -11,6 +11,7 @@ import type {
   TmdbPersonListItem,
   TmdbTVDetails,
   TmdbVideo,
+  TmdbVideos,
   TmdbWatchProvidersResponse,
 } from '@/types/tmdb';
 
@@ -353,7 +354,7 @@ export async function fetchTvChanges(opts: {
   );
 }
 
-export async function getMovieVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {
+export async function getMovieVideos(tmdbId: number): Promise<TmdbVideos> {
   return tmdbFetch(`/movie/${tmdbId}/videos?language=en-US`);
 }
 
@@ -386,7 +387,7 @@ export async function discoverMoviesByYear(args: {
   return tmdbFetch(`/discover/movie?${params.toString()}`);
 }
 
-export async function getTVVideos(tmdbId: number): Promise<TmdbList<TmdbVideo>> {
+export async function getTVVideos(tmdbId: number): Promise<TmdbVideos> {
   return tmdbFetch(`/tv/${tmdbId}/videos?language=en-US`);
 }
 
@@ -442,6 +443,12 @@ export interface TrailerMeta {
   trailerPublishedAt: string | null;
 }
 
+type WellFormedVideo = TmdbVideo & { key: string; site: string; type: string };
+
+function isWellFormedVideo(v: TmdbVideo | null | undefined): v is WellFormedVideo {
+  return typeof v?.key === 'string' && typeof v.site === 'string' && typeof v.type === 'string';
+}
+
 function scoreVideo(v: TmdbVideo): number {
   let score = 0;
   if (v.site === 'YouTube')  score += 100;
@@ -451,13 +458,18 @@ function scoreVideo(v: TmdbVideo): number {
   return score;
 }
 
-export function pickBestTrailer(videosResponse: TmdbList<TmdbVideo> | null): TrailerMeta | null {
-  const results = videosResponse?.results ?? [];
-  if (results.length === 0) return null;
+// What the answer about a title's videos says of its trailer:
+//   - the best of the listed videos;
+//   - null: the title has none - the list is empty, or no video in it is usable;
+//   - undefined: the answer does not tell. It is about another title, holds no
+//     list, or an entry of it is malformed, also beside usable ones: that entry
+//     may be the best trailer. Whatever is stored stays then, and the title does
+//     not count as read in full.
+export function readTrailer(tmdbId: number, videos: TmdbVideos | null | undefined): TrailerMeta | null | undefined {
+  if (videos?.id !== tmdbId || !Array.isArray(videos.results)) return undefined;
+  if (!videos.results.every(isWellFormedVideo)) return undefined;
 
-  const candidates = results.filter(
-    (v): v is TmdbVideo & { key: string; site: string; type: string } => Boolean(v.key && v.site && v.type),
-  );
+  const candidates = videos.results.filter((v) => v.key && v.site && v.type);
   if (candidates.length === 0) return null;
 
   const sorted = [...candidates].sort((a, b) => {

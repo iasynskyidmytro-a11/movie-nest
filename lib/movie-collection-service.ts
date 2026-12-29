@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
+import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
 import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
 import { Prisma, type MovieCollection } from '@prisma/client';
 import type { TmdbCollection } from '@/types/tmdb';
@@ -161,18 +162,12 @@ function pickBestImage(images: unknown, fallback: string | null): string | null 
 }
 
 // Maps a raw TMDb /collection/{id} response to the `MovieCollection` row
-// with a chronological parts list. A malformed outer field throws, so
-// upstream drift surfaces loudly; malformed parts are dropped. Used only
-// through `getCollectionWithRefresh` below.
-export function mapTmdbToMovieCollectionRow(tmdb: TmdbCollection): MappedCollectionRow {
-  if (!tmdb || typeof tmdb !== 'object') {
-    throw new Error('TMDb /collection response is not an object');
-  }
-  if (typeof tmdb.name !== 'string') {
-    throw new Error(
-      `TMDb collection.name is "${typeof tmdb.name}", expected string`,
-    );
-  }
+// with a chronological parts list. An answer about another collection or
+// without a name throws; malformed parts are dropped. Used only through
+// `getCollectionWithRefresh` below.
+export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbCollection): MappedCollectionRow {
+  assertAnswerIsFor('collection', collectionId, tmdb);
+  assertHasName('collection', collectionId, tmdb.name);
   // Adult parts are dropped before the list, rating and vote count are
   // built: the app never shows them (its TMDb searches use
   // include_adult=false), and an all-adult collection ends with no parts,
@@ -267,7 +262,7 @@ function postersEqual(a: unknown, b: SlimPoster[]): boolean {
 }
 
 // The only writer of `MovieCollection` rows. `mappedRow === null` soft-deletes:
-// stamps `tmdbDeletedAt` and bumps `syncedAt`, keeping the last-known body.
+// stamps `tmdbDeletedAt` and keeps the last-known body with its `syncedAt`.
 // Otherwise upserts every field, bumps syncedAt and clears `tmdbDeletedAt`,
 // so a 200 from TMDb undeletes the row.
 async function persistMovieCollection(
@@ -277,7 +272,7 @@ async function persistMovieCollection(
   if (mappedRow === null) {
     return prisma.movieCollection.update({
       where: { id: collectionId },
-      data:  { tmdbDeletedAt: new Date(), syncedAt: new Date() },
+      data:  { tmdbDeletedAt: new Date() },
     });
   }
   return prisma.movieCollection.upsert({
@@ -361,9 +356,10 @@ export async function getCollectionWithRefresh(
     where: { id: collectionId },
   });
 
-  const isFresh =
-    existing != null &&
-    Date.now() - existing.syncedAt.getTime() < COLLECTION_TTL_MS;
+  // A soft-deleted row was last asked for at `tmdbDeletedAt`: the 404 leaves
+  // `syncedAt` at the last full answer.
+  const askedAt = existing?.tmdbDeletedAt ?? existing?.syncedAt;
+  const isFresh = askedAt != null && Date.now() - askedAt.getTime() < COLLECTION_TTL_MS;
 
   // Cache-hit short-circuit: fresh + not forced. Soft-deleted rows pass
   // through here too (no point re-fetching a tombstone while it's fresh —
@@ -380,7 +376,7 @@ export async function getCollectionWithRefresh(
   let mappedRow: MappedCollectionRow;
   try {
     const tmdb = await getCollection(collectionId);
-    mappedRow = mapTmdbToMovieCollectionRow(tmdb);
+    mappedRow = mapTmdbToMovieCollectionRow(collectionId, tmdb);
   } catch (err) {
     if (err instanceof TmdbHttpError && err.status === 404) {
       if (existing) {

@@ -6,10 +6,10 @@ import { startBrowserRequests, signIn, send, answer, at } from "../helpers/signe
 /**
  * The shared catalogue and a person's library against a REAL PostgreSQL.
  *
- * First the adds: what the unique keys of "MediaItem" and "UserMedia" do with
- * requests that arrive at the same moment, and what the app answers then. A
- * pretend database cannot show it - there the test itself decides which
- * request is refused.
+ * First the adds: what the unique keys of "MediaItem", "MovieCollection",
+ * "TmdbSearchCache" and "UserMedia" do with requests that arrive at the same
+ * moment, and what the app answers then. A pretend database cannot show it -
+ * there the test itself decides which request is refused.
  *
  * Then the library through its API, on rows: the list a person gets, a
  * delete, a title that only another person has, what "Undo" sends after a
@@ -34,7 +34,8 @@ vi.mock("@/lib/env", () => ({
     clientIpConfig:  () => ({ trust: "none" }),
 }));
 
-import { getOrCreateMediaItem } from "@/lib/media-item-service";
+import { buildMovieSearchCacheKey, getOrCreateMediaItem, setMovieSearchCache } from "@/lib/media-item-service";
+import { getCollectionWithRefresh } from "@/lib/movie-collection-service";
 import { GET as readLibrary, POST as addToLibrary } from "@/app/api/movies/route";
 import { GET as readTitle, PATCH as changeTitle, DELETE as removeTitle } from "@/app/api/movies/[id]/route";
 import { POST as moveTitles } from "@/app/api/movies/move/bulk/route";
@@ -50,6 +51,8 @@ const FILM = `tmdb-movie-${ID}`, SERIES = `tmdb-tv-${ID}`;
 const OTHER_ID = 87109;
 const OTHER_FILM = `tmdb-movie-${OTHER_ID}`, OTHER_SERIES = `tmdb-tv-${OTHER_ID}`;
 const NOBODYS = `tmdb-movie-${UNKNOWN_ID}`;
+const FRANCHISE_ID = 87110;
+const SEARCHED = { title: "Few Options", year: 2011 };
 
 const DAY = 24 * 60 * 60 * 1000;
 const LONG_AGO = new Date(Date.now() - 40 * DAY);
@@ -80,9 +83,10 @@ const TMDB: Record<string, unknown> = {
         aggregate_credits: { cast: [{ id: PEOPLE[3], name: "Sam Second", roles: [{ credit_id: "chernobyl-cast", character: "Valery" }], profile_path: null }] },
     },
     [`/3/tv/${ID}/videos`]: { id: ID, results: [] },
+    [`/3/collection/${FRANCHISE_ID}`]: { id: FRANCHISE_ID, name: "Few Options Collection", parts: [{ id: ID, title: "Few Options", release_date: "2011-03-25" }] },
 };
 
-/** TMDb, as far as this file goes: the four answers above, "no such title" for the rest. */
+/** TMDb, as far as this file goes: the answers above, "no such title" for the rest. */
 async function tmdb(input: RequestInfo | URL): Promise<Response> {
     const url = new URL(String(input));
     if (url.hostname !== "api.themoviedb.org") throw new Error(`a test tried to reach ${url.hostname}`);
@@ -101,6 +105,8 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
     const removeCatalogue = async () => {
         await db.raw.mediaItem.deleteMany({ where: { tmdbId: { in: [ID, UNKNOWN_ID, OTHER_ID] } } });   // library rows go with their title
         await db.raw.person.deleteMany({ where: { tmdbPersonId: { in: PEOPLE } } });                     // credits go with their person
+        await db.raw.movieCollection.deleteMany({ where: { id: FRANCHISE_ID } });
+        await db.raw.tmdbSearchCache.deleteMany({ where: { cacheKey: buildMovieSearchCacheKey(SEARCHED.title, SEARCHED.year) } });
     };
 
     type Person = { id: string; cookie: string };
@@ -135,6 +141,23 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
     const has = (who: { id: string }, title: { id: string }, row: Partial<Pick<UserMedia, "inWatchList" | "inWishList" | "bucketEnteredAt">> = {}) =>
         db.raw.userMedia.create({ data: { userId: who.id, mediaItemId: title.id, ...row } });
 
+    /**
+     * The same first write, asked for by several callers at once. Writes to
+     * the table wait while the lock is held (reads pass), so every caller has
+     * looked, found no row and sent its insert before any insert is carried out.
+     */
+    async function atTheSameMoment<T>(table: "MediaItem" | "MovieCollection" | "TmdbSearchCache" | "UserMedia", callers: Array<() => Promise<T>>): Promise<T[]> {
+        let sent!: Promise<T[]>;
+        await db.inTransaction(async (lock) => {
+            await lock.$executeRawUnsafe(`LOCK TABLE "${table}" IN EXCLUSIVE MODE`);
+            sent = Promise.all(callers.map((call) => call()));
+            // Awaited below. A caller that fails earlier fails there, not as an unhandled rejection.
+            sent.catch(() => {});
+            expect(await eventually(async () => (await waitingForALock(lock)) === callers.length)).toBe(true);
+        });
+        return sent;
+    }
+
     beforeAll(async () => {
         db = await openTestDatabase("library");
         await removeCatalogue();
@@ -163,17 +186,37 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
 
     // ── one title, one row ───────────────────────────────────────────────────
 
-    it("twelve first requests for one title at the same moment never make a second row; every request that is answered gets that one row", async () => {
-        const calls = await Promise.allSettled(Array.from({ length: 12 }, () => getOrCreateMediaItem(ID, "movie")));
+    it("twelve first requests for one title at the same moment make one row, and every one of them gets it", async () => {
+        const answered = await Promise.all(Array.from({ length: 12 }, () => getOrCreateMediaItem(ID, "movie")));
 
         const rows = await titles();
-        const answered = calls.flatMap((call) => (call.status === "fulfilled" ? [call.value.id] : []));
         expect(rows).toHaveLength(1);
-        expect(answered.length).toBeGreaterThan(0);
-        expect(new Set(answered)).toEqual(new Set([rows[0].id]));
+        expect(new Set(answered.map((row) => row.id))).toEqual(new Set([rows[0].id]));
+        expect(errors).not.toHaveBeenCalled();
     });
 
-    it.todo("a title the catalogue does not have yet, asked for by several requests at the same moment: every one of them gets the row, and POST /api/movies answers 200 to each");
+    it("a title the catalogue does not have yet, added by three people at the same moment: one title, 200 to each, and each has it in their library", async () => {
+        const people = [await signedIn("first-ann"), await signedIn("first-bob"), await signedIn("first-cat")];
+
+        const answers = await atTheSameMoment("MediaItem", people.map((who) => () => add(who, FILM)));
+
+        for (const answer of answers) expect(answer).toMatchObject({ status: 200, body: { id: FILM, title: "Few Options", created: true } });
+        expect(await titles()).toHaveLength(1);
+        for (const who of people) expect(await libraryOf(who)).toBe(1);
+        // The people of the title are there once, and no insert was reported as a failure.
+        expect(await db.raw.personCredit.count({ where: { mediaId: ID, mediaType: "movie" } })).toBe(2);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    it("a franchise and a search result written for the first time by several requests at the same moment: one row each, and no request fails", async () => {
+        const franchises = await atTheSameMoment("MovieCollection", Array.from({ length: 3 }, () => () => getCollectionWithRefresh(FRANCHISE_ID)));
+        await atTheSameMoment("TmdbSearchCache", Array.from({ length: 3 }, () => () => setMovieSearchCache(SEARCHED.title, SEARCHED.year, null)));
+
+        for (const franchise of franchises) expect(franchise).toMatchObject({ kind: "live", row: { id: FRANCHISE_ID, name: "Few Options Collection" } });
+        expect(await db.raw.movieCollection.count({ where: { id: FRANCHISE_ID } })).toBe(1);
+        expect(await db.raw.tmdbSearchCache.count({ where: { cacheKey: buildMovieSearchCacheKey(SEARCHED.title, SEARCHED.year) } })).toBe(1);
+        expect(errors).not.toHaveBeenCalled();
+    });
 
     it("a film and a series with the same TMDb number are two titles, in the catalogue and in a library - and the database refuses a second row for either", async () => {
         const ann = await signedIn("two-titles");
@@ -202,16 +245,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         await getOrCreateMediaItem(ID, "movie");
         const ann = await signedIn("twice");
 
-        // Writes to "UserMedia" wait while the lock is held (reads pass), so
-        // both requests have looked, found no row and sent their insert
-        // before either insert is carried out.
-        let sent!: Promise<Array<{ status: number; body: Record<string, unknown> }>>;
-        await db.inTransaction(async (lock) => {
-            await lock.$executeRawUnsafe(`LOCK TABLE "UserMedia" IN EXCLUSIVE MODE`);
-            sent = Promise.all([add(ann, FILM), add(ann, FILM)]);
-            expect(await eventually(async () => (await waitingForALock(lock)) === 2)).toBe(true);
-        });
-        const answers = await sent;
+        const answers = await atTheSameMoment("UserMedia", [() => add(ann, FILM), () => add(ann, FILM)]);
 
         expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
         for (const answer of answers) expect(answer.body).toMatchObject({ id: FILM, title: "Few Options", inWatchList: true, inWishList: false });

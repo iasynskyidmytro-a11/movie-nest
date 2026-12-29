@@ -120,6 +120,9 @@ export async function withStoppedDatabase<T>(body: (stopped: PrismaClient) => Pr
  * purpose holds the lock, waits until both are counted here, and lets go.
  */
 export async function waitingForALock(client: QueryRunner): Promise<number> {
+    // Inside a transaction PostgreSQL goes on showing the connections of the first
+    // look: one that was opened later would never be counted.
+    await client.$queryRawUnsafe("SELECT pg_stat_clear_snapshot()::text");
     const [row] = await client.$queryRawUnsafe<Array<{ n: number }>>(
         `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
     );

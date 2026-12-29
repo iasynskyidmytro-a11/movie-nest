@@ -5,14 +5,16 @@ import {
   getTVDetails,
   getMovieVideos,
   getTVVideos,
-  pickBestTrailer,
+  readTrailer,
   searchMovieByTitle,
   searchTvByTitle,
   fetchMediaImages,
   fetchWatchProviders,
   fetchRecommendations,
   TmdbHttpError,
+  type TrailerMeta,
 } from '@/lib/tmdb';
+import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { addPosterFingerprints } from '@/lib/poster-fingerprint';
 import {
@@ -32,7 +34,6 @@ import type {
   TmdbListItem,
   TmdbMovieDetails,
   TmdbTVDetails,
-  TmdbVideo,
   TmdbWatchProvidersResponse,
 } from '@/types/tmdb';
 
@@ -115,11 +116,13 @@ function pickCollection(
 // TMDb → MediaItem normalization for the add-to-library and preview flows.
 
 // Neither answer names its media type, but a film's has a `title` and a
-// series' a `name`, never both. Throws for an answer that is neither of the two
-// and for one of the other media type: a title's row must not be filled from it.
+// series' a `name`, never both. Throws for details that are not those of
+// `title` - neither a film's nor a series', of the other media type, of
+// another id, without a name: a title's row must not be filled from them.
+// Every write from details goes through here.
 export function isTVDetails(
   details: TmdbMovieDetails | TmdbTVDetails,
-  mediaType: string,
+  { tmdbId, mediaType }: { tmdbId: number; mediaType: string },
 ): details is TmdbTVDetails {
   const answer: { title?: unknown; name?: unknown } | null = details;
   const isFilm   = typeof answer?.title === 'string' && answer.name === undefined;
@@ -130,6 +133,8 @@ export function isTVDetails(
   if (mediaType !== (isSeries ? 'tv' : 'movie')) {
     throw new Error(`TMDb details of ${isSeries ? 'a series' : 'a film'} given for a title of type "${mediaType}" (TMDb id ${details.id})`);
   }
+  assertAnswerIsFor(mediaType, tmdbId, details);
+  assertHasName(mediaType, tmdbId, isSeries ? answer.name : answer.title);
   return isSeries;
 }
 
@@ -193,9 +198,8 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
 
 // Returns a MediaItem for (tmdbId, mediaType) — DB cache hit or TMDb fallback.
 // Strictly does NOT touch UserMedia. The cache-hit short-circuit avoids one
-// TMDb round-trip per duplicate request. Not atomic: Prisma runs this upsert
-// as a SELECT and then an INSERT, so of two concurrent callers for a title the
-// catalog does not hold yet one can fail with a unique violation (P2002).
+// TMDb round-trip per duplicate request. Of concurrent callers for a title the
+// catalog does not hold yet, one writes the row and every one gets it.
 export async function getOrCreateMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
@@ -210,17 +214,25 @@ export async function getOrCreateMediaItem(
     isTV ? getTVDetails(tmdbId) : getMovieDetails(tmdbId),
     isTV ? getTVVideos(tmdbId)  : getMovieVideos(tmdbId),
   ]);
-  const trailer = pickBestTrailer(videos);
+  const trailer = readTrailer(tmdbId, videos);
   const data = {
-    ...(isTVDetails(details, mediaType) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
+    ...(isTVDetails(details, { tmdbId, mediaType }) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
     ...trailer,
+    // The trailer is not known: the row was not read in full, so it has no date.
+    ...(trailer === undefined && { tmdbSyncedAt: null }),
   };
 
-  const mediaItem = await prisma.mediaItem.upsert({
-    where:  { tmdbId_mediaType: { tmdbId, mediaType } },
-    create: data,
-    update: {},
-  });
+  // INSERT ... ON CONFLICT DO NOTHING. Not an upsert: Prisma runs one with an
+  // empty `update` as a SELECT and then an INSERT, and of two callers at the
+  // same moment one fails with a unique violation.
+  const inserted = await prisma.mediaItem.createManyAndReturn({ data: [data], skipDuplicates: true });
+  if (inserted.length === 0) {
+    // Another caller wrote the row first; the franchise and the people are its work too.
+    return prisma.mediaItem.findUniqueOrThrow({
+      where: { tmdbId_mediaType: { tmdbId, mediaType } },
+    });
+  }
+  const [mediaItem] = inserted;
 
   // Fetch the franchise's MovieCollection in the background, so the film's
   // franchise appears on /franchises without a manual step. Fire-and-forget:
@@ -256,9 +268,10 @@ export async function getOrCreateMediaItem(
 // tmdbVoteCount, the six trailer fields as one block); never overwrites
 // user-visible content.
 //   - 'not_found': no row (caller falls back to getOrCreateMediaItem);
-//   - 'skipped': nothing to fill - no write, no tmdbSyncedAt bump, so a
-//     repeated call returns 'skipped';
-//   - 'updated': patched, tmdbSyncedAt = now.
+//   - 'skipped': nothing to fill, no write;
+//   - 'updated': patched.
+// Never moves tmdbSyncedAt: the fields that were not empty keep their old
+// values, and that date says that the whole row was read.
 // Never touches UserMedia or people credits (those come from
 // getOrCreateMediaItem's miss branch and the /people import).
 export async function enrichExistingMediaItem(
@@ -283,7 +296,7 @@ export async function enrichExistingMediaItem(
 
   // BigInt revenue/budget. Mirrors enrichmentFieldsForMovie: skip 0/missing
   // so a row stays "fillable later" if TMDb backfills the data.
-  if (!isTVDetails(details, mediaType)) {
+  if (!isTVDetails(details, existing)) {
     if (existing.revenue == null && typeof details.revenue === 'number' && details.revenue > 0) {
       patch.revenue = BigInt(details.revenue);
     }
@@ -296,7 +309,7 @@ export async function enrichExistingMediaItem(
   // Stored as the same `${n} min` string used elsewhere so list/details UI
   // doesn't need a parallel parser.
   if (existing.runtime == null) {
-    const minutes = isTVDetails(details, mediaType) ? details.episode_run_time?.[0] : details.runtime;
+    const minutes = isTVDetails(details, existing) ? details.episode_run_time?.[0] : details.runtime;
     if (typeof minutes === 'number' && minutes > 0) {
       patch.runtime = `${minutes} min`;
     }
@@ -313,7 +326,7 @@ export async function enrichExistingMediaItem(
   // found. videos will be null when needTrailer was false, so this branch is
   // a no-op for already-trailered rows.
   if (needTrailer && videos != null) {
-    const trailer = pickBestTrailer(videos);
+    const trailer = readTrailer(tmdbId, videos);
     if (trailer) {
       patch.trailerSite        = trailer.trailerSite;
       patch.trailerKey         = trailer.trailerKey;
@@ -325,8 +338,6 @@ export async function enrichExistingMediaItem(
   }
 
   if (Object.keys(patch).length === 0) return 'skipped';
-
-  patch.tmdbSyncedAt = new Date();
 
   await prisma.mediaItem.update({
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -640,12 +651,23 @@ export async function getWatchProvidersForMediaItem(
   return payload;
 }
 
+// The trailer block of a title without a trailer.
+const NO_TRAILER: Record<keyof TrailerMeta, null> = {
+  trailerSite:        null,
+  trailerKey:         null,
+  trailerType:        null,
+  trailerName:        null,
+  trailerOfficial:    null,
+  trailerPublishedAt: null,
+};
+
 // Re-fetches TMDb details, videos and posters for an existing MediaItem and
 // overwrites every catalog field except `title`, so a refresh never shows a
 // familiar title under a different localisation. Never touches UserMedia or
 // `posterPathOverride`. Also re-syncs people credits (best-effort).
 //   - 'not_found': no row (caller picks getOrCreateMediaItem);
-//   - 'updated': fetched and patched. Also clears `tmdbDeletedAt`: a 200 from
+//   - 'updated': fetched and patched; `tmdbSyncedAt` moves only when both the
+//     details and the trailer were read. Also clears `tmdbDeletedAt`: a 200 from
 //     TMDb proves the title is alive, so an earlier soft-delete is undone;
 //   - 'deleted': TMDb answered 404 for the details (removed or merged
 //     upstream). Sets `tmdbDeletedAt = now`; the row stays so UserMedia keys
@@ -679,11 +701,13 @@ export async function refreshMediaItem(
   }
 
   // Videos (trailer) - NON-CRITICAL, degrades on ANY error (e.g. a CDN serving
-  // JSONP instead of JSON makes res.json() throw). The existing trailer then
-  // stays: pickBestTrailer(null) is null, and spreading null writes nothing.
-  let videos: TmdbList<TmdbVideo> | null = null;
+  // JSONP instead of JSON makes res.json() throw) and on an answer that does
+  // not tell. `trailer === undefined` means "leave the stored trailer and
+  // tmdbSyncedAt untouched"; `null` is TMDb's word that there is none.
+  let trailer: TrailerMeta | null | undefined;
   try {
-    videos = isTV ? await getTVVideos(tmdbId) : await getMovieVideos(tmdbId);
+    trailer = readTrailer(tmdbId, isTV ? await getTVVideos(tmdbId) : await getMovieVideos(tmdbId));
+    if (trailer === undefined) throw new Error("the answer is not a well-formed list of this title's videos");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(
@@ -704,10 +728,9 @@ export async function refreshMediaItem(
     );
   }
 
-  const trailer = pickBestTrailer(videos);
   const fresh = {
-    ...(isTVDetails(details, mediaType) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
-    ...trailer,
+    ...(isTVDetails(details, existing) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
+    ...(trailer === null ? NO_TRAILER : trailer),
   } as Record<string, unknown>;
 
   // Strip identity (it is in the WHERE) and the preserved title. Everything
@@ -715,6 +738,9 @@ export async function refreshMediaItem(
   delete fresh.tmdbId;
   delete fresh.mediaType;
   delete fresh.title;
+  // The date says that the whole row was read. The posters do not count: they
+  // have a date of their own.
+  if (trailer === undefined) delete fresh.tmdbSyncedAt;
 
   await prisma.mediaItem.update({
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -846,7 +872,7 @@ export async function syncPeopleCreditsForMediaItem(
 ): Promise<void> {
   let entries: PersonCreditEntry[];
   try {
-    entries = isTVDetails(tmdbDetails, mediaItem.mediaType)
+    entries = isTVDetails(tmdbDetails, mediaItem)
       ? pickPeopleFromTV(tmdbDetails)
       : pickPeopleFromMovie(tmdbDetails);
   } catch (err) {
@@ -854,6 +880,8 @@ export async function syncPeopleCreditsForMediaItem(
     return;
   }
 
+  // Without a name an entry would empty the one that the shared Person row holds.
+  entries = entries.filter((e) => e.name.trim() !== '');
   if (entries.length === 0) return;
 
   // Person upserts come first because PersonCredit FKs to Person.id (cuid),
@@ -932,7 +960,7 @@ export async function refreshCastAndCreators(
   tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
 ): Promise<'updated' | 'unchanged'> {
   const isTV = mediaItem.mediaType === 'tv';
-  const fresh = isTVDetails(tmdbDetails, mediaItem.mediaType)
+  const fresh = isTVDetails(tmdbDetails, mediaItem)
     ? mediaItemFromTVDetails(tmdbDetails)
     : mediaItemFromMovieDetails(tmdbDetails);
 

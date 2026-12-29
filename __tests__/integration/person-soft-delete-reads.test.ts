@@ -174,6 +174,22 @@ describe('POST /api/people/import — symmetric undelete', () => {
         // Symmetric undelete: update branch clears the flag for a recovered row.
         expect(upsertArg.update).toEqual({ tmdbDeletedAt: null });
     });
+
+    it.each([
+        ['another person', { id: 43, name: 'Somebody Else' }],
+        ['nobody by name', { id: 42, name: '' }],
+    ])('TMDb answers about %s: 502, and nothing is written', async (_what, details) => {
+        vi.mocked(prisma.person.findUnique).mockResolvedValue(null);
+        vi.mocked(getPersonDetails, { partial: true }).mockResolvedValue(details);
+        vi.mocked(getPersonCombinedCredits).mockResolvedValue({ cast: [], crew: [] });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));
+
+        errSpy.mockRestore();
+        expect(res.status).toBe(502);
+        expect(prisma.person.upsert).not.toHaveBeenCalled();
+    });
 });
 
 // ── lib/media-item-service.ts → fetchPeopleForMedia[Batch] ──────────────────

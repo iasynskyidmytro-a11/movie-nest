@@ -162,15 +162,29 @@ New write paths require an explicit decision to make this list grow.
 
 Routes never construct, update or delete a `MediaItem`, a `Person` or a
 `PersonCredit` themselves; they call the service-layer helpers.
+
+**Details are written only under the id they were asked for.** Before the
+details of a title, a franchise or a person are written, their id and name
+are checked (`lib/tmdb-answer.ts`; `isTVDetails` for a title, together
+with its media type). Details of another id or without a name throw: the
+stored row and its dates stay as they are. The list of a title's videos is
+checked for its id and its entries (`readTrailer`), and a person in the
+credits of a title who has no name there is left out. No other answer is
+compared with what was asked for before it is written.
+
 `MediaItem` rows are **immutable after creation** except via:
 
 - `enrichExistingMediaItem` - only fills NULL fields from a fixed
   whitelist (`revenue`, `budget`, `runtime`, `tmdbRating`,
   `tmdbVoteCount`, the trailer block). Never overwrites a populated
-  field, never touches `UserMedia`, never re-runs the people sync.
+  field, never touches `UserMedia`, never re-runs the people sync, never
+  moves `tmdbSyncedAt`.
 - `refreshMediaItem` - full re-fetch from TMDb, overwrites everything
   except `title`. On a TMDb 404 it sets `tmdbDeletedAt` instead of
   writing fresh fields; every successful write sets `tmdbDeletedAt: null`.
+  The videos and the posters may fail without failing the refresh: what
+  is stored of them stays, with the date that covers it ("Cache TTL
+  policy").
 - `getPostersForMediaItem` / `getBackdropsForMediaItem` - write
   `postersJson` / `backdropsJson` and their `...SyncedAt` on a cache miss
   or a read past the TTL, and the list alone when they add fingerprints
@@ -184,8 +198,13 @@ Routes never construct, update or delete a `MediaItem`, a `Person` or a
 synchronization (`refreshPersonCache`, `syncPeopleCreditsForMediaItem`).
 `getOrCreateMediaItem` is the only way a `MediaItem` comes to exist: on a
 miss it fetches the details and the videos from TMDb, normalizes them
-(`mediaItemFromMovieDetails` / `mediaItemFromTVDetails`), upserts, and
-then syncs `Person` / `PersonCredit` best-effort.
+(`mediaItemFromMovieDetails` / `mediaItemFromTVDetails`), inserts, and
+then syncs `Person` / `PersonCredit` best-effort. Requests for one new
+title at the same moment all get the row that the first of them wrote:
+the insert is `createManyAndReturn` with `skipDuplicates` (`ON CONFLICT DO
+NOTHING`). A Prisma `upsert` with an empty `update` does not give that: it
+is a SELECT and then an INSERT, and all but one of the requests can fail
+with a unique violation.
 
 ## Soft-delete
 
@@ -296,6 +315,15 @@ letters such as ø and ł are found as o and l besides.
 | `LANDING_IMAGES`, a setting of the server and not a table: paths copied out of the catalogue | By hand, with `scripts/landing-images.ts`, which names the day (`FEATURES.md`, "The images of the home page and the sign-in page") | **180 days** after the oldest of them was read |
 | `GUIDE_IMAGES`, a setting of the server as well: paths that TMDB itself was asked for | By hand, with `scripts/guide-images.ts`, which names the days (`FEATURES.md`, "The images of the User Guide") | **150 days**, at the latest 180 |
 
+- **`MediaItem.tmdbSyncedAt` says that the core fields and the trailer
+  were read in full.** It moves only when both were read and written; an
+  error, a timeout, a refused answer and a write of a part leave it. The
+  posters do not count: they have a date of their own. It is `NULL` for a
+  title created while the answer about its videos could not be used;
+  `refresh-stale-rows.ts` takes such rows first.
+- **`MovieCollection.syncedAt`** is the date of the last full answer: a
+  404 moves `tmdbDeletedAt` alone, and a soft-deleted franchise is asked
+  for again 30 days after that date.
 - Refresh is **pull-based**: a value refreshed on read is refreshed only
   when somebody reads it; the core fields of `MediaItem` only when a
   script is run.
@@ -367,7 +395,12 @@ Both tables must exist before the code that reads them runs - see
   `created_by` entries (e.g. `"Taylor Sheridan * John Linson"`).
 - **The trailer block is atomic** - `trailerSite`, `trailerKey`,
   `trailerType`, `trailerName`, `trailerOfficial`, `trailerPublishedAt`
-  are set together or not at all. `runtime` is a string (`"120 min"`).
+  are set together or not at all. `refreshMediaItem` empties all six only
+  on TMDb's word that the title has no trailer: a correct answer with an
+  empty list, or with no usable video in it. An error, an answer about
+  another title, or a list with even one malformed entry leaves them
+  (`readTrailer` in `lib/tmdb.ts`).
+- `runtime` is a string (`"120 min"`).
 - **`budget`, `revenue`** are `BigInt`, converted to `Number` in JSON
   answers; real values are far below `Number.MAX_SAFE_INTEGER`.
 - **`recommendationsJson`**: a TMDb error other than 404 is thrown and
@@ -455,10 +488,11 @@ release year AND the 1990s TV decade - so every read query names
 - **Writes** go only through `getCollectionWithRefresh` →
   `persistMovieCollection`: an upsert of every field except
   `hiddenReason`, or, on a TMDb 404 for a cached row, an update that
-  sets `tmdbDeletedAt` and keeps the last body. A 404 for an id never
-  cached writes nothing. Callers: `GET /api/collections/[id]` (past the
-  TTL); `getOrCreateMediaItem` - a fire-and-forget fetch when a NEWLY
-  created movie belongs to a collection; `GET
+  sets `tmdbDeletedAt` and keeps the last body with its `syncedAt`. A
+  404 for an id never cached writes nothing. Callers: `GET
+  /api/collections/[id]` (past the TTL); `getOrCreateMediaItem` - a
+  fire-and-forget fetch when a NEWLY created movie belongs to a
+  collection; `GET
   /api/collections/[id]/posters` - once, while `postersJson` is `NULL`;
   and the maintenance script
   `scripts/maintenance/backfill-movie-collection-weighted-rating-and-discovery.ts`,

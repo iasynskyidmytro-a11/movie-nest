@@ -72,7 +72,7 @@ function sleep(ms: number): Promise<void> {
 // Skips the `uniqueNamesInOrder` dedup pass — close enough for a "would
 // it change?" preview without re-implementing the full helper.
 function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails): Record<string, string> {
-  const cast = isTVDetails(details, row.mediaType)
+  const cast = isTVDetails(details, row)
     ? (details?.aggregate_credits?.cast ?? [])
     : (details?.credits?.cast ?? []);
   const newActors = joinPeopleNames(cast
@@ -83,7 +83,7 @@ function predictPatch(row: MediaItem, details: TmdbMovieDetails | TmdbTVDetails)
   const patch: Record<string, string> = {};
   if (newActors !== row.actors) patch.actors = newActors;
 
-  if (isTVDetails(details, row.mediaType)) {
+  if (isTVDetails(details, row)) {
     const newDirector = joinPeopleNames((details?.created_by ?? [])
       .map((c) => c?.name)
       .filter((n) => typeof n === 'string' && n.length > 0));
