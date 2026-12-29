@@ -25,6 +25,10 @@ import { getMovieDetails, getMovieVideos } from '@/lib/tmdb';
 const DETAILS = {
   id: 550,
   title: 'Fight Club',
+  poster_path: '/poster.jpg',
+  backdrop_path: null,
+  vote_average: 0,
+  vote_count: 0,
   belongs_to_collection: { id: 10, name: 'A Franchise' },
   credits: { cast: [{ id: 1, name: 'Lee Lead', credit_id: 'c1', character: 'Frank' }], crew: [] },
 };
@@ -53,7 +57,10 @@ describe('getOrCreateMediaItem, a title the catalogue does not have', () => {
   it('writes the row and brings in its franchise and people', async () => {
     expect(await getOrCreateMediaItem(550, 'movie')).toBe(ROW);
 
-    expect(inserted()).toMatchObject({ tmdbId: 550, mediaType: 'movie', trailerKey: 'k', tmdbSyncedAt: expect.any(Date) });
+    expect(inserted()).toMatchObject({
+      tmdbId: 550, mediaType: 'movie', trailerKey: 'k', tmdbSyncedAt: expect.any(Date),
+      posterPath: '/poster.jpg', backdropPath: null, tmdbRating: 0, tmdbVoteCount: 0,
+    });
     expect(getCollectionWithRefresh).toHaveBeenCalledWith(10);
     expect(person.upsert).toHaveBeenCalledTimes(1);
   });
@@ -85,6 +92,15 @@ describe('getOrCreateMediaItem, a title the catalogue does not have', () => {
 
     expect(inserted()).not.toHaveProperty('trailerKey');
     expect(inserted().tmdbSyncedAt).toBeNull();
+  });
+
+  it('the details do not tell the poster and the votes: the title is written without them and without a date', async () => {
+    vi.mocked(getMovieDetails).mockResolvedValue({ ...DETAILS, poster_path: undefined, vote_count: -1 });
+
+    expect(await getOrCreateMediaItem(550, 'movie')).toBe(ROW);
+
+    expect(inserted()).toMatchObject({ title: 'Fight Club', backdropPath: null });
+    for (const field of ['posterPath', 'tmdbRating', 'tmdbVoteCount', 'tmdbSyncedAt']) expect(inserted(), field).not.toHaveProperty(field);
   });
 
   it.each([

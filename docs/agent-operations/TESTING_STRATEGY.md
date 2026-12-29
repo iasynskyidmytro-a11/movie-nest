@@ -358,15 +358,16 @@ set**:
 - `__tests__/postgres/library-postgres.test.ts` - the shared catalogue
   and a first add (many requests for one title, one franchise or one
   search result at the same moment, a film and a series with the same
-  TMDb id, the same title added twice at once by one user), and the
-  library through its routes on real rows: the list a person gets, a
-  delete by the owner, another person's title answered like one that is
-  not there and left unchanged, the Undo of a move and of an add, a bulk
-  move. TMDb is replaced at `fetch`, so the app's own client and mappers
-  run. Run it
-  when `getOrCreateMediaItem`, `persistMovieCollection`,
-  `setMovieSearchCache`, a route under `app/api/movies` or the
-  `MediaItem` / `UserMedia` models change;
+  TMDb id, the same title added twice at once by one user), a refresh of
+  the catalogue that leaves the images a person chose and whatever an
+  answer does not tell, and the library through its routes on real rows:
+  the list a person gets, a delete by the owner, another person's title
+  answered like one that is not there and left unchanged, the Undo of a
+  move and of an add, a bulk move. TMDb is replaced at `fetch`, so the
+  app's own client and mappers run. Run it when `getOrCreateMediaItem`,
+  `refreshMediaItem`, `persistMovieCollection`, `setMovieSearchCache`, a
+  route under `app/api/movies` or the `MediaItem` / `UserMedia` models
+  change;
 - `__tests__/postgres/session-revocation-postgres.test.ts` - a session
   that was ended, through the real `getServerSession(authOptions)`:
   the same cookie is refused by a library route after one session is

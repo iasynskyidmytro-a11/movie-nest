@@ -1,3 +1,4 @@
+import { isImagePath, readList } from '@/lib/tmdb-answer';
 import type { TmdbImage } from '@/types/tmdb';
 
 // The slim shape of a TMDb image, as persisted in `postersJson` (MediaItem and
@@ -21,10 +22,14 @@ export type SlimPoster = {
   rgb?:        [number, number, number];
 };
 
-export function transformPosters(raw: TmdbImage[] | null | undefined): SlimPoster[] {
-  const arr = Array.isArray(raw) ? raw : [];
-  return arr
-    .filter((p): p is TmdbImage & { file_path: string } => typeof p?.file_path === 'string')
+function hasFile(image: TmdbImage | null | undefined): image is TmdbImage & { file_path: string } {
+  return isImagePath(image?.file_path);
+}
+
+// Throws `UnreadableTmdbAnswerError` when the list is missing or an image in it
+// has no file (`readList`); `what` names the list in the message.
+export function transformPosters(what: string, raw: TmdbImage[] | null | undefined): SlimPoster[] {
+  return [...readList(what, raw, hasFile)]
     .sort((a, b) => {
       const va = a.vote_average ?? 0;
       const vb = b.vote_average ?? 0;

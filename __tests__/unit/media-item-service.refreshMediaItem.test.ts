@@ -37,6 +37,10 @@ const VALID_MOVIE_DETAILS = {
   id: 550,
   title: 'Fight Club',
   release_date: '1999-10-15',
+  poster_path: '/poster.jpg',
+  backdrop_path: '/backdrop.jpg',
+  vote_average: 8.4,
+  vote_count: 30_000,
   credits: { cast: [], crew: [] },
   production_companies: [],
   spoken_languages: [],
@@ -47,6 +51,10 @@ const VALID_TV_DETAILS = {
   id: 1399,
   name: 'Game of Thrones',
   first_air_date: '2011-04-17',
+  poster_path: '/poster.jpg',
+  backdrop_path: '/backdrop.jpg',
+  vote_average: 8.4,
+  vote_count: 25_000,
   aggregate_credits: { cast: [], crew: [] },
   created_by: [],
   production_companies: [],
@@ -56,7 +64,7 @@ const VALID_TV_DETAILS = {
 };
 const VALID_VIDEOS = { id: 550, results: [] };
 const TRAILER_FIELDS = ['trailerSite', 'trailerKey', 'trailerType', 'trailerName', 'trailerOfficial', 'trailerPublishedAt'];
-const VALID_IMAGES = { posters: [] };
+const VALID_IMAGES = { id: 550, posters: [{ file_path: '/new.jpg', iso_639_1: 'en' }] };
 
 /** The stored row of the film as `refreshMediaItem` finds it. */
 const movieRow = (over: Partial<MediaItem> = {}): Partial<MediaItem> =>
@@ -115,12 +123,17 @@ describe('refreshMediaItem', () => {
       });
       vi.mocked(getTVDetails).mockResolvedValue(VALID_TV_DETAILS);
       vi.mocked(getTVVideos).mockResolvedValue({ id: 1399, results: [] });
+      vi.mocked(fetchMediaImages).mockResolvedValue({ ...VALID_IMAGES, id: 1399 });
 
       await refreshMediaItem(1399, 'tv');
 
       expect(getTVDetails).toHaveBeenCalledWith(1399);
       expect(getTVVideos).toHaveBeenCalledWith(1399);
       expect(getMovieDetails).not.toHaveBeenCalled();
+      expect(writtenData()).toMatchObject({
+        posterPath: '/poster.jpg', backdropPath: '/backdrop.jpg', tmdbRating: 8.4, tmdbVoteCount: 25_000,
+        postersJson: [expect.objectContaining({ filePath: '/new.jpg' })], tmdbSyncedAt: expect.any(Date),
+      });
     });
   });
 
@@ -264,6 +277,86 @@ describe('refreshMediaItem', () => {
       for (const field of [...TRAILER_FIELDS, 'tmdbSyncedAt']) expect(data, field).not.toHaveProperty(field);
       // The rest of the refresh goes through.
       expect(data).toMatchObject({ releaseDate: '1999-10-15', postersSyncedAt: expect.any(Date) });
+      expect(warned).toBe(1);
+    });
+  });
+
+  describe('the list of posters', () => {
+    const POSTER = { file_path: '/new.jpg', iso_639_1: 'en' };
+
+    it('an empty list is an answer: it is stored, with a new date', async () => {
+      vi.mocked(fetchMediaImages).mockResolvedValue({ id: 550, posters: [] });
+
+      await refreshMediaItem(550, 'movie');
+
+      expect(writtenData()).toMatchObject({ postersJson: [], postersSyncedAt: expect.any(Date) });
+    });
+
+    it.each([
+      ['the images of another title',            { id: 551, posters: [POSTER] }],
+      ['no list',                                { id: 550 }],
+      ['a list that is not one',                 { id: 550, posters: {} }],
+      ['an image without a file, no other',      { id: 550, posters: [{ iso_639_1: 'en' }] }],
+      ['an image without a file after a good one', { id: 550, posters: [POSTER, { iso_639_1: 'en' }] }],
+      ['null before a good one',                 { id: 550, posters: [null, POSTER] }],
+      ['null',                                   null],
+    ])('stays with its date when the answer does not tell, and the rest is refreshed: %s', async (_what, answer) => {
+      vi.mocked(fetchMediaImages).mockResolvedValue(answer as never);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const result = await refreshMediaItem(550, 'movie');
+
+      const warned = warnSpy.mock.calls.length;
+      warnSpy.mockRestore();
+      expect(result).toBe('updated');
+      const data = writtenData();
+      for (const field of ['postersJson', 'postersSyncedAt']) expect(data, field).not.toHaveProperty(field);
+      // The posters have a date of their own, so the title's moves.
+      expect(data).toMatchObject({ posterPath: '/poster.jpg', tmdbSyncedAt: expect.any(Date) });
+      expect(warned).toBe(1);
+    });
+  });
+
+  describe('the poster, the backdrop and the votes in the details', () => {
+    const COLUMNS = { posterPath: '/poster.jpg', backdropPath: '/backdrop.jpg', tmdbRating: 8.4, tmdbVoteCount: 30_000 };
+    const VOTES: Array<keyof typeof COLUMNS> = ['tmdbRating', 'tmdbVoteCount'];
+
+    it('no image and no vote are answers: they are stored, and the date moves', async () => {
+      vi.mocked(getMovieDetails).mockResolvedValue({ ...VALID_MOVIE_DETAILS, poster_path: null, backdrop_path: null, vote_average: 0, vote_count: 0 });
+
+      await refreshMediaItem(550, 'movie');
+
+      expect(writtenData()).toMatchObject({ posterPath: null, backdropPath: null, tmdbRating: 0, tmdbVoteCount: 0, tmdbSyncedAt: expect.any(Date) });
+    });
+
+    it.each<[string, object, Array<keyof typeof COLUMNS>]>([
+      ['no poster',                { poster_path: undefined },   ['posterPath']],
+      ['a poster that is no path', { poster_path: 7 },           ['posterPath']],
+      ['an empty path',            { poster_path: '' },          ['posterPath']],
+      ['no backdrop',              { backdrop_path: undefined }, ['backdropPath']],
+      ['no rating',                { vote_average: undefined },  VOTES],
+      ['a rating of null',         { vote_average: null },       VOTES],
+      ['a rating that is text',    { vote_average: '8.4' },      VOTES],
+      ['a rating above 10',        { vote_average: 84 },         VOTES],
+      ['a rating below 0',         { vote_average: -1 },         VOTES],
+      ['a rating that is NaN',     { vote_average: NaN },        VOTES],
+      ['no number of votes',       { vote_count: undefined },    VOTES],
+      ['a negative number',        { vote_count: -1 },           VOTES],
+      ['a part of a vote',         { vote_count: 10.5 },         VOTES],
+      ['an endless number',        { vote_count: Infinity },     VOTES],
+    ])('what the answer does not tell stays, with the date of the last full reading: %s', async (_what, change, kept) => {
+      vi.mocked(getMovieDetails).mockResolvedValue({ ...VALID_MOVIE_DETAILS, ...change });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const result = await refreshMediaItem(550, 'movie');
+
+      const warned = warnSpy.mock.calls.length;
+      warnSpy.mockRestore();
+      expect(result).toBe('updated');
+      const data = writtenData();
+      for (const field of [...kept, 'tmdbSyncedAt']) expect(data, field).not.toHaveProperty(field);
+      const told = Object.fromEntries(Object.entries(COLUMNS).filter(([column]) => !kept.includes(column as keyof typeof COLUMNS)));
+      expect(data).toMatchObject({ ...told, releaseDate: '1999-10-15', postersSyncedAt: expect.any(Date) });
       expect(warned).toBe(1);
     });
   });

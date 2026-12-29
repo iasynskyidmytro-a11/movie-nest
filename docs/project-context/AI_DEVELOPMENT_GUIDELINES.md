@@ -371,12 +371,25 @@ must not duplicate `PersonCredit` or `Account`, must not corrupt
   `runTmdbInBackground(main)`; code of the site never does. The reasons:
   `docs/ARCHITECTURE_DECISIONS.md`, "TMDb client".
 
-### Enrichment merge rules
+### Enrichment and full refresh
+
+**Enrichment** fills what is empty in a row that exists
+(`enrichExistingMediaItem`):
 
 - Don't overwrite populated `MediaItem` / `Person` fields with partial
   upstream data.
 - Null upstream values must never replace populated fields.
 - Don't downgrade higher-quality cached values.
+
+**A full refresh** (`refreshMediaItem`, `getCollectionWithRefresh`) writes
+TMDb's answer over the stored row, and there "none" is an answer: an explicit
+`null` or an empty list replaces what is stored. A field or a list that is
+missing or malformed is no answer. For which data the two are told apart, and
+what happens then: `DATABASE.md`, "An answer that does not tell never takes the
+place of what is stored".
+
+**Both:**
+
 - Don't reorder stable credit lists.
 - Update denormalized credit strings (`MediaItem.director/writer/actors`)
   in lockstep with `PersonCredit` rows. The single source for

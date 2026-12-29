@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// The two loaders of lib/media-item-service.ts that read TMDb through a
-// column of the MediaItem row: getPostersForMediaItem and
-// getWatchProvidersForMediaItem. Both follow one pattern - serve the stored
-// value while it is younger than the time limit, otherwise ask TMDb and store
-// the answer; a 404 is stored as "nothing", any other failure is thrown on.
-// The cases they share run for both from the LOADERS table; what only one of
-// them does comes after it.
+// Loaders of lib/media-item-service.ts that read TMDb through a column of the
+// MediaItem row: getPostersForMediaItem and getWatchProvidersForMediaItem.
+// Both follow one pattern - serve the stored value while it is younger than
+// the time limit, otherwise ask TMDb and store the answer; a 404 is stored as
+// "nothing", any other failure is thrown on. The cases they share run for both
+// from the LOADERS table; what only one of them does comes after it, and last
+// what the posters and the frames make of an answer that cannot be read.
 
 vi.mock('@/lib/prisma', () => ({
   prisma: { mediaItem: { findUnique: vi.fn(), update: vi.fn() } },
@@ -26,7 +26,7 @@ vi.mock('@/lib/tmdb-image', () => ({
 }));
 
 import type { MediaItem } from '@prisma/client';
-import { getPostersForMediaItem, getWatchProvidersForMediaItem } from '@/lib/media-item-service';
+import { getBackdropsForMediaItem, getPostersForMediaItem, getWatchProvidersForMediaItem } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { fetchMediaImages, fetchWatchProviders, TmdbHttpError, TmdbTimeoutError } from '@/lib/tmdb';
 
@@ -37,12 +37,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
 const TMDB_IMAGES = {
+  id: 550,
   posters: [
     { file_path: '/a.jpg', iso_639_1: 'en', width: 800, height: 1200, vote_average: 7.5, vote_count: 100 },
     { file_path: '/b.jpg', iso_639_1: 'fr', width: 800, height: 1200, vote_average: 8.5, vote_count: 50 },
     { file_path: '/c.jpg', iso_639_1: null, width: 800, height: 1200, vote_average: 7.5, vote_count: 200 },
-    // Left out of the result: it has no file_path.
-    { iso_639_1: 'de', vote_average: 9.0 },
   ],
 };
 
@@ -153,9 +152,9 @@ describe.each(LOADERS)('$name', ({
     findUnique.mockResolvedValue(null);
     askTmdb.mockResolvedValue(tmdbAnswer);
 
-    const out = await load(99999, 'movie');
+    const out = await load(550, 'movie');
 
-    expect(askTmdb).toHaveBeenCalledWith(99999, 'movie');
+    expect(askTmdb).toHaveBeenCalledWith(550, 'movie');
     expect(update).not.toHaveBeenCalled();
     expectTmdbAnswer(out);
   });
@@ -174,10 +173,10 @@ describe.each(LOADERS)('$name', ({
     findUnique.mockResolvedValue(rowWith(null, null));
     askTmdb.mockResolvedValue(tmdbAnswer);
 
-    await load(1399, 'tv');
+    await load(550, 'tv');
 
-    expect(askTmdb).toHaveBeenCalledWith(1399, 'tv');
-    expect(written().where).toEqual({ tmdbId_mediaType: { tmdbId: 1399, mediaType: 'tv' } });
+    expect(askTmdb).toHaveBeenCalledWith(550, 'tv');
+    expect(written().where).toEqual({ tmdbId_mediaType: { tmdbId: 550, mediaType: 'tv' } });
   });
 
   // TMDb's own error class with a status: only a 404 is an answer ("nothing
@@ -261,7 +260,7 @@ describe.each(LOADERS)('$name', ({
 describe('getPostersForMediaItem - posters only', () => {
   it('returns empty list when TMDb returns empty posters', async () => {
     findUnique.mockResolvedValue({ postersJson: null, postersSyncedAt: null });
-    vi.mocked(fetchMediaImages).mockResolvedValue({ posters: [] });
+    vi.mocked(fetchMediaImages).mockResolvedValue({ id: 550, posters: [] });
 
     const out = await getPostersForMediaItem(550, 'movie');
 
@@ -286,5 +285,74 @@ describe('getPostersForMediaItem - posters only', () => {
 
     expect(fetchMediaImages).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe.each([
+  { list: 'posters',   load: getPostersForMediaItem,   jsonColumn: 'postersJson',   syncedAtColumn: 'postersSyncedAt' },
+  { list: 'backdrops', load: getBackdropsForMediaItem, jsonColumn: 'backdropsJson', syncedAtColumn: 'backdropsSyncedAt' },
+])('the $list of a title, past their time limit', ({ list, load, jsonColumn, syncedAtColumn }) => {
+  const IMAGE  = { file_path: '/new.jpg', iso_639_1: null };
+  const STORED = [{ filePath: '/stored.jpg', iso639_1: null, width: 1, height: 1, voteAverage: 8, voteCount: 9 }];
+  const rowWith = (value: unknown, syncedAt: Date | null) =>
+    ({ [jsonColumn]: value, [syncedAtColumn]: syncedAt }) as Partial<MediaItem>;
+  const tmdbAnswers = (answer: unknown) => vi.mocked(fetchMediaImages).mockResolvedValue(answer as never);
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['null',                                       null],
+    ['the images of another title',                { id: 551, [list]: [IMAGE] }],
+    ['no id',                                      { [list]: [IMAGE] }],
+    ['no list',                                    { id: 550 }],
+    ['a list that is not one',                     { id: 550, [list]: {} }],
+    ['an image without a file, no other',          { id: 550, [list]: [{ iso_639_1: null }] }],
+    ['an image without a file beside a good one',  { id: 550, [list]: [IMAGE, { iso_639_1: null }] }],
+  ])('an answer that does not tell: the stored list is returned and nothing is written - %s', async (_what, answer) => {
+    findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
+    tmdbAnswers(answer);
+
+    expect(await load(550, 'movie')).toEqual(STORED);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a body that is not JSON: the stored list is returned as well, and nothing is written', async () => {
+    findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
+    vi.mocked(fetchMediaImages).mockRejectedValue(new SyntaxError('Unexpected token <'));
+
+    expect(await load(550, 'movie')).toEqual(STORED);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('an empty list that was read before counts as stored', async () => {
+    findUnique.mockResolvedValue(rowWith([], daysAgo(160)));
+    tmdbAnswers({ id: 550 });
+
+    expect(await load(550, 'movie')).toEqual([]);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a list that was never read', rowWith(null, null)],
+    ['no row in the catalogue',    null],
+  ])('%s: an answer that does not tell is a failure, not an empty list', async (_what, row) => {
+    findUnique.mockResolvedValue(row);
+    tmdbAnswers({ id: 550, [list]: [IMAGE, null] });
+
+    await expect(load(550, 'movie')).rejects.toThrow(`TMDb answer cannot be read: ${list} of movie 550`);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('an empty list is an answer: it takes the place of the stored one, with a new date', async () => {
+    findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
+    tmdbAnswers({ id: 550, [list]: [] });
+
+    expect(await load(550, 'movie')).toEqual([]);
+    expect(update.mock.calls[0][0].data).toEqual({ [jsonColumn]: [], [syncedAtColumn]: expect.any(Date) });
   });
 });

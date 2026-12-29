@@ -11,6 +11,9 @@ import { startBrowserRequests, signIn, send, answer, at } from "../helpers/signe
  * moment, and what the app answers then. A pretend database cannot show it -
  * there the test itself decides which request is refused.
  *
+ * Then a refresh of the catalogue: what it leaves of the rows when TMDb's
+ * answer cannot be read, and of the images a person chose in any case.
+ *
  * Then the library through its API, on rows: the list a person gets, a
  * delete, a title that only another person has, what "Undo" sends after a
  * move or an add, and a bulk move. Whose rows a request reaches is decided by
@@ -34,7 +37,7 @@ vi.mock("@/lib/env", () => ({
     clientIpConfig:  () => ({ trust: "none" }),
 }));
 
-import { buildMovieSearchCacheKey, getOrCreateMediaItem, setMovieSearchCache } from "@/lib/media-item-service";
+import { buildMovieSearchCacheKey, getOrCreateMediaItem, refreshMediaItem, setMovieSearchCache } from "@/lib/media-item-service";
 import { getCollectionWithRefresh } from "@/lib/movie-collection-service";
 import { GET as readLibrary, POST as addToLibrary } from "@/app/api/movies/route";
 import { GET as readTitle, PATCH as changeTitle, DELETE as removeTitle } from "@/app/api/movies/[id]/route";
@@ -58,17 +61,26 @@ const DAY = 24 * 60 * 60 * 1000;
 const LONG_AGO = new Date(Date.now() - 40 * DAY);
 const NOT_THERE = { status: 404, body: { error: "Not found" } };
 
-const TMDB: Record<string, unknown> = {
-    [`/3/movie/${ID}`]: {
-        id: ID, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
-        release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21,
-        runtime: 93, genres: [{ id: 80, name: "Crime" }], original_language: "en", belongs_to_collection: null,
-        external_ids: { imdb_id: "tt0000001" },
-        credits: {
-            crew: [{ id: PEOPLE[0], name: "Dana Director", job: "Director", department: "Directing", credit_id: "few-options-director", profile_path: null }],
-            cast: [{ id: PEOPLE[1], name: "Lee Lead", character: "Frank", credit_id: "few-options-cast", profile_path: null }],
-        },
+const FILM_DETAILS = {
+    id: ID, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
+    release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21,
+    runtime: 93, genres: [{ id: 80, name: "Crime" }], original_language: "en", belongs_to_collection: null,
+    external_ids: { imdb_id: "tt0000001" },
+    credits: {
+        crew: [{ id: PEOPLE[0], name: "Dana Director", job: "Director", department: "Directing", credit_id: "few-options-director", profile_path: null }],
+        cast: [{ id: PEOPLE[1], name: "Lee Lead", character: "Frank", credit_id: "few-options-cast", profile_path: null }],
     },
+};
+const FILM_IMAGES = { id: ID, posters: [{ file_path: "/few-options.jpg", iso_639_1: "en" }], backdrops: [] };
+const FRANCHISE = {
+    id: FRANCHISE_ID, name: "Few Options Collection", poster_path: "/few-options-collection.jpg", backdrop_path: null,
+    parts: [{ id: ID, title: "Few Options", release_date: "2011-03-25", poster_path: "/few-options.jpg", vote_average: 5.6, vote_count: 21 }],
+    images: { posters: [{ file_path: "/few-options-collection.jpg", iso_639_1: "en" }] },
+};
+
+const TMDB: Record<string, unknown> = {
+    [`/3/movie/${ID}`]: FILM_DETAILS,
+    [`/3/movie/${ID}/images`]: FILM_IMAGES,
     [`/3/movie/${ID}/videos`]: {
         id: ID,
         results: [{ key: "few-options-trailer", site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", iso_639_1: "en", published_at: "2011-02-01T00:00:00.000Z" }],
@@ -83,14 +95,16 @@ const TMDB: Record<string, unknown> = {
         aggregate_credits: { cast: [{ id: PEOPLE[3], name: "Sam Second", roles: [{ credit_id: "chernobyl-cast", character: "Valery" }], profile_path: null }] },
     },
     [`/3/tv/${ID}/videos`]: { id: ID, results: [] },
-    [`/3/collection/${FRANCHISE_ID}`]: { id: FRANCHISE_ID, name: "Few Options Collection", parts: [{ id: ID, title: "Few Options", release_date: "2011-03-25" }] },
+    [`/3/collection/${FRANCHISE_ID}`]: FRANCHISE,
 };
+/** What TMDb answers instead, for the rest of a test. */
+let changedAnswers: Record<string, unknown> = {};
 
 /** TMDb, as far as this file goes: the answers above, "no such title" for the rest. */
 async function tmdb(input: RequestInfo | URL): Promise<Response> {
     const url = new URL(String(input));
     if (url.hostname !== "api.themoviedb.org") throw new Error(`a test tried to reach ${url.hostname}`);
-    const answer = TMDB[url.pathname];
+    const answer = changedAnswers[url.pathname] ?? TMDB[url.pathname];
     return answer
         ? Response.json(answer)
         : Response.json({ success: false, status_code: 34, status_message: "The resource you requested could not be found." }, { status: 404 });
@@ -168,6 +182,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
     }, 180_000);
 
     afterEach(async () => {
+        changedAnswers = {};
         await removeCatalogue();
         errors.mockClear();
     });
@@ -236,6 +251,60 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
             await expect(db.raw.mediaItem.create({ data: { tmdbId: ID, mediaType, title: "a second row" } }))
                 .rejects.toMatchObject({ code: "P2002" });
         }
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── a refresh of the catalogue ───────────────────────────────────────────
+
+    it("a refresh keeps the images a person chose; an answer that cannot be read keeps the title and the franchise too, and one that says 'none' is stored", async () => {
+        const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const ann = await signedIn("chosen-images");
+        await add(ann, FILM);
+        await change(ann, FILM, { posterPathOverride: "/chosen.jpg", backdropPathOverride: "/chosen-frame.jpg" });
+        const refresh = async () => {
+            expect(await refreshMediaItem(ID, "movie")).toBe("updated");
+            return getCollectionWithRefresh(FRANCHISE_ID, { forceRefresh: true });
+        };
+        const catalogue = async () => ({
+            // The rest of the title is written each time, and moves `updatedAt`.
+            title:     { ...(await titles())[0], updatedAt: null },
+            franchise: await db.raw.movieCollection.findUniqueOrThrow({ where: { id: FRANCHISE_ID } }),
+        });
+        await refresh();
+        await db.raw.userMovieCollection.create({ data: { userId: ann.id, collectionId: FRANCHISE_ID, posterPathOverride: "/chosen-franchise.jpg" } });
+        const chosen = async () => ({
+            title:     (await rowsOf(ann))[FILM],
+            franchise: await db.raw.userMovieCollection.findMany({ where: { userId: ann.id } }),
+        });
+        const chosenBefore = await chosen();
+        const before = await catalogue();
+        expect(chosenBefore.title).toMatchObject({ posterPathOverride: "/chosen.jpg", backdropPathOverride: "/chosen-frame.jpg" });
+        expect(before.title).toMatchObject({ posterPath: "/few-options.jpg", tmdbRating: 5.6, tmdbVoteCount: 21, postersJson: [{ filePath: "/few-options.jpg" }] });
+        expect(before.franchise).toMatchObject({ weightedRating: 5.6, totalVoteCount: 21, partsJson: [{ tmdbId: ID }], postersJson: [{ filePath: "/few-options-collection.jpg" }] });
+
+        changedAnswers = {
+            [`/3/movie/${ID}`]:                { ...FILM_DETAILS, poster_path: undefined, vote_count: -1 },
+            [`/3/movie/${ID}/images`]:         { ...FILM_IMAGES, posters: [...FILM_IMAGES.posters, null] },
+            [`/3/collection/${FRANCHISE_ID}`]: { ...FRANCHISE, parts: [...FRANCHISE.parts, { id: OTHER_ID }] },
+        };
+        expect(await refresh()).toMatchObject({ kind: "live", outcome: "kept", row: before.franchise });
+        expect(await catalogue()).toEqual(before);
+        expect(await chosen()).toEqual(chosenBefore);
+
+        changedAnswers = {
+            [`/3/movie/${ID}`]:                { ...FILM_DETAILS, poster_path: null, vote_average: 0, vote_count: 0 },
+            [`/3/movie/${ID}/images`]:         { ...FILM_IMAGES, posters: [] },
+            [`/3/collection/${FRANCHISE_ID}`]: { ...FRANCHISE, poster_path: null, parts: [], images: { posters: [] } },
+        };
+        expect(await refresh()).toMatchObject({ kind: "live", outcome: "updated" });
+        const after = await catalogue();
+        expect(after.title).toMatchObject({ posterPath: null, tmdbRating: 0, tmdbVoteCount: 0, postersJson: [] });
+        expect(after.franchise).toMatchObject({ posterPath: null, weightedRating: null, totalVoteCount: null, partsJson: [], postersJson: [] });
+        expect(after.title.tmdbSyncedAt!.getTime()).toBeGreaterThan(before.title.tmdbSyncedAt!.getTime());
+        expect(after.franchise.syncedAt.getTime()).toBeGreaterThan(before.franchise.syncedAt.getTime());
+        expect(await chosen()).toEqual(chosenBefore);
+
+        warnings.mockRestore();
         expect(errors).not.toHaveBeenCalled();
     });
 

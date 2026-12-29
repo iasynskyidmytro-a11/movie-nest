@@ -312,7 +312,10 @@ Every surface that adds or moves a title goes through
 - **The sub-resources of a title** (posters, backdrops, recommendations,
   "where to watch") never create a `MediaItem`: their caches are columns
   of an existing row, and for a title with no row the data is fetched
-  from TMDb and not stored. A TMDb 404 is cached as an empty answer.
+  from TMDb and not stored. A TMDb 404 is cached as an empty answer. Posters
+  and backdrops that TMDb sends malformed are answered from the stored list,
+  or with `502` when there is none; the same holds for the posters of a
+  franchise.
 - **Library status on catalog items.** Lists that carry it use each
   item's own media type, drop items whose `MediaItem` is soft-deleted,
   and `inLibrary` means "in the library and not in Wishlist".
@@ -338,8 +341,11 @@ Every surface that adds or moves a title goes through
 - **A franchise** (`GET /api/collections/[id]`): `parts` are the
   released films, `upcomingParts` the rest. One with fewer than two
   released films is still a `200` - callers decide by `parts.length >=
-  2`. A soft-deleted and a hidden collection are both `404`. Its poster
-  list is never fetched from TMDb for a collection that is not cached.
+  2`. While TMDb's answer cannot be read, the stored franchise is returned,
+  or `502` when there is none. A hidden collection is `404`, and so is a
+  soft-deleted one; only when TMDb is asked for it again (30 days after its
+  404) and gives no usable answer, it is `502`. Its poster list is never
+  fetched from TMDb for a collection that is not cached.
 - **Trending**: the client owns the refresh - it keeps the answer in
   `localStorage` and asks again only when the user presses Update (at
   most once per 12 h); the server keeps the list in memory for 6 hours. If one of the two TMDb pages fails the request is

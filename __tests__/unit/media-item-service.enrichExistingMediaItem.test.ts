@@ -97,6 +97,37 @@ describe('enrichExistingMediaItem', () => {
     expect(data).not.toHaveProperty('tmdbSyncedAt');
   });
 
+  it('an answer with a rating and no readable number of votes fills neither', async () => {
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting());
+    vi.mocked(getMovieDetails).mockResolvedValue({ ...TMDB_DETAILS, vote_count: undefined });
+
+    expect(await enrichExistingMediaItem(100, 'movie')).toBe('updated');
+
+    const { data } = vi.mocked(prisma.mediaItem.update).mock.calls[0][0];
+    expect(data).toMatchObject({ runtime: '120 min' });
+    for (const field of ['tmdbRating', 'tmdbVoteCount']) expect(data, field).not.toHaveProperty(field);
+  });
+
+  it.each([
+    ['a rating without a number of votes', { tmdbRating: 8 }],
+    ['a number of votes without a rating', { tmdbVoteCount: 999 }],
+  ])('%s is not made a pair out of two answers: it stays as it is, the other empty fields are filled', async (_what, half) => {
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting(half));
+
+    expect(await enrichExistingMediaItem(100, 'movie')).toBe('updated');
+
+    expect(vi.mocked(prisma.mediaItem.update).mock.calls[0][0].data).toEqual({ revenue: 5_000_000n, budget: 1_000_000n, runtime: '120 min' });
+  });
+
+  it('nobody has voted yet: 0 and 0 fill the empty pair', async () => {
+    vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting());
+    vi.mocked(getMovieDetails).mockResolvedValue({ ...TMDB_DETAILS, vote_average: 0, vote_count: 0 });
+
+    expect(await enrichExistingMediaItem(100, 'movie')).toBe('updated');
+
+    expect(vi.mocked(prisma.mediaItem.update).mock.calls[0][0].data).toMatchObject({ tmdbRating: 0, tmdbVoteCount: 0 });
+  });
+
   it('details of another title: throws and writes nothing', async () => {
     vi.mocked(prisma.mediaItem.findUnique, { partial: true }).mockResolvedValue(makeExisting());
     vi.mocked(getMovieDetails).mockResolvedValue({ ...TMDB_DETAILS, id: 101 });

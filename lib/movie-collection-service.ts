@@ -1,9 +1,17 @@
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
-import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
+import {
+  assertAnswerIsFor,
+  assertHasName,
+  hasVotes,
+  isImagePathOrNone,
+  isUnreadableAnswer,
+  readList,
+  UnreadableTmdbAnswerError,
+} from '@/lib/tmdb-answer';
 import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
 import { Prisma, type MovieCollection } from '@prisma/client';
-import type { TmdbCollection } from '@/types/tmdb';
+import type { TmdbCollection, TmdbCollectionPart } from '@/types/tmdb';
 
 // Slim part shape stored in `MovieCollection.partsJson` (design:
 // docs/project-context/DATABASE.md, "`MovieCollection` and `UserMovieCollection`").
@@ -19,8 +27,8 @@ export type MovieCollectionPart = {
 // 30 days stays fresh without hammering TMDb.
 export const COLLECTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-// TMDb release_date is always YYYY-MM-DD when present; the regex keeps the
-// `<= today` string comparison safe from an older row with a malformed value.
+// The form of a release date. It keeps the `<= today` string comparison safe from
+// a stored value of another form, and is the first half of `isCalendarDate`.
 const RELEASE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // True iff the part has a well-formed release date of today or earlier
@@ -161,40 +169,63 @@ function pickBestImage(images: unknown, fallback: string | null): string | null 
   return bestPath ?? fallback;
 }
 
+const partName = (part: TmdbCollectionPart) => part.title ?? part.name;
+
+type ReadablePart = TmdbCollectionPart & {
+  id:           number;
+  release_date: string;
+  poster_path:  string | null;
+  vote_average: number;
+  vote_count:   number;
+};
+
+// Whether the day exists. The form alone lets "0000-00-00" and "2005-02-30" pass,
+// and `Date` makes 2 March of the latter instead of refusing it.
+function isCalendarDate(date: string): boolean {
+  if (!RELEASE_DATE_RE.test(date)) return false;
+  const day = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
+}
+
+// An empty date is taken for a film without one. A part with no date field is not:
+// read as such a film, it would take the date that is stored.
+function isReadablePart(part: TmdbCollectionPart | null | undefined): part is ReadablePart {
+  if (part == null || typeof part.id !== 'number' || !Number.isInteger(part.id) || part.id <= 0) return false;
+  const name = partName(part);
+  if (typeof name !== 'string' || name.trim() === '') return false;
+  const date = part.release_date;
+  if (typeof date !== 'string' || (date !== '' && !isCalendarDate(date))) return false;
+  return isImagePathOrNone(part.poster_path) && hasVotes(part);
+}
+
 // Maps a raw TMDb /collection/{id} response to the `MovieCollection` row
-// with a chronological parts list. An answer about another collection or
-// without a name throws; malformed parts are dropped. Used only through
+// with a chronological parts list. Throws `UnreadableTmdbAnswerError` for an
+// answer about another collection or without a name, and for one whose images
+// or parts cannot be read in full: the row has one date for all of them, so it
+// is written from a whole answer or not at all. Used only through
 // `getCollectionWithRefresh` below.
 export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbCollection): MappedCollectionRow {
   assertAnswerIsFor('collection', collectionId, tmdb);
   assertHasName('collection', collectionId, tmdb.name);
+  if (!isImagePathOrNone(tmdb.poster_path) || !isImagePathOrNone(tmdb.backdrop_path)) {
+    throw new UnreadableTmdbAnswerError(`TMDb answer cannot be read: poster or backdrop of collection ${collectionId}`);
+  }
+  // Every language, for the poster picker.
+  const posters: SlimPoster[] = transformPosters(`posters of collection ${collectionId}`, tmdb.images?.posters);
   // Adult parts are dropped before the list, rating and vote count are
   // built: the app never shows them (its TMDb searches use
   // include_adult=false), and an all-adult collection ends with no parts,
   // so the >= 2 released-parts rule keeps it off every franchise surface.
   // A part without the `adult` field counts as not adult.
-  const rawParts = (Array.isArray(tmdb.parts) ? tmdb.parts : []).filter(
-    (p) => !(p && typeof p === 'object' && p.adult === true),
-  );
-  const parts: MovieCollectionPart[] = rawParts.flatMap(
-    (p): MovieCollectionPart[] => {
-      if (!p || typeof p !== 'object') return [];
-      if (typeof p.id !== 'number') return [];
-      if (typeof p.title !== 'string') return [];
-      return [
-        {
-          tmdbId:      p.id,
-          title:       p.title,
-          releaseDate:
-            typeof p.release_date === 'string' && p.release_date.length > 0
-              ? p.release_date
-              : null,
-          posterPath:  typeof p.poster_path === 'string' ? p.poster_path : null,
-          voteAverage: typeof p.vote_average === 'number' ? p.vote_average : null,
-        },
-      ];
-    },
-  );
+  const rawParts = readList(`parts of collection ${collectionId}`, tmdb.parts, isReadablePart)
+    .filter((p) => p.adult !== true);
+  const parts = rawParts.map((p): MovieCollectionPart => ({
+    tmdbId:      p.id,
+    title:       partName(p) as string,
+    releaseDate: p.release_date || null,
+    posterPath:  p.poster_path,
+    voteAverage: p.vote_average,
+  }));
   // Chronological order — natural watch order for a franchise. Missing
   // releaseDate sorts to the end so unreleased entries don't sit at the top.
   parts.sort((a, b) => {
@@ -207,15 +238,12 @@ export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbColl
   // TMDb's default `poster_path` is often weaker than the best-voted image in
   // `images.posters` (appended to the /collection call, see lib/tmdb.ts), so
   // it is only the fallback. The backdrop stays TMDb's default.
-  const defaultPosterPath  = typeof tmdb.poster_path === 'string' ? tmdb.poster_path : null;
-  const bestPosterPath     = pickBestImage(tmdb.images?.posters, defaultPosterPath);
-  // Every language, for the poster picker.
-  const posters: SlimPoster[] = transformPosters(tmdb.images?.posters);
+  const bestPosterPath = pickBestImage(tmdb.images?.posters, tmdb.poster_path);
   return {
     name:           tmdb.name,
     overview:       typeof tmdb.overview === 'string' ? tmdb.overview : null,
     posterPath:     bestPosterPath,
-    backdropPath:   typeof tmdb.backdrop_path === 'string' ? tmdb.backdrop_path : null,
+    backdropPath:   tmdb.backdrop_path,
     partsJson:      parts,
     // Both from the RAW parts (slim partsJson drops voteCount): weightedRating
     // over all parts, totalVoteCount over released parts only.
@@ -308,7 +336,9 @@ export type CollectionRefreshResult =
   | {
       kind:    'live';
       row:     MovieCollection;
-      outcome: 'cached_fresh' | 'unchanged' | 'updated' | 'created';
+      // 'kept': TMDb's answer could not be read, nothing was written. The row
+      // is the stored one with its old date, so the next read asks again.
+      outcome: 'cached_fresh' | 'unchanged' | 'updated' | 'created' | 'kept';
     }
   | {
       kind:    'soft_deleted';
@@ -339,6 +369,9 @@ export interface GetCollectionWithRefreshOptions {
 // Throws on TMDb non-404 errors (5xx, network) and Prisma errors; the caller
 // decides: the route answers 502, the lazy fetch in
 // lib/media-item-service.ts logs and moves on, the backfill counts a failure.
+// An answer that is about something else, is not JSON or cannot be read in full
+// writes nothing: a live row is returned as it is ('kept'), a franchise without
+// a row or a soft-deleted one throws.
 //
 // Race-safe: the Postgres upsert (ON CONFLICT) makes two concurrent calls for
 // one id converge on one row instead of a UNIQUE violation.
@@ -391,6 +424,10 @@ export async function getCollectionWithRefresh(
       // tombstone — pollutes the table with rows for ids no one ever
       // legitimately cached.
       return { kind: 'not_found', outcome: 'no_row_404' };
+    }
+    if (isUnreadableAnswer(err) && existing && !existing.tmdbDeletedAt) {
+      console.warn(`[movie-collection] ${err.message} - keeping the stored franchise and its date`);
+      return { kind: 'live', row: existing, outcome: 'kept' };
     }
     throw err;
   }

@@ -14,7 +14,14 @@ import {
   TmdbHttpError,
   type TrailerMeta,
 } from '@/lib/tmdb';
-import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
+import {
+  assertAnswerIsFor,
+  assertHasName,
+  hasVotes,
+  isImagePathOrNone,
+  isUnreadableAnswer,
+  UnreadableTmdbAnswerError,
+} from '@/lib/tmdb-answer';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { addPosterFingerprints } from '@/lib/poster-fingerprint';
 import {
@@ -30,6 +37,7 @@ import type { CollectionJson } from '@/types/movie';
 import type { SlimRecommendation } from '@/types/recommendations';
 import type {
   TmdbBelongsToCollection,
+  TmdbImages,
   TmdbList,
   TmdbListItem,
   TmdbMovieDetails,
@@ -138,6 +146,20 @@ export function isTVDetails(
   return isSeries;
 }
 
+// The two images of a title, its rating with the number of votes, and the date
+// that says the details were read in full. What the answer does not tell is left
+// out, and the date with it: an update then keeps what is stored, and a new row
+// is still to be synced.
+function imagesAndVotes(d: TmdbMovieDetails | TmdbTVDetails) {
+  const told = {
+    ...(isImagePathOrNone(d.poster_path)   && { posterPath:   d.poster_path }),
+    ...(isImagePathOrNone(d.backdrop_path) && { backdropPath: d.backdrop_path }),
+    ...(hasVotes(d) && { tmdbRating: d.vote_average, tmdbVoteCount: d.vote_count }),
+  };
+  const inFull = 'posterPath' in told && 'backdropPath' in told && 'tmdbRating' in told;
+  return { ...told, ...(inFull && { tmdbSyncedAt: new Date() }) };
+}
+
 function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
   const directorNames = d.credits?.crew?.filter((c) => c.job === 'Director').map((c) => c.name) ?? [];
   const writerNames   = d.credits?.crew?.filter((c) => ['Writer', 'Screenplay', 'Story'].includes(c.job)).map((c) => c.name) ?? [];
@@ -150,10 +172,6 @@ function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
     originalTitle:    d.original_title ?? null,
     overview:         d.overview ?? null,
     releaseDate:      d.release_date ?? null,
-    posterPath:       d.poster_path ?? null,
-    backdropPath:     d.backdrop_path ?? null,
-    tmdbRating:       d.vote_average ?? null,
-    tmdbVoteCount:    d.vote_count ?? null,
     runtime:          d.runtime ? `${d.runtime} min` : null,
     genre:            d.genres?.map((g) => g.name).join(', ') || null,
     director:         joinPeopleNames(uniqueNamesInOrder(directorNames)) || null,
@@ -162,7 +180,7 @@ function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
     country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
     collectionJson:   pickCollection(d.belongs_to_collection),
-    tmdbSyncedAt:     new Date(),
+    ...imagesAndVotes(d),
     ...enrichmentFieldsForMovie(d),
   };
 }
@@ -176,10 +194,6 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
     originalTitle:    d.original_name ?? null,
     overview:         d.overview ?? null,
     releaseDate:      d.first_air_date ?? null,
-    posterPath:       d.poster_path ?? null,
-    backdropPath:     d.backdrop_path ?? null,
-    tmdbRating:       d.vote_average ?? null,
-    tmdbVoteCount:    d.vote_count ?? null,
     runtime:          d.episode_run_time?.[0] ? `${d.episode_run_time[0]} min` : null,
     genre:            d.genres?.map((g) => g.name).join(', ') || null,
     director:         joinPeopleNames(uniqueNamesInOrder(
@@ -191,7 +205,7 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
     actors:           joinPeopleNames(uniqueNamesInOrder(d.aggregate_credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c) => c.name) ?? [])) || null,
     country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
-    tmdbSyncedAt:     new Date(),
+    ...imagesAndVotes(d),
     ...enrichmentFieldsForTV(d),
   };
 }
@@ -266,7 +280,8 @@ export async function getOrCreateMediaItem(
 // Backfill for maintenance scripts: fills technical fields of an EXISTING
 // MediaItem only where they are NULL (revenue, budget, runtime, tmdbRating,
 // tmdbVoteCount, the six trailer fields as one block); never overwrites
-// user-visible content.
+// user-visible content. The rating and the votes are filled together, where
+// both are NULL and the answer tells both; half a pair is left to a refresh.
 //   - 'not_found': no row (caller falls back to getOrCreateMediaItem);
 //   - 'skipped': nothing to fill, no write;
 //   - 'updated': patched.
@@ -315,10 +330,8 @@ export async function enrichExistingMediaItem(
     }
   }
 
-  if (existing.tmdbRating == null && typeof details.vote_average === 'number') {
-    patch.tmdbRating = details.vote_average;
-  }
-  if (existing.tmdbVoteCount == null && typeof details.vote_count === 'number') {
+  if (existing.tmdbRating == null && existing.tmdbVoteCount == null && hasVotes(details)) {
+    patch.tmdbRating    = details.vote_average;
     patch.tmdbVoteCount = details.vote_count;
   }
 
@@ -349,9 +362,24 @@ export async function enrichExistingMediaItem(
 
 // ─── Posters cache helpers ────────────────────────────────────────────────────
 // TTL: TMDb's API terms (§1.C) forbid caching their data for more than 6
-// months; posters expire at 150 days to leave a month of margin. A stale read
-// re-fetches and overwrites, like the first miss.
+// months; posters expire at 150 days to leave a month of margin. A read after
+// that asks TMDb again and overwrites; only an answer that cannot be read leaves
+// the stored list in use.
 const POSTERS_TTL_MS = 150 * 24 * 60 * 60 * 1000;
+
+// One list out of the answer about a title's images. Throws
+// `UnreadableTmdbAnswerError` when it does not tell: it is about another title,
+// or the list is missing or holds an image without a file.
+function readImages(
+  images: TmdbImages | null | undefined,
+  list: 'posters' | 'backdrops',
+  tmdbId: number,
+  mediaType: MediaTypeKey,
+): SlimPoster[] {
+  const what = `${list} of ${mediaType} ${tmdbId}`;
+  if (images?.id !== tmdbId) throw new UnreadableTmdbAnswerError(`TMDb answer cannot be read: ${what}`);
+  return transformPosters(what, images[list]);
+}
 
 // DB-first posters loader for the picker route. A row synced within
 // POSTERS_TTL_MS is served from the cache; otherwise TMDb is asked and the
@@ -362,6 +390,8 @@ const POSTERS_TTL_MS = 150 * 24 * 60 * 60 * 1000;
 //     TMDb call on later opens.
 //   - Other TMDb errors on a miss throw (the route answers 502); the next
 //     request retries.
+//   - An answer that cannot be read writes nothing. A list that was read before,
+//     an empty one too, is returned with its old date; without one it throws.
 //   - The TTL backs up TMDb's 6-month cache limit for titles the refresh job
 //     (`refreshMediaItem`) has not touched.
 export async function getPostersForMediaItem(
@@ -399,8 +429,14 @@ export async function getPostersForMediaItem(
   let posters: SlimPoster[];
   try {
     const data = await fetchMediaImages(tmdbId, mediaType);
-    posters = transformPosters(data?.posters);
+    posters = readImages(data, 'posters', tmdbId, mediaType);
   } catch (err) {
+    // Not a failure that passes by itself: thrown on, it could keep the picker
+    // closed for as long as TMDb answers so.
+    if (isUnreadableAnswer(err) && existing?.postersSyncedAt && Array.isArray(existing.postersJson)) {
+      console.warn(`[posters] ${err.message} - serving the stored list`);
+      return existing.postersJson as unknown as SlimPoster[];
+    }
     // Only swallow definitive "this resource does not exist" responses.
     // 5xx / network failures are transient and should still surface so the
     // caller (route → 502) and the next request get a real retry shot.
@@ -480,8 +516,12 @@ export async function getBackdropsForMediaItem(
   let frames: SlimPoster[];
   try {
     const data = await fetchMediaImages(tmdbId, mediaType);
-    frames = transformPosters(data?.backdrops).filter((f) => f.iso639_1 === null);
+    frames = readImages(data, 'backdrops', tmdbId, mediaType).filter((f) => f.iso639_1 === null);
   } catch (err) {
+    if (isUnreadableAnswer(err) && existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
+      console.warn(`[backdrops] ${err.message} - serving the stored list`);
+      return existing.backdropsJson as unknown as SlimPoster[];
+    }
     // Same policy as posters: only TMDb's 404 is an answer (no frames);
     // anything else surfaces so the route answers 502 and the next leaf retries.
     if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
@@ -667,8 +707,10 @@ const NO_TRAILER: Record<keyof TrailerMeta, null> = {
 // `posterPathOverride`. Also re-syncs people credits (best-effort).
 //   - 'not_found': no row (caller picks getOrCreateMediaItem);
 //   - 'updated': fetched and patched; `tmdbSyncedAt` moves only when both the
-//     details and the trailer were read. Also clears `tmdbDeletedAt`: a 200 from
-//     TMDb proves the title is alive, so an earlier soft-delete is undone;
+//     details and the trailer were read. An image, or the rating with its votes,
+//     that the details do not tell stays as it is stored (`imagesAndVotes`).
+//     Also clears `tmdbDeletedAt`: a 200 from TMDb proves the title is alive, so
+//     an earlier soft-delete is undone;
 //   - 'deleted': TMDb answered 404 for the details (removed or merged
 //     upstream). Sets `tmdbDeletedAt = now`; the row stays so UserMedia keys
 //     hold, and discovery surfaces filter it out;
@@ -715,12 +757,13 @@ export async function refreshMediaItem(
     );
   }
 
-  // Images - NON-CRITICAL, degrades on ANY error. `posters === null` means
-  // "leave the stored posters untouched" (unlike `[]`, which would wipe them).
+  // Images - NON-CRITICAL, degrades on ANY error and on a list that cannot be
+  // read. `posters === null` means "leave the stored posters untouched"; `[]` is
+  // TMDb's word that there are none.
   let posters: SlimPoster[] | null = null;
   try {
     const images = await fetchMediaImages(tmdbId, mediaType);
-    posters = transformPosters(images?.posters);
+    posters = readImages(images, 'posters', tmdbId, mediaType);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(
@@ -732,9 +775,15 @@ export async function refreshMediaItem(
     ...(isTVDetails(details, existing) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
     ...(trailer === null ? NO_TRAILER : trailer),
   } as Record<string, unknown>;
+  if (!('tmdbSyncedAt' in fresh)) {
+    console.warn(
+      `[refreshMediaItem] details degraded for ${mediaType}/${tmdbId} - keeping the stored poster, backdrop or votes that they do not tell`,
+    );
+  }
 
   // Strip identity (it is in the WHERE) and the preserved title. Everything
-  // else is written, nulls included, so the row matches TMDb exactly.
+  // else in `fresh` is written, nulls included; what TMDb's answers do not tell
+  // is not in it and stays as it is stored.
   delete fresh.tmdbId;
   delete fresh.mediaType;
   delete fresh.title;
