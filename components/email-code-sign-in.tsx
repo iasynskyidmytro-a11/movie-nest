@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/input";
@@ -34,7 +34,7 @@ const sameAddress = (a: string, b: string) => a.trim().toLowerCase() === b.trim(
 const SIGN_IN_ERRORS: Record<string, string> = {
     EmailCodeInvalid: "That code is not right. Check the latest email and try again.",
     EmailCodeExpired: "This code has expired. Send a new one.",
-    EmailCodeLocked:  "Too many wrong codes. Send a new one.",
+    EmailCodeLocked:  "Too many wrong codes. This code no longer works. Press \"Send a new code\" to get another one or see how long to wait.",
     RateLimit:        "Too many attempts. Please try again later.",
     // The code could not be checked at all (a limit's store or the database
     // did not answer). Nothing about the code itself: it may still be good.
@@ -67,6 +67,17 @@ export function EmailCodeSignIn() {
     const [codeDead, setCodeDead] = useState(false);
     const [sendBlock, setSendBlock] = useState<SendBlock | null>(null);
     const [clock, setClock]         = useState(() => Date.now());
+    const field = useRef<HTMLInputElement>(null);
+
+    // A browser takes the focus from a control that is disabled, as all of them are during a
+    // request, and `autoFocus` does not act on the second step: React keeps the same <input>.
+    // So the field gets the focus back here, unless the visitor has moved on to something
+    // outside the form.
+    useLayoutEffect(() => {
+        const active = document.activeElement;
+        const movedAway = active !== null && active !== document.body && !field.current?.form?.contains(active);
+        if (!busy && !movedAway) field.current?.focus();
+    }, [busy, step]);
 
     // Keep the pending Google sign-in where the emailed link's tab can find
     // it too (see lib/pending-google-link.ts).
@@ -224,6 +235,7 @@ export function EmailCodeSignIn() {
             >
                 {googleNotice}
                 <Input
+                    ref={pendingGoogle ? undefined : field}
                     type="email"
                     placeholder="Email"
                     autoComplete="email"
@@ -256,6 +268,7 @@ export function EmailCodeSignIn() {
                 for 10 minutes.
             </p>
             <Input
+                ref={field}
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -265,8 +278,6 @@ export function EmailCodeSignIn() {
                 onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className={`${inputClass} login-code`}
                 disabled={busy}
-                // eslint-disable-next-line jsx-a11y/no-autofocus -- the only thing to do in this step is to type the code here
-                autoFocus
             />
             {messages}
             {/* Not held back by a refused "send": a code that has already arrived can still be used. */}

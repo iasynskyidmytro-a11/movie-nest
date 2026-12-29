@@ -21,7 +21,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
     expect(code, "the code in the email").toBeDefined();
 
     // Typed and not filled in: a `fill` that fails prints the value, and the log of CI is public.
-    await codeField.click();
+    await expect(codeField).toBeFocused();
     await page.keyboard.type(code ?? "");
     await page.getByRole("button", { name: "Sign in" }).click();
 }
