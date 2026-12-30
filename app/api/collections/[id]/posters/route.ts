@@ -4,6 +4,7 @@ import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getCollectionWithRefresh, hasVisiblePart } from '@/lib/movie-collection-service';
 import type { SlimPoster } from '@/lib/slim-posters';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/collections/[id]/posters ────────────────────────────────────────
 // DB-first poster picker for /franchises, like
@@ -51,7 +52,8 @@ function resolvePosters(
 }
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -89,7 +91,7 @@ export async function GET(_request: Request, { params }: Params) {
     // `syncedAt` is within the 30-day TTL and returns the same NULL row, so
     // the response would fall back to the synthesized entry even when TMDb
     // has alternatives. An answer that can be read hydrates postersJson for good.
-    const result = await getCollectionWithRefresh(id, { forceRefresh: true });
+    const result = await getCollectionWithRefresh(id, { forceRefresh: true, beforeTmdb: tmdbActionLimit(userId) });
     if (result.kind !== 'live' || !(await hasVisiblePart(result.row))) {
       // not_found, soft_deleted or nothing to show — all collapse to 404 here.
       return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
@@ -105,6 +107,7 @@ export async function GET(_request: Request, { params }: Params) {
       { headers: { 'Cache-Control': POSTERS_CACHE_HEADER } },
     );
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError('[collections/posters] failed', err);
     return NextResponse.json({ error: 'Failed to fetch posters' }, { status: 502 });
   }

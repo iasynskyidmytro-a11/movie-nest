@@ -46,10 +46,9 @@ type TitleEntry = { id?: number; media_type?: string; adult?: boolean };
 /** The entries of an answer of TMDb, each with the mark of its row in the catalogue. */
 async function withStoredMarks<T extends TitleEntry>(
   entries: T[],
-  mediaType?: MediaTypeKey,
 ): Promise<Array<{ entry: T; stored: boolean | undefined }>> {
   const titles = entries.map((entry) => {
-    const type = mediaType ?? entry.media_type;
+    const type = entry.media_type;
     return typeof entry.id === 'number' && (type === 'movie' || type === 'tv')
       ? { entry, id: entry.id, type: type as MediaTypeKey }
       : { entry };
@@ -73,11 +72,10 @@ async function withStoredMarks<T extends TitleEntry>(
  * The entries of a fresh list of TMDb whose title may be shown. A mark in the
  * answer hides the title although its row does not have it yet. A title that the
  * catalogue hides stays hidden until its row is refreshed, also when the answer
- * says `false`: opened, it would be a 404. `mediaType` is for a list that does
- * not name it.
+ * says `false`: opened, it would be a 404.
  */
-export async function dropAdultTitles<T extends TitleEntry>(entries: T[], mediaType?: MediaTypeKey): Promise<T[]> {
-  return (await withStoredMarks(entries, mediaType))
+export async function dropAdultTitles<T extends TitleEntry>(entries: T[]): Promise<T[]> {
+  return (await withStoredMarks(entries))
     .filter(({ entry, stored }) => !stored && !isMarkedAdult(entry))
     .map(({ entry }) => entry);
 }

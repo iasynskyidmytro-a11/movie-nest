@@ -9,6 +9,7 @@ import {
   type MediaTypeKey,
 } from '@/lib/media-item-service';
 import { TmdbHttpError } from '@/lib/tmdb';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 interface Params {
   params: Promise<{ mediaType: string; tmdbId: string }>;
@@ -20,7 +21,8 @@ interface Params {
 // getOrCreateMediaItem, so the catalog row gets cached on first preview. 404 for
 // a title that TMDb does not know, and for an adult one (lib/adult-content.ts).
 export async function GET(_req: Request, { params }: Params) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -42,10 +44,11 @@ export async function GET(_req: Request, { params }: Params) {
   }
 
   try {
-    const mediaItem = await getOrCreateMediaItem(tmdbId, mediaType as MediaTypeKey);
+    const mediaItem = await getOrCreateMediaItem(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId));
     const people = await fetchPeopleForMedia(mediaItem.tmdbId, mediaItem.mediaType);
     return NextResponse.json(formatMediaItem(mediaItem, people));
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     if (error instanceof AdultTitleError) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }

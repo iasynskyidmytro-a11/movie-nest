@@ -3,6 +3,7 @@ import { signedInAs, notSignedIn } from '../helpers/route-call';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/rate-limit', () => ({ limitRefusal: async () => null }));
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tmdb')>(),
   fetchTrendingWeek: vi.fn(),

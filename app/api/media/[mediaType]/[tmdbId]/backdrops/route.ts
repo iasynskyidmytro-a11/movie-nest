@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { getBackdropsForMediaItem, isTitleHidden, type MediaTypeKey } from '@/lib/media-item-service';
+import { tmdbActionLimit, tmdbReadLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/backdrops ────────────────────────────
 // A title's backdrops without a language, for leafing through them behind the
@@ -19,7 +20,8 @@ const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
 type Params = { params: Promise<{ mediaType: string; tmdbId: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -33,16 +35,17 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   try {
-    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId))) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const backdrops = await getBackdropsForMediaItem(tmdbId, mediaType as MediaTypeKey);
+    const backdrops = await getBackdropsForMediaItem(tmdbId, mediaType as MediaTypeKey, tmdbReadLimit(userId));
     return NextResponse.json({ backdrops }, {
       headers: {
         'Cache-Control': 'private, max-age=86400, must-revalidate',
       },
     });
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError('[backdrops] failed', err);
     return NextResponse.json({ error: 'Failed to fetch backdrops' }, { status: 502 });
   }

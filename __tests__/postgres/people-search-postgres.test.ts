@@ -15,6 +15,7 @@ import { jsonRequest, signedInAs } from "../helpers/route-call";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
 vi.mock("@/lib/tmdb", async (importOriginal) => ({
     ...await importOriginal<typeof import("@/lib/tmdb")>(),

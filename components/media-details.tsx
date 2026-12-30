@@ -87,6 +87,34 @@ const watchProvidersCache = new Map<string, WatchProvidersResponse>();
 // Keyed by collection id, so every title of one franchise shares the answer.
 const franchiseVisibleCache = new Map<number, boolean>();
 
+const EXTRAS_INTERVAL_MS = 1000;
+
+// Whether the open title may ask for its extras now: watch providers, frames and
+// the franchise probe. At most one title per interval may, because with an arrow
+// key held every row becomes the open title for a moment. The title that stays
+// open always gets its turn, and one opened after an interval of rest gets it
+// at once. An answer that is cached already needs no turn.
+function useExtrasTurn(id: string | null): boolean {
+  const [turnOf, setTurnOf] = useState<string | null>(null);
+  const lastTurnAt = useRef(-Infinity);
+
+  useEffect(() => {
+    if (id === null) return;
+    // `performance.now()`: a change of the system clock must not stretch the wait.
+    const wait = Math.max(0, lastTurnAt.current + EXTRAS_INTERVAL_MS - performance.now());
+    const timer = setTimeout(() => {
+      lastTurnAt.current = performance.now();
+      setTurnOf(id);
+    }, wait);
+    return () => {
+      clearTimeout(timer);
+      setTurnOf(null);
+    };
+  }, [id]);
+
+  return id !== null && turnOf === id;
+}
+
 // Collection actions under the poster, one row on every screen: Watchlist
 // and Move share it, Delete is an icon at its end; the modal preview's Add /
 // Move buttons (previewActions) take the same halves. Sizes use flex-basis
@@ -185,6 +213,7 @@ export function MediaDetails({
 }: MediaDetailsProps) {
   const router = useRouter();
   const [isInWatchlist, setIsInWatchlist] = useState<boolean>(false);
+  const extrasTurn = useExtrasTurn(item?.id ?? null);
   const isValid = (value?: string | null) =>
       Boolean(value) && value !== "N/A";
   const [trailerOpen, setTrailerOpen] = useState(false);
@@ -248,6 +277,7 @@ export function MediaDetails({
       setFranchiseShownFor(known ? collectionId : null);
       return;
     }
+    if (!extrasTurn) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -268,7 +298,7 @@ export function MediaDetails({
       }
     })();
     return () => { cancelled = true; };
-  }, [collectionId, listSaysFranchise]);
+  }, [collectionId, listSaysFranchise, extrasTurn]);
 
   const hasTrailer =
     item?.trailerSite === 'YouTube' && Boolean(item?.trailerKey);
@@ -301,7 +331,8 @@ export function MediaDetails({
   }, [item]);
 
   // Lazy-load watch providers on selection change, cache first. Failures are
-  // swallowed: the section just does not render (supplementary content).
+  // swallowed: the section just does not render (supplementary content). Not
+  // asked for without the actions: the section stands among them.
   // The first call per browser session also detects the region from the IANA
   // timezone and PATCHes /api/account/region (gated by `sessionStorage`); no
   // geo-IP service, and a VPN does not change it.
@@ -321,8 +352,9 @@ export function MediaDetails({
       return;
     }
 
-    let cancelled = false;
     setWatchProviders(null);
+    if (!showActions || !extrasTurn) return;
+    let cancelled = false;
     void (async () => {
       try {
         // Region auto-detect, once per browser session. Awaited so the fetch
@@ -367,7 +399,7 @@ export function MediaDetails({
     })();
 
     return () => { cancelled = true; };
-  }, [item?.id, item?.tmdbId, item?.mediaType]);
+  }, [item?.id, item?.tmdbId, item?.mediaType, showActions, extrasTurn]);
 
   async function toggleWatchlist() {
     if (!item?.id) return;
@@ -780,7 +812,7 @@ export function MediaDetails({
               </InfoCard>
             )}
 
-            {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} twoRows={!compact} />}
+            {showFrames && <FramesCard frames={frames} onOpen={() => setFramesOpen(true)} twoRows={!compact} canLoad={extrasTurn} />}
           </motion.div>
 
           {/* The poster column, as wide as lib/details-poster.ts says. On

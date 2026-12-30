@@ -459,7 +459,9 @@ letters such as ø and ł are found as o and l besides.
   holds for the posters, the backdrops, the trailer and the rating with the
   votes of a title, and for a franchise as a whole: when a TMDb response
   cannot be read, the stored value is served without advancing its
-  synchronization date.
+  synchronization date. The same happens to the backdrops, "where to watch" and
+  a franchise when a request limit does not let TMDb be asked (`API_FLOW.md`,
+  "Asking TMDb").
 - An aged but present `Person` is served from the cache while a
   background refresh runs - never a synchronous TMDb call on an
   otherwise valid cache. Refreshed before the answer are only a row whose

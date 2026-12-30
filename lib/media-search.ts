@@ -12,6 +12,7 @@ import { buildLibraryId } from '@/lib/library-id';
 import { logError } from '@/lib/log-error';
 import { multiSearch } from '@/lib/tmdb';
 import type { MediaTypeKey } from '@/lib/media-item-service';
+import type { BeforeTmdb } from '@/lib/tmdb-request-limit';
 import type { TmdbListItem } from '@/types/tmdb';
 
 // SUFFICIENT_LOCAL_HITS: this many local hits skip TMDB entirely (raising it
@@ -134,6 +135,8 @@ function toHit(r: RawLocalRow): MediaSearchHit {
 //                          local > 0 → merged     (source: 'mixed')
 //                          local = 0 → tmdb only  (source: 'tmdb')
 //   TMDB throws          → fall back to local     (source: 'db' if any)
+//   `beforeTmdb` refuses → throws what it threw: a short list would pass for
+//                          the whole one
 // TMDB results are deduped against local hits by (mediaType, tmdbId). Local
 // hits come first: they render instantly and tend to be more relevant.
 export interface SearchResponse {
@@ -142,11 +145,13 @@ export interface SearchResponse {
 }
 
 export async function searchWithFallback(args: {
-  query:      string;
-  year?:      number | null;
-  mediaType?: 'movie' | 'tv' | null;
+  query:       string;
+  year?:       number | null;
+  mediaType?:  'movie' | 'tv' | null;
+  // The request limit of the route (lib/tmdb-request-limit.ts).
+  beforeTmdb?: BeforeTmdb;
 }): Promise<SearchResponse> {
-  const { query, year, mediaType } = args;
+  const { query, year, mediaType, beforeTmdb } = args;
   const needle = query.trim();
   if (!needle) return { source: 'db', results: [] };
 
@@ -156,6 +161,7 @@ export async function searchWithFallback(args: {
     return { source: 'db', results: localHits.slice(0, DESIRED_TOTAL) };
   }
 
+  await beforeTmdb?.();
   let tmdbHits: MediaSearchHit[] = [];
   try {
     const tmdbResponse = await multiSearch(needle);

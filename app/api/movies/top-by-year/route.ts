@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
-import { dropAdultTitles } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
-import { prisma } from '@/lib/prisma';
-import { discoverMoviesByYear } from '@/lib/tmdb';
 import { getLibraryStatusByTmdbIds } from '@/lib/media-item-service';
 import {
   getTopMoviesByYear,
@@ -12,7 +9,6 @@ import {
   type TopMovieItem,
 } from '@/lib/ranking-service';
 import { noStore } from '@/lib/no-store';
-import type { TmdbList, TmdbListItem } from '@/types/tmdb';
 
 // ─── GET /api/movies/top-by-year ──────────────────────────────────────────────
 // Top N movies of one release year, by TMDb rating or revenue. Read-only: no
@@ -20,9 +16,8 @@ import type { TmdbList, TmdbListItem } from '@/types/tmdb';
 // layered on with one batched lookup.
 //
 // Source: the TopMovieRanking snapshot built by the offline ranking backfill,
-// joined with MediaItem; no TMDB call when a snapshot exists. The TMDB
-// fallback covers a missing snapshot (e.g. a future year) and logs loudly so
-// monitoring sees it; no read path should rely on it.
+// joined with MediaItem. TMDb is never asked: a year without a snapshot (a new or
+// a future one) is an empty list, and a line in the log says that it is missing.
 
 const MIN_YEAR = 1920;
 const MAX_YEAR = new Date().getFullYear() + 5;
@@ -86,23 +81,16 @@ export const GET = noStore(async function GET(request: Request) {
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
-  if (snapshot != null) {
-    console.log('TopMovieRanking snapshot used:', year, sort);
-    try {
-      return await respondFromSnapshot(userId, yearRaw, sort, snapshot);
-    } catch (err) {
-      logError('[top-by-year] snapshot response build failed', err);
-      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-    }
+  if (snapshot == null) {
+    console.warn('No TopMovieRanking snapshot:', year, sort);
+    return NextResponse.json({ year: yearRaw, sort, items: [] });
   }
 
-  // Reached only when no snapshot rows exist for (year, sort): future years and
-  // brand-new years not yet rebuilt.
-  console.warn('Fallback to TMDB discover:', year, sort);
+  console.log('TopMovieRanking snapshot used:', year, sort);
   try {
-    return await respondFromTmdbDiscover(userId, yearRaw, year, sort, limit);
+    return await respondFromSnapshot(userId, yearRaw, sort, snapshot);
   } catch (err) {
-    logError('[top-by-year] fallback build failed', err);
+    logError('[top-by-year] snapshot response build failed', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 });
@@ -119,97 +107,6 @@ async function respondFromSnapshot(
   const items: TopMovieItem[] = snapshot.map((entry) =>
     toTopMovieItem(entry, 'movie', sort, libraryStatus),
   );
-
-  return NextResponse.json({
-    year:  yearRaw,
-    sort,
-    items,
-  });
-}
-
-// ─── Fallback: TMDB discover → TopMovieItem[] ────────────────────────────────
-// For a (year, sort) without a snapshot, e.g. a future year typed into the
-// URL. TMDB /discover/movie returns 20 rows per page and only page 1 is
-// fetched, so `limit=100` yields at most 20 items: acceptable for a degraded
-// path.
-async function respondFromTmdbDiscover(
-  userId: string,
-  yearRaw: string,
-  year: number,
-  sort: 'rating' | 'revenue',
-  limit: number,
-): Promise<NextResponse> {
-  let discover: TmdbList<TmdbListItem>;
-  try {
-    discover = await discoverMoviesByYear({ year, sort });
-  } catch (err) {
-    logError('[top-by-year] TMDb discover failed', err);
-    return NextResponse.json(
-      { error: 'TMDb request failed' },
-      { status: 502 },
-    );
-  }
-
-  const results = Array.isArray(discover?.results) ? discover.results : [];
-  const top = (await dropAdultTitles(results.filter((r) => r != null), 'movie')).slice(0, limit);
-
-  const tmdbIds = top
-    .map((r) => (typeof r?.id === 'number' ? r.id : null))
-    .filter((v): v is number => v != null);
-
-  const libraryStatus = await getLibraryStatusByTmdbIds(userId, tmdbIds, 'movie');
-
-  // Batched MediaItem read for revenue numbers — only on the revenue tab.
-  // Misses (row absent or revenue NULL) stay null.
-  const revenueByTmdbId = new Map<number, number>();
-  if (sort === 'revenue' && tmdbIds.length > 0) {
-    const rows = await prisma.mediaItem.findMany({
-      where:  { tmdbId: { in: tmdbIds }, mediaType: 'movie' },
-      select: { tmdbId: true, revenue: true },
-    });
-    for (const r of rows) {
-      if (r.revenue != null) {
-        revenueByTmdbId.set(r.tmdbId, Number(r.revenue));
-      }
-    }
-  }
-
-  // For revenue, drop candidates without real box-office data, the same
-  // invariant the snapshot builder enforces: in sparse years, where the
-  // snapshot is empty on purpose, the fallback would otherwise list rows
-  // with NULL revenue. The user sees an honest empty list instead.
-  const candidateRows = sort === 'revenue'
-    ? top.filter((r) => typeof r?.id === 'number' && revenueByTmdbId.has(r.id))
-    : top;
-
-  const items: TopMovieItem[] = candidateRows.map((r, index) => {
-    const tmdbId = typeof r?.id === 'number' ? r.id : 0;
-    const status = libraryStatus.get(tmdbId);
-    const releaseDate: string | null =
-      typeof r?.release_date === 'string' ? r.release_date : null;
-    const yearStr =
-      releaseDate && releaseDate.length >= 4 ? releaseDate.substring(0, 4) : null;
-
-    return {
-      tmdbId,
-      mediaType:   'movie',
-      title:       typeof r?.title === 'string' ? r.title : '',
-      year:        yearStr,
-      posterPath:  typeof r?.poster_path === 'string' ? r.poster_path : null,
-      backdropPath: typeof r?.backdrop_path === 'string' ? r.backdrop_path : null,
-      voteAverage: typeof r?.vote_average === 'number' ? r.vote_average : null,
-      voteCount:   typeof r?.vote_count === 'number' ? r.vote_count : null,
-      ratingRank:  sort === 'rating'  ? index + 1 : null,
-      revenueRank: sort === 'revenue' ? index + 1 : null,
-      revenue:     sort === 'revenue' ? revenueByTmdbId.get(tmdbId) ?? null : null,
-      overview:
-        typeof r?.overview === 'string' && r.overview.length > 0 ? r.overview : null,
-      inWatchList: status?.inWatchList ?? false,
-      inWishList:  status?.inWishList  ?? false,
-      inLibrary:   status != null,
-      userMediaId: status?.userMediaId ?? null,
-    };
-  });
 
   return NextResponse.json({
     year:  yearRaw,

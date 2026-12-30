@@ -17,6 +17,7 @@ import {
   relevantCredits,
 } from '@/lib/person-cache';
 import { assertAnswerIsFor } from '@/lib/tmdb-answer';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 import type { Person as PersonRow, PersonCredit } from '@prisma/client';
 import { noStore } from '@/lib/no-store';
 import type { TmdbPersonCombinedCredits, TmdbPersonDetails } from '@/types/tmdb';
@@ -348,6 +349,18 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     return NextResponse.json({ error: 'Invalid person id' }, { status: 400 });
   }
 
+  const beforeTmdb = tmdbActionLimit(userId);
+  // Nobody waits for this one, so the answer from the database is sent also when
+  // the request limit refuses it.
+  const refreshInBackground = () => {
+    void beforeTmdb().then(
+      () => { void refreshPersonCache(tmdbPersonId); },
+      (err: unknown) => {
+        if (!(err instanceof TmdbRequestRefusedError)) logError(`Refresh of person ${tmdbPersonId} not started`, err);
+      },
+    );
+  };
+
   try {
     // Step 1 — DB lookup (load credits eagerly to avoid an extra query on the
     // common DB-fresh path).
@@ -362,7 +375,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       // recovers the row on the next request (refreshPersonCache clears
       // tmdbDeletedAt on a 200).
       if (cached.tmdbDeletedAt) {
-        void refreshPersonCache(tmdbPersonId);
+        refreshInBackground();
         return NextResponse.json({ error: 'Person not found' }, { status: 404 });
       }
 
@@ -374,6 +387,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       let refreshAwaited = false;
       const awaitRefresh = async () => {
         refreshAwaited = true;
+        await beforeTmdb();
         await refreshPersonCache(tmdbPersonId);
         const refreshed = await prisma.person.findUnique({
           where: { tmdbPersonId },
@@ -400,7 +414,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
 
       if (!refreshAwaited && isDetailsStale(row)) {
         // Aged but complete — keep lazy refresh: serve cached, refresh in bg.
-        void refreshPersonCache(tmdbPersonId);
+        refreshInBackground();
       }
 
       const hasDbCredits = row.personCredits.length > 0;
@@ -412,18 +426,19 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         // Serve cached credits (per spec: aged-but-present → cache + bg refresh).
         credits = fromDbCredits(row.personCredits);
         if (isCreditsStale(row)) {
-          void refreshPersonCache(tmdbPersonId);
+          refreshInBackground();
         }
       } else {
         // No stored credits: the prefill wrote only Person, or the refresh
         // above just failed. Fetch live so the first open shows credits. No
         // background refresh if one was already awaited in this request, so
         // an upstream that just refused us is not hit again.
+        await beforeTmdb();
         const live = await getPersonCombinedCredits(tmdbPersonId);
         assertFilmographyIsFor(tmdbPersonId, live);
         credits = formatCredits(live);
         if (!refreshAwaited) {
-          void refreshPersonCache(tmdbPersonId);
+          refreshInBackground();
         }
       }
 
@@ -436,6 +451,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     }
 
     // Step 2 — TMDB fallback (no auto-save; explicit import is required)
+    await beforeTmdb();
     const [details, credits] = await Promise.all([
       getPersonDetails(tmdbPersonId),
       getPersonCombinedCredits(tmdbPersonId),
@@ -455,6 +471,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     };
     return NextResponse.json(response);
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     // TMDb 404 on the Step-2 fallback (person neither in our DB nor on TMDb)
     // -> 404, not 502, so monitoring can tell "no such person" from an
     // upstream failure. Same as app/api/media/[mediaType]/[tmdbId]/route.ts.

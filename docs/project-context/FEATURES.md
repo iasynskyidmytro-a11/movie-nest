@@ -373,7 +373,12 @@ the Top 100 pane and in the DeepDive window.
   episodes and episode runtime; country, production, awards).
 - **Loading**: the list rows of `/nest` and `/wishlist` carry only what
   a row shows. Description, poster, trailer, people and the rest arrive
-  when a title is opened, so the backdrop too appears only then.
+  when a title is opened, so the backdrop too appears only then. The
+  frames, "Watch via TMDB" and, where the list does not know it, the
+  franchise are asked for apart, for one title a second at most, so that
+  moving fast with the arrow keys does not ask for every title passed. The
+  one the user stops at is asked for within a second; a title opened after
+  a second of rest does not wait.
 - **Chips**: Trailer shows when the title has a YouTube trailer and
   plays it in a dialog on the page. IMDb shows when the title has a
   well-formed IMDb id and opens IMDb in a new tab. **Top 10 of ...**
@@ -458,7 +463,8 @@ links are listed.
   TMDb.
 - **The country is found automatically**, once per browser session, from
   the browser's time zone, and stored on the account; an account starts
-  with `UA`. If saving it fails, the next opened title tries again.
+  with `UA`. If saving it fails, the next title opened on `/nest` or
+  `/wishlist` tries again.
   There is no control for changing it by hand.
 - Free-with-ads offers are left out: stream, rent and buy only.
 - The answer for a title is kept by the page until a reload
@@ -535,9 +541,9 @@ Rules:
   places also feed the people leaderboard (§ 8). The all-time tops are
   computed on request: nothing is rebuilt for them and the leaderboard
   does not read them.
-- A year without a snapshot is answered from TMDb in TMDb's own order,
-  without the weighting (`PROJECT_OVERVIEW.md`, "Ranking snapshot
-  architecture").
+- The tops come from the local catalog alone. A year whose top is not built
+  yet, a new or a future one, shows "No movies found for ...", on the page
+  and in the DeepDive window.
 
 ## 8. People
 
@@ -669,13 +675,16 @@ The pane of the open franchise:
   the film in the DeepDive window. Films not out yet come last, with the
   date and how far off it is, and can only go to Planned. A franchise of
   more than ten films gets lower rows.
-- **Add all missing**: "Add N missing to Planned" and "Add N missing to
-  Nest" open a window with every released film that is in neither list, all
-  of them ticked; the user unticks the ones to leave out, and only the
-  ticked ones are added. A long list scrolls inside the window. One toast reports the whole batch and has one **Undo**,
-  which reverses exactly the adds the server confirmed. What failed is
-  named in the same toast and stays missing, so the buttons offer it
-  again.
+- **Add all missing is closed**: `FRANCHISE_BULK_ADD_OPEN`
+  (`lib/franchise-bulk-add.ts`) is `false`, the pane draws no buttons for
+  it, and a missing film is added by the buttons of its row. The code is
+  kept, and while it is open: "Add N missing to Planned" and "Add N missing
+  to Nest" open a window with every released film that is in neither list,
+  all of them ticked; the user unticks the ones to leave out, and only the
+  ticked ones are added. A long list scrolls inside the window. One toast
+  reports the whole batch and has one **Undo**, which reverses exactly the
+  adds the server confirmed. What failed is named in the same toast and stays
+  missing, so the buttons offer it again.
 - An add made anywhere shows in the pane at once; the counts of the list
   follow from the server.
 - **A franchise that turns out to be unavailable** while the page is open -

@@ -14,6 +14,7 @@ const { db, getOrCreateMediaItem } = vi.hoisted(() => ({
 }));
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/rate-limit", () => ({ limitRefusal: async () => null }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/request-security", () => ({ isSameOrigin: () => true }));
 vi.mock("@/lib/media-item-service", () => ({ getOrCreateMediaItem, fetchPeopleForMedia: vi.fn(), fetchPeopleForMediaBatch: vi.fn() }));

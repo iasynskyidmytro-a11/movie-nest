@@ -6,6 +6,7 @@ import { assertFilmographyIsFor, isCreditsStale, isHiddenByTmdb, refreshPersonCa
 import { prisma } from '@/lib/prisma';
 import { getPersonDetails, getPersonCombinedCredits } from '@/lib/tmdb';
 import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 
 function parseTmdbDate(value: unknown): Date | null {
@@ -32,7 +33,8 @@ const notFound = () => NextResponse.json({ error: 'Person not found' }, { status
 // work they would be hidden until the date is stale. So the first opening of
 // the page loads the works.
 export async function POST(request: Request) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
   if (!isSameOrigin(request)) return forbiddenResponse();
@@ -45,6 +47,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid tmdbPersonId' }, { status: 400 });
     }
 
+    const beforeTmdb = tmdbActionLimit(userId);
     // Step 1 - early return if cached and live. A soft-deleted row (TMDb
     // answered 404 earlier) falls through to a fresh fetch, so a TMDb-side
     // restore recovers it via the upsert below.
@@ -52,6 +55,7 @@ export async function POST(request: Request) {
     if (existing && !existing.tmdbDeletedAt) {
       if (await isPersonHidden(existing)) {
         if (!isCreditsStale(existing)) return notFound();
+        await beforeTmdb();
         await refreshPersonCache(tmdbPersonId);
         existing = await findStored(tmdbPersonId);
         if (!existing || existing.tmdbDeletedAt || await isPersonHidden(existing)) return notFound();
@@ -61,6 +65,7 @@ export async function POST(request: Request) {
     }
 
     // Step 2 — TMDB
+    await beforeTmdb();
     const [details, credits] = await Promise.all([
       getPersonDetails(tmdbPersonId),
       getPersonCombinedCredits(tmdbPersonId),
@@ -105,6 +110,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ person }, { status: 201 });
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     logError('Person import failed', error);
     return NextResponse.json({ error: 'Failed to import person' }, { status: 502 });
   }

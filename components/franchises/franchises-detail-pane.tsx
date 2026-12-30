@@ -14,6 +14,7 @@ import { useDeepDive } from "@/contexts/deep-dive-context";
 import { useMediaStatusOverlay, useMediaStatusStore } from "@/contexts/media-status-context";
 import { toast } from "@/hooks/use-toast";
 import type { TLibraryStatus } from "@/types/library-status";
+import { FRANCHISE_BULK_ADD_OPEN } from "@/lib/franchise-bulk-add";
 import { stripCollectionSuffix } from "@/lib/franchise-name";
 import type { FranchiseSidebarRow } from "@/lib/franchises-service";
 import { RELEASE_DATE_RE, formatReleaseDate, releaseCountdown } from "@/lib/release-date-labels";
@@ -23,7 +24,8 @@ import { RELEASE_DATE_RE, formatReleaseDate, releaseCountdown } from "@/lib/rele
 // timeline. Films not out yet come last ("Coming") and can go to Planned
 // ahead of time. "Add N missing to Planned" / "... to Nest" offers every
 // released film in neither list, adds the ones left ticked, with one "Undo"
-// for the batch. A franchise of more than COMPACT_FROM films gets lower rows.
+// for the batch - while lib/franchise-bulk-add.ts has it open. A franchise of
+// more than COMPACT_FROM films gets lower rows.
 
 // Mirrors the GET /api/collections/[id] payload. Each part's
 // `libraryStatus` is the status until the MediaStatusStore has a newer one.
@@ -455,7 +457,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
                   <span className="inline-flex items-center gap-1.5"><StatusDot kind="coming" small />Coming {coming.length}</span>
                 )}
               </div>
-              {(missing.length > 0 || bulk?.id === row.collectionId) && (
+              {FRANCHISE_BULK_ADD_OPEN && (missing.length > 0 || bulk?.id === row.collectionId) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {(['planned', 'nest'] as const).map((t) => {
                     const running = bulk !== null && bulk.id === row.collectionId && bulk.target === t;

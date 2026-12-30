@@ -17,9 +17,9 @@ import { noStore } from '@/lib/no-store';
 //
 // Data comes from the TopMovieRanking snapshot table; for TV rows `year`
 // stores the decade start year (1980 ↦ "1980s"), see the schema comment.
-// Unlike /api/movies/top-by-year there is NO TMDB fallback: TV rankings are
-// built upfront by `scripts/backfill-tv-rankings.ts`, so a miss for a valid
-// decade is a backfill gap and returns 404 with a clear message.
+// TMDb is never asked. TV rankings are built upfront by
+// `scripts/backfill-tv-rankings.ts`, so a miss for a valid decade is a backfill
+// gap and returns 404 with a clear message.
 //
 // TV is rating-only (TMDB has no revenue data for series): no `sort` param.
 

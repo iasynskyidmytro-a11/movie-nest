@@ -326,8 +326,8 @@ export async function buildYearSnapshot(args: {
 }
 
 // ─── Read-side helper ─────────────────────────────────────────────────────────
-// DB-only, never calls TMDB; on a snapshot miss the caller decides whether to
-// fall back. Selects only the MediaItem fields the /top-by-year UI uses, to
+// DB-only, never calls TMDB; on a snapshot miss the caller decides what to
+// answer. Selects only the MediaItem fields the /top-by-year UI uses, to
 // keep the contract and the payload of up to 100 rows small.
 
 export interface RankingMediaItem {
@@ -351,8 +351,7 @@ export interface RankingSnapshotEntry {
 /**
  * The snapshot for a (year, sort) pair with its MediaItems, in rank order.
  *
- * Returns `null` when no snapshot exists (the caller may fall back to TMDB
- * discover), otherwise up to `limit` entries. A row whose MediaItem is
+ * Returns `null` when no snapshot exists, otherwise up to `limit` entries. A row whose MediaItem is
  * missing is dropped instead of showing as a hole (the backfill creates the
  * MediaItem first, so this should not happen). Two queries, no N+1.
  */
@@ -638,9 +637,7 @@ export async function getTopMoviesAllTime(args: {
 }
 
 // ─── Shared mapper: RankingSnapshotEntry → TopMovieItem ──────────────────────
-// The ranking response item for the per-year and all-time endpoints. The
-// per-year TMDB fallback in top-by-year maps on its own: raw TMDB results
-// have no MediaItem.
+// The ranking response item of the per-year, per-decade and all-time endpoints.
 
 export interface TopMovieItem {
   tmdbId:      number;

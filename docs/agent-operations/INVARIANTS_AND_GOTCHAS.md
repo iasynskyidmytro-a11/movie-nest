@@ -225,6 +225,12 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   or `SignInUnavailable`). Never catch `RateLimitUnavailableError` and
   go on, never count in memory instead, never answer 429 for it.
   → `AUTH_AND_SECURITY.md → Rate limiting`
+- **A route that asks TMDb takes a place first** - `tmdbActionLimit()` or
+  `tmdbReadLimit()`, made for that request and handed to the service as
+  `beforeTmdb`, because only the service knows whether the database is enough.
+  A service called without it is not limited, which is right for scripts alone.
+  The error it throws carries the route's answer: it is no `502` and is not
+  logged. → `lib/tmdb-request-limit.ts`, `API_FLOW.md`, "Asking TMDb"
 - **The limiter's table is touched with raw SQL only, one statement per
   decision** - not through the Prisma model, never inside a transaction
   that does other work; time comes from the database. After a change
