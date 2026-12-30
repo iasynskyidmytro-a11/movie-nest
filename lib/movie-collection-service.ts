@@ -11,6 +11,7 @@ import {
   readList,
   UnreadableTmdbAnswerError,
 } from '@/lib/tmdb-answer';
+import type { BeforeTmdb } from '@/lib/tmdb-request-limit';
 import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
 import { Prisma, type MovieCollection } from '@prisma/client';
 import type { TmdbCollection, TmdbCollectionPart } from '@/types/tmdb';
@@ -345,8 +346,9 @@ export type CollectionRefreshResult =
   | {
       kind:    'live';
       row:     MovieCollection;
-      // 'kept': TMDb's answer could not be read, nothing was written. The row
-      // is the stored one with its old date, so the next read asks again.
+      // 'kept': TMDb's answer could not be read, or a request limit did not let
+      // it be asked; nothing was written. The row is the stored one with its old
+      // date, so the next read asks again.
       outcome: 'cached_fresh' | 'unchanged' | 'updated' | 'created' | 'kept';
     }
   | {
@@ -371,6 +373,11 @@ export interface GetCollectionWithRefreshOptions {
   // it to detect drift; route and lazy-fetch leave it false, because a TTL
   // refresh must bump syncedAt or a stale row would re-fetch on every request.
   skipWriteIfUnchanged?: boolean;
+  // The request limit of a route, asked only when TMDb is about to be asked
+  // (lib/tmdb-request-limit.ts). Refused, a live row is returned as it is
+  // ('kept'). Without one, and with `forceRefresh`, for which the stored row is
+  // not enough, the refusal is thrown.
+  beforeTmdb?:           BeforeTmdb;
 }
 
 // Makes the stored franchise stale, so that its next read asks TMDb. The date
@@ -408,6 +415,7 @@ export async function getCollectionWithRefresh(
     forceRefresh         = false,
     allowSoftDeleted     = false,
     skipWriteIfUnchanged = false,
+    beforeTmdb,
   } = options;
 
   const existing = await prisma.movieCollection.findUnique({
@@ -429,6 +437,15 @@ export async function getCollectionWithRefresh(
         : { kind: 'not_found', outcome: 'no_row_404' };
     }
     return { kind: 'live', row: existing, outcome: 'cached_fresh' };
+  }
+
+  try {
+    await beforeTmdb?.();
+  } catch (refusal) {
+    if (existing && !existing.tmdbDeletedAt && !forceRefresh) {
+      return { kind: 'live', row: existing, outcome: 'kept' };
+    }
+    throw refusal;
   }
 
   let mappedRow: MappedCollectionRow;

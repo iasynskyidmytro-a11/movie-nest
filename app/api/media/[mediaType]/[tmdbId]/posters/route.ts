@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { getPostersForMediaItem, isTitleHidden, type MediaTypeKey } from '@/lib/media-item-service';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/posters ──────────────────────────────
 // DB-first poster picker for /nest and /wishlist. A hit on
@@ -28,7 +29,8 @@ const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
 type Params = { params: Promise<{ mediaType: string; tmdbId: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -42,16 +44,18 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   try {
-    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+    const beforeTmdb = tmdbActionLimit(userId);
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, beforeTmdb)) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const posters = await getPostersForMediaItem(tmdbId, mediaType as MediaTypeKey);
+    const posters = await getPostersForMediaItem(tmdbId, mediaType as MediaTypeKey, beforeTmdb);
     return NextResponse.json({ posters }, {
       headers: {
         'Cache-Control': 'private, max-age=86400, must-revalidate',
       },
     });
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError('[posters] failed', err);
     return NextResponse.json({ error: 'Failed to fetch posters' }, { status: 502 });
   }

@@ -360,8 +360,8 @@ export async function getMovieVideos(tmdbId: number): Promise<TmdbVideos> {
   return tmdbFetch(`/movie/${tmdbId}/videos?language=en-US`);
 }
 
-// Top movies of a year by rating, revenue or votes, 20 per page. Not cached:
-// the site asks only for a year without a snapshot (/api/movies/top-by-year).
+// Top movies of a year by rating, revenue or votes, 20 per page. Only the offline
+// ranking scripts ask for them; the site reads what they stored.
 // `sort: 'votes'` - the most-voted, same vote floor as 'rating': the ranking
 // builder adds them to the top-rated before weighting (lib/ranking-service.ts),
 // so a film rated a little lower by many thousands is not missed.

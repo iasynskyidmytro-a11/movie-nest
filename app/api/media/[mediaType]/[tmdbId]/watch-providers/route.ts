@@ -8,6 +8,7 @@ import {
   type MediaTypeKey,
 } from '@/lib/media-item-service';
 import { noStore } from '@/lib/no-store';
+import { tmdbActionLimit, tmdbReadLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/watch-providers ──────────────────────
 // Watch provider chips (Stream / Rent / Buy) for the caller's region. DB-first
@@ -74,13 +75,14 @@ export const GET = noStore(async function GET(_request: Request, { params }: Par
   const region = user?.region ?? 'UA';
 
   try {
-    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId))) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const full = await getWatchProvidersForMediaItem(tmdbId, mediaType as MediaTypeKey);
+    const full = await getWatchProvidersForMediaItem(tmdbId, mediaType as MediaTypeKey, tmdbReadLimit(userId));
     const providers = sliceForRegion(full, region);
     return NextResponse.json({ region, providers });
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError('[watch-providers] failed', err);
     return NextResponse.json({ error: 'Failed to fetch watch providers' }, { status: 502 });
   }

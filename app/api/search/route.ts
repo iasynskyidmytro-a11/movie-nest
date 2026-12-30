@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { searchWithFallback } from '@/lib/media-search';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // GET /api/search?query=...&year=...
 //
@@ -16,7 +17,8 @@ export async function GET(request: Request) {
   // The middleware only decodes the cookie: it cannot turn away the session
   // of a deleted account, and a route with no check of its own is exposed
   // by any flaw that lets a request skip the middleware.
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
     // silently (no year filter) rather than returned as 400.
     const year = yearParam && /^\d{4}$/.test(yearParam) ? parseInt(yearParam, 10) : null;
 
-    const result = await searchWithFallback({ query, year });
+    const result = await searchWithFallback({ query, year, beforeTmdb: tmdbActionLimit(userId) });
 
     // Short browser cache: a double-click on Search or back/forward within
     // 30s is served from disk. `private` keeps it out of shared caches (CDN /
@@ -48,6 +50,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     logError('Search failed', error);
     return NextResponse.json(
       { error: 'Failed to search movies' },

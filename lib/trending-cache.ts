@@ -9,6 +9,7 @@ import { isMarkedAdult } from '@/lib/adult-content';
 import { fetchTrendingWeek } from '@/lib/tmdb';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { buildLibraryId } from '@/lib/library-id';
+import type { BeforeTmdb } from '@/lib/tmdb-request-limit';
 import type { TmdbListItem } from '@/types/tmdb';
 
 export const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -79,12 +80,23 @@ function transformResults(raw: TmdbListItem[]): TrendingItem[] {
     });
 }
 
-export async function getCachedTrending(): Promise<TrendingItem[]> {
-  const now = Date.now();
-  if (cache && now - cache.cachedAt < TRENDING_CACHE_TTL_MS) {
-    return cache.items;
+function freshOrInFlight(): TrendingItem[] | Promise<TrendingItem[]> | null {
+  if (cache && Date.now() - cache.cachedAt < TRENDING_CACHE_TTL_MS) return cache.items;
+  return inFlight;
+}
+
+// `beforeTmdb`: the request limit of the route (lib/tmdb-request-limit.ts). It is
+// asked outside the shared promise, or one account's refusal would be the answer
+// for everybody who waits for the same list. Meanwhile another request may have
+// brought the list, so the cache is looked at again.
+export async function getCachedTrending(beforeTmdb?: BeforeTmdb): Promise<TrendingItem[]> {
+  const known = freshOrInFlight();
+  if (known) return known;
+  if (beforeTmdb) {
+    await beforeTmdb();
+    const knownNow = freshOrInFlight();
+    if (knownNow) return knownNow;
   }
-  if (inFlight) return inFlight;
 
   inFlight = (async () => {
     try {

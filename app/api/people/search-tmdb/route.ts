@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { searchTmdbPeople } from '@/lib/people-search';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 export async function POST(request: Request) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -15,6 +17,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ results: [] });
     }
 
+    await tmdbActionLimit(userId)();
     const results = (await searchTmdbPeople(query)).map((p) => ({
       tmdbPersonId: p.id,
       name: p.name,
@@ -36,6 +39,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ results });
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     logError('TMDB person search failed', error);
     return NextResponse.json({ error: 'Failed to search TMDB' }, { status: 502 });
   }

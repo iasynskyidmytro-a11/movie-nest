@@ -5,6 +5,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
+const bulkAdd = vi.hoisted(() => ({ open: true }));
+vi.mock('@/lib/franchise-bulk-add', () => ({ get FRANCHISE_BULK_ADD_OPEN() { return bulkAdd.open; } }));
 
 import { FranchisesDetailPane } from '@/components/franchises/franchises-detail-pane';
 import { DeepDiveProvider } from '@/contexts/deep-dive-context';
@@ -12,7 +14,8 @@ import { MediaStatusProvider } from '@/contexts/media-status-context';
 import { responseOf } from '../helpers/fetch-replies';
 
 // "Add N missing to ...": the window lists the films, and only the ones left
-// ticked go to the library.
+// ticked go to the library. The app has it closed (lib/franchise-bulk-add.ts);
+// these tests open it, so the code that is kept still works when it is opened.
 
 const part = (tmdbId: number, title: string, list: 'nest' | null = null) => ({
   tmdbId, title, releaseDate: `200${tmdbId}-06-01`, posterPath: null, voteAverage: 7,
@@ -31,25 +34,31 @@ const dialog = () => within(screen.getByRole('alertdialog'));
 const tick = (title: RegExp) => dialog().getByRole<HTMLInputElement>('checkbox', { name: title });
 const confirm = (list: 'Nest' | 'Planned') => dialog().getByRole<HTMLButtonElement>('button', { name: `Add to ${list}` });
 
-beforeEach(async () => {
+const openPane = () => render(
+  <MediaStatusProvider>
+    <DeepDiveProvider>
+      <FranchisesDetailPane row={ROW} />
+    </DeepDiveProvider>
+  </MediaStatusProvider>,
+);
+
+beforeEach(() => {
   added = [];
+  bulkAdd.open = true;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     if (init?.method !== 'POST') return responseOf({ status: 200, body: FRANCHISE });
     added.push(JSON.parse(String(init.body)) as (typeof added)[number]);
     return responseOf({ status: 200, body: {} });
   });
-  render(
-    <MediaStatusProvider>
-      <DeepDiveProvider>
-        <FranchisesDetailPane row={ROW} />
-      </DeepDiveProvider>
-    </MediaStatusProvider>,
-  );
-  await screen.findByRole('button', { name: 'Add 3 missing to Nest' });
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Add N missing to ...', () => {
+  beforeEach(async () => {
+    openPane();
+    await screen.findByRole('button', { name: 'Add 3 missing to Nest' });
+  });
+
   it('lists the missing films, all of them ticked', () => {
     openWindow('Nest');
 
@@ -83,5 +92,17 @@ describe('Add N missing to ...', () => {
 
     expect(tick(/Third/).checked).toBe(true);
     expect(added).toEqual([]);
+  });
+});
+
+describe('Add N missing to ... as the app has it', () => {
+  it('is not offered, and a missing film is still added by its own buttons', async () => {
+    const { FRANCHISE_BULK_ADD_OPEN } = await vi.importActual<typeof import('@/lib/franchise-bulk-add')>('@/lib/franchise-bulk-add');
+    bulkAdd.open = FRANCHISE_BULK_ADD_OPEN;
+    openPane();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Nest' }))[0]);
+
+    expect(screen.queryByRole('button', { name: /missing to/ })).toBeNull();
+    await waitFor(() => expect(added.map(({ id, inWishList }) => [id, inWishList])).toEqual([['tmdb-movie-2', false]]));
   });
 });

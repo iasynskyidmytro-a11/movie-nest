@@ -149,9 +149,7 @@ does not cache the answers of TMDb.
   left is not begun, and the caller gets the refusal at once.
 - The data cache of Next.js renews an old entry in the background without
   the abort signal and past the queue: such a request has no limit and no
-  slot. Little is lost without it: the images are stored in the catalog,
-  and the site asks for a `/discover` list only when a year has no ranking
-  snapshot.
+  slot. Little is lost without it: the images are stored in the catalog.
 
 **Implications.** No code calls TMDb around this module, and none retries
 around it: that would multiply the limit. Out of time is
@@ -163,6 +161,36 @@ is the work of Node's own `fetch`; after an update of Node.js
 does so. The cap is per process (see "Single-process runtime
 assumption"). Demand is lowered by asking the database first, not by
 raising the cap.
+
+## Asking TMDb is limited per account
+
+**Decision.** A request that is about to ask TMDb takes a place in one of two
+counters of the account, 20 and 40 in 10 seconds, through the request limiter
+that is there already (`lib/tmdb-request-limit.ts`). What is counted where, and
+what a refusal answers: `API_FLOW.md`, "Asking TMDb".
+
+**Why.**
+
+- The few slots for TMDb are shared by everybody. Without a limit one account
+  could fill the queue, and the requests of the others would run out of their
+  15 s in it.
+- Two counters: the details load backdrops, "where to watch" and the franchise
+  by themselves, title after title. With one counter, moving through a list would
+  block the search and the adding of a title.
+- The database is asked first and only a miss is counted, so what is stored opens
+  at any speed.
+- The numbers: a place costs three calls at most. Where two windows meet, one
+  account comes to 260 calls, its recommendations included, and the queue lets
+  about 20 to 28 a second through: 9 to 13 s, less than the 15 s of a call. This is
+  worked out, not measured.
+
+**Implications.**
+
+- The client keeps below the limit by itself: the details ask for one title a
+  second at most (`FEATURES.md`, "Title details").
+- Whatever sends a request for every title of a group does not fit into 20 places:
+  the closed "Add all missing" of a franchise needs an answer to that before it
+  is opened again.
 
 ## Database-first search with a trigram index
 
@@ -206,9 +234,10 @@ are computed from `MediaItem` on request.
 **Implications.**
 
 - Request handlers never write `TopMovieRanking`.
-- One exception to "no TMDb on request": a year without a snapshot is
-  answered from TMDb for that request, and logged. A decade without a
-  snapshot is `404` - a gap in the backfill, not something to cover up.
+- No request asks TMDb for a top. A year without a snapshot is an empty list,
+  and logged: a new or a future year has none until it is built. A decade
+  without a snapshot is `404` - a gap in the backfill, not something to
+  cover up.
 - The table stores places only; the display fields come from a join
   with `MediaItem` on `(tmdbId, mediaType)`, a soft reference with no
   foreign key. The builder ingests every title before it writes a place.

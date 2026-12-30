@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { signedInAs, jsonRequest } from '../helpers/route-call';
 
-// What the routes of one title answer about an adult one, and the top of a year
-// that comes straight from TMDb. The rule and the services are real; the database
-// and TMDb are not.
+// What the routes of one title answer about an adult one. The rule and the services
+// are real; the database and TMDb are not.
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
@@ -14,12 +13,10 @@ vi.mock('@/lib/prisma', () => ({
     personCredit: { updateMany: vi.fn() },
     user:         { findUnique: vi.fn() },
     userMedia:    { findMany: vi.fn(), create: vi.fn() },
-    topMovieRanking: { findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tmdb')>(),
-  discoverMoviesByYear: vi.fn(),
   fetchMediaImages:     vi.fn(),
   fetchRecommendations: vi.fn(),
   fetchWatchProviders:  vi.fn(),
@@ -33,9 +30,8 @@ import { GET as getPosters } from '@/app/api/media/[mediaType]/[tmdbId]/posters/
 import { GET as getRecommendations } from '@/app/api/media/[mediaType]/[tmdbId]/recommendations/route';
 import { GET as getWatchProviders } from '@/app/api/media/[mediaType]/[tmdbId]/watch-providers/route';
 import { POST as addToLibrary } from '@/app/api/movies/route';
-import { GET as getTopOfYear } from '@/app/api/movies/top-by-year/route';
 import { prisma } from '@/lib/prisma';
-import { discoverMoviesByYear, fetchMediaImages, fetchRecommendations, fetchWatchProviders, getMovieDetails, getMovieVideos, TmdbHttpError } from '@/lib/tmdb';
+import { fetchMediaImages, fetchRecommendations, fetchWatchProviders, getMovieDetails, getMovieVideos, TmdbHttpError } from '@/lib/tmdb';
 
 const { mediaItem, personCredit, userMedia } = prisma;
 const HIDDEN = { status: 404, body: { error: 'Title is not available' } };
@@ -123,22 +119,6 @@ describe('the recommendations of an ordinary title', () => {
     expect(status).toBe(200);
     expect(body.items.map((item) => item.tmdbId)).toEqual([1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     expect(JSON.stringify(body)).not.toContain('adult');
-  });
-});
-
-describe('the top of a year that has no snapshot', () => {
-  it('leaves out what TMDb marks and what the catalogue hides, before it is cut to 10', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.mocked(discoverMoviesByYear).mockResolvedValue({
-      results: Array.from({ length: 20 }, (_, i) => ({ id: i + 1, title: `Film ${i + 1}`, release_date: '2001-01-01', adult: i === 1 })),
-    });
-    vi.mocked(mediaItem.findMany).mockResolvedValue([{ tmdbId: 4, mediaType: 'movie', adult: true }] as never);
-
-    const res = await getTopOfYear(jsonRequest('GET', '/api/movies/top-by-year?year=2001&sort=rating&limit=10'));
-    const { items } = await res.json() as { items: Array<{ tmdbId: number }> };
-
-    vi.mocked(console.warn).mockRestore();
-    expect(items.map((item) => item.tmdbId)).toEqual([1, 3, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 });
 

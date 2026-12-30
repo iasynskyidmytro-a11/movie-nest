@@ -91,9 +91,9 @@ The Top pages do not depend on TMDb to answer a request.
   `TopMovieRanking`. A request reads the snapshot, joins `MediaItem`
   for the display fields and adds the caller's library status. The order
   is the same on every request until the next rebuild.
-- **A missing snapshot.** The per-year route falls back to TMDb
-  `/discover` for that request and logs it. The per-decade route answers
-  `404`: there a missing snapshot is a gap in the backfill.
+- **A missing snapshot.** The per-year route answers an empty list and
+  logs it. The per-decade route answers `404`: there a missing snapshot
+  is a gap in the backfill.
 - **All-time lists** are not snapshots: they are computed from
   `MediaItem` on every request.
 - **Rebuilding** is done by scripts (`npm run backfill:rankings`,
@@ -104,7 +104,8 @@ The Top pages do not depend on TMDb to answer a request.
 
 Request limits are counted in memory in development and in the
 application's own PostgreSQL in production, where that store is
-required; a limit that cannot be checked refuses the request. Mail
+required; a limit that cannot be checked refuses the request. How often
+an account may ask TMDb: `API_FLOW.md`, "Asking TMDb". Mail
 (the sign-in code, the account-deletion link) leaves through SMTP in
 `lib/mailer.ts` and never without TLS.
 

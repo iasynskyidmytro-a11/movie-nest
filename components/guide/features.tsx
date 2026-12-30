@@ -103,7 +103,7 @@ function Franchises() {
                 }
                 visual={
                     <>
-                        <Screen name="franchise" narrow="franchise-narrow" alt="A trilogy: the progress ring In your Nest 2 of 3, the buttons to add the missing film, and the three films on a timeline - two in the Nest, one missing" />
+                        <Screen name="franchise" narrow="franchise-narrow" alt="A trilogy: the progress ring In your Nest 2 of 3, and the three films on a timeline - two in the Nest, one missing with the buttons to add it" />
                         <ul aria-label="Film status" className="mt-5 flex flex-wrap gap-x-7 gap-y-[0.4rem] text-[0.9333em]">
                             {FILM_STATUS.map(([status, dot]) => (
                                 <li key={status} className="flex items-center gap-[0.5em]">
@@ -119,7 +119,7 @@ function Franchises() {
                     <Item title="What counts">Franchises contain movies only and must have at least two released films.</Item>
                     <Item title="Progress">The progress ring shows how many released films are in your Nest, for example &quot;2 of 3&quot;.</Item>
                     <Item title="Adding the missing films">
-                        Use Add missing to Planned or the corresponding option for Nest to add missing released films in bulk. Uncheck any films you want to exclude. One Undo reverses the entire addition.
+                        Select Planned or Nest next to a missing film to add it. Films that are not released yet can only be added to Planned.
                     </Item>
                     <Item title="The list">
                         Filter by Popular, In Nest, In progress or Completed. Franchises are shown in a fixed order, with the most popular and highly rated first.

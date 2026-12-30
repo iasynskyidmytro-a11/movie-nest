@@ -113,7 +113,11 @@ export function useBackdropFrames(
   // update during render, React's way to reset state on a prop change):
   // coming back shows the saved frame, not the last one leafed to. Only the
   // pin or "Set as background" keeps a frame.
-  if (view.key !== key) setView({ key, index: null, textHidden: false });
+  if (view.key !== key) {
+    setView({ key, index: null, textHidden: false });
+    // A failed fetch is forgotten too, so the next open tries again.
+    if (status.value === 'error') setStatus({ key, value: 'idle' });
+  }
   const current: View = view.key === key ? view : { key, index: null, textHidden: false };
   const frames = key ? (loaded?.key === key ? loaded.frames : framesCache.get(key) ?? null) : null;
   const saved = savedBackdrop ?? ownBackdrop;
@@ -127,6 +131,10 @@ export function useBackdropFrames(
     const cached = framesCache.get(key);
     if (cached) return cached;
     setStatus({ key, value: 'loading' });
+    // Only while the status is still this title's: an answer that comes after the
+    // user moved on would end the wait of the title now open, and its frames
+    // would be asked for twice.
+    const finish = (value: BackdropFrames['status']) => setStatus((s) => (s.key === key ? { key, value } : s));
     try {
       const res = await fetch(`/api/media/${mediaType}/${tmdbId}/backdrops`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -134,10 +142,10 @@ export function useBackdropFrames(
       const list = buildFrameList(Array.isArray(data.backdrops) ? data.backdrops : [], ownBackdrop, savedBackdrop);
       framesCache.set(key, list);
       setLoaded({ key, frames: list });
-      setStatus({ key, value: 'idle' });
+      finish('idle');
       return list;
     } catch {
-      setStatus({ key, value: 'error' });
+      finish('error');
       return null;
     }
   }, [key, mediaType, tmdbId, ownBackdrop, savedBackdrop]);
@@ -332,17 +340,18 @@ const SECOND_ROW = 'hidden [@media(min-width:1780px)_and_(min-height:1530px)]:bl
 // pickStills), with `twoRows` eight where there is room and the title has
 // them. The whole card is one button that opens the gallery. Its frame
 // mirrors InfoCard in media-details.tsx. It fetches the frames as soon as it
-// shows, so the first open of a title fetches them.
-export function FramesCard({ frames, onOpen, twoRows = false }: {
+// shows, or once `canLoad` allows it, so the first open of a title fetches them.
+export function FramesCard({ frames, onOpen, twoRows = false, canLoad = true }: {
   frames:   BackdropFrames;
   onOpen:   () => void;
   twoRows?: boolean;
+  canLoad?: boolean;
 }) {
   const { list, status, load } = frames;
 
   useEffect(() => {
-    if (!list && status === 'idle') load();
-  }, [list, status, load]);
+    if (canLoad && !list && status === 'idle') load();
+  }, [canLoad, list, status, load]);
 
   // No frames at all - no card. (The pane offers it only for a title with
   // its own backdrop, which is always in the list, so this is a guard.)

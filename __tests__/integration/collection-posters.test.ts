@@ -7,6 +7,7 @@ import { signedInAs, jsonRequest } from '../helpers/route-call';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/rate-limit', () => ({ limitRefusal: async () => null }));
 vi.mock('@/lib/prisma', () => ({
   prisma: { movieCollection: { findUnique: vi.fn(), upsert: vi.fn() }, mediaItem: { findMany: vi.fn(async () => []) } },
 }));

@@ -13,6 +13,7 @@ vi.mock('@/lib/media-search', () => ({
 }));
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/rate-limit', () => ({ limitRefusal: async () => null }));
 
 import { GET } from '@/app/api/search/route';
 import { searchWithFallback } from '@/lib/media-search';
@@ -93,6 +94,7 @@ describe('/api/search GET', () => {
     expect(searchWithFallback).toHaveBeenCalledWith({
       query: 'matrix',
       year: null,
+      beforeTmdb: expect.any(Function),
     });
   });
 
@@ -104,6 +106,7 @@ describe('/api/search GET', () => {
     expect(searchWithFallback).toHaveBeenCalledWith({
       query: 'matrix',
       year: 1999,
+      beforeTmdb: expect.any(Function),
     });
   });
 
@@ -111,10 +114,10 @@ describe('/api/search GET', () => {
     vi.mocked(searchWithFallback).mockResolvedValue({ source: 'tmdb', results: [] });
 
     await GET(makeRequest('query=matrix&year=abc'));
-    expect(searchWithFallback).toHaveBeenCalledWith({ query: 'matrix', year: null });
+    expect(searchWithFallback).toHaveBeenCalledWith({ query: 'matrix', year: null, beforeTmdb: expect.any(Function) });
 
     await GET(makeRequest('query=matrix&year=99'));
-    expect(searchWithFallback).toHaveBeenCalledWith({ query: 'matrix', year: null });
+    expect(searchWithFallback).toHaveBeenCalledWith({ query: 'matrix', year: null, beforeTmdb: expect.any(Function) });
   });
 
   it('trims surrounding whitespace from query before forwarding', async () => {
@@ -125,6 +128,7 @@ describe('/api/search GET', () => {
     expect(searchWithFallback).toHaveBeenCalledWith({
       query: 'matrix',
       year: null,
+      beforeTmdb: expect.any(Function),
     });
   });
 

@@ -3,6 +3,7 @@ import { signedInAs, jsonRequest } from '../helpers/route-call';
 
 vi.mock('next-auth',  () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('@/lib/rate-limit', () => ({ limitRefusal: async () => null }));
 // Spread the real module via importOriginal so non-mocked exports (notably
 // parseCollectionJson, which formatUserMedia calls when building the response)
 // pass through: without them response formatting throws and the route answers 500.

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { getCachedTrending } from '@/lib/trending-cache';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/trending ────────────────────────────────────────────────────────
 // Server-side proxy for TMDB's `/trending/all/week`: keeps the TMDB token off
@@ -17,14 +18,16 @@ import { getCachedTrending } from '@/lib/trending-cache';
 // Response: { fetchedAt: number, items: TrendingItem[] }
 
 export async function GET() {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
   try {
-    const items = await getCachedTrending();
+    const items = await getCachedTrending(tmdbActionLimit(userId));
     return NextResponse.json({ fetchedAt: Date.now(), items });
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError('[trending] failed', err);
     return NextResponse.json({ error: 'Failed to fetch trending' }, { status: 502 });
   }

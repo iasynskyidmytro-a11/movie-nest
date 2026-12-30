@@ -17,7 +17,8 @@
 - **Order of the checks in a handler**: the session first (`401`), then the
   origin (`403`), then the body or the parameters (`400`). The session routes
   check the origin first. A request limit is counted before the input is
-  read: a malformed request counts too. The two routes of the folder
+  read: a malformed request counts too. The limits on asking TMDb come last,
+  after the database ("Asking TMDb"). The two routes of the folder
   import are closed and answer `404` before any of these checks
   (`BULK_IMPORT.md`). A `POST` with a `Next-Action` header or a
   `multipart/form-data` body reaches neither the proxy nor a handler:
@@ -311,6 +312,28 @@ Every surface that adds or moves a title goes through
   no duplicates. The preview has a limit of its own, so it does not use
   up the import's. Events and matching rules: `BULK_IMPORT.md`.
 
+## Asking TMDb
+
+A request that is about to ask TMDb takes a place in one of two counters of the
+account (`lib/tmdb-request-limit.ts`):
+
+| Counter | Places | What takes one |
+|---|---|---|
+| `tmdb:actions` | 20 in 10 seconds | The searches, a person, trending, the posters of a title or a franchise, and every request about a title that has no row: its details, an add, and the first question of its sub-resources |
+| `tmdb:reads` | 40 in 10 seconds | Backdrops, "where to watch" and the franchise, which the details load by themselves |
+
+- **An answer from the database or the cache is neither counted nor refused.** A
+  request takes one place in a counter, however many calls it makes.
+- **Refused, TMDb is not asked**: `429`, or `503` when the limit could not be
+  checked. Backdrops, "where to watch" and a franchise that are stored but out of
+  date are answered as they are stored, with the old date, so that a later
+  request asks again. An aged person is answered and the refresh in the
+  background is left out. The search is refused although it has local hits: a
+  short list would pass for the whole one.
+- **Recommendations** have a limit of their own, 30 a minute, and every request
+  counts.
+- Scripts, and the thumbnails from TMDb's image server, are not counted.
+
 ## Catalog reads
 
 - **Opening a title never adds it to the library.** `GET
@@ -342,8 +365,8 @@ Every surface that adds or moves a title goes through
   returned instead of an error; `mixed`; `tmdb`. Local hits come first;
   duplicates are removed by `(mediaType, tmdbId)`.
 - **Rankings** take `limit` from a closed list (10 or 100 by year and by
-  decade; 10, 100 or 500 all-time); anything else is `400`. By year: a
-  missing snapshot falls back to TMDb. By decade: a missing snapshot is
+  decade; 10, 100 or 500 all-time); anything else is `400`. TMDb is never
+  asked. By year: a missing snapshot is an empty list. By decade: it is
   `404`. All-time: an empty catalog is an empty list, not an error.
 - **A person** (`GET /api/people/[id]`): a row whose details were never
   fetched is refreshed before the answer; an aged one is served and

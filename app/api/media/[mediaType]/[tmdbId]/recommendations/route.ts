@@ -13,6 +13,7 @@ import {
 } from '@/lib/media-item-service';
 import { buildLibraryId } from '@/lib/library-id';
 import { TmdbHttpError } from '@/lib/tmdb';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 import type {
   RecommendationItem,
   RecommendationsPayload,
@@ -34,6 +35,8 @@ interface Params {
 // caller could walk ids and turn every cache miss into a TMDb request. The
 // p-limit semaphore in lib/tmdb.ts caps concurrency, not volume. Keyed on user
 // id, not IP: the route is authenticated and IPs are shared behind proxies.
+// For a title without a row `isTitleHidden` asks TMDb once more, and that takes a
+// place in the shared limit of lib/tmdb-request-limit.ts.
 //
 // No `isSameOrigin`: that guard is for state-changing routes, and no GET route
 // carries it. proxy.ts refuses signed-out access; the session check below is
@@ -81,7 +84,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   }
 
   try {
-    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId))) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
     const [recommendations, source] = await Promise.all([
@@ -105,6 +108,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     };
     return NextResponse.json(response);
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     // TMDb helpers throw `TmdbHttpError` with `.status`. 404 means the SOURCE
     // title is gone upstream — distinct from a generic upstream failure, and
     // the client renders a different message for it.

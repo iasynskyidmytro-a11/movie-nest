@@ -31,6 +31,7 @@ import {
   UnreadableTmdbAnswerError,
 } from '@/lib/tmdb-answer';
 import { buildPosterUrl } from '@/lib/tmdb-image';
+import type { BeforeTmdb } from '@/lib/tmdb-request-limit';
 import { addPosterFingerprints } from '@/lib/poster-fingerprint';
 import {
   enrichmentFieldsForMovie,
@@ -232,15 +233,21 @@ function visibleRow(row: MediaItem): MediaItem {
 //
 // Throws `AdultTitleError` for a title that TMDb marks as adult, and creates
 // nothing for it: no row, no people, no franchise.
+//
+// `beforeTmdb` (here and in the functions below) is the request limit of a route,
+// asked only when the database has no answer (lib/tmdb-request-limit.ts). Scripts
+// pass none. What it throws is passed on, unless a function says otherwise.
 export async function getOrCreateMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
+  beforeTmdb?: BeforeTmdb,
 ): Promise<MediaItem> {
   const cached = await prisma.mediaItem.findUnique({
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
   });
   if (cached) return visibleRow(cached);
 
+  await beforeTmdb?.();
   const isTV = mediaType === 'tv';
   const [details, videos] = await Promise.all([
     isTV ? getTVDetails(tmdbId) : getMovieDetails(tmdbId),
@@ -469,6 +476,7 @@ function readImages(
 export async function getPostersForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
+  beforeTmdb?: BeforeTmdb,
 ): Promise<SlimPoster[]> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -497,6 +505,7 @@ export async function getPostersForMediaItem(
     }
   }
 
+  await beforeTmdb?.();
   let posters: SlimPoster[];
   try {
     const data = await fetchMediaImages(tmdbId, mediaType);
@@ -554,9 +563,11 @@ function carryPosterFingerprints(fresh: SlimPoster[], previous: unknown): SlimPo
 // `refreshMediaItem` leaves them alone: the TTL keeps them fresh.
 const BACKDROPS_TTL_MS = POSTERS_TTL_MS;
 
+// Refused by `beforeTmdb`, it returns a stored list with its old date.
 export async function getBackdropsForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
+  beforeTmdb?: BeforeTmdb,
 ): Promise<SlimPoster[]> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -581,6 +592,15 @@ export async function getBackdropsForMediaItem(
       }
       return frames;
     }
+  }
+
+  try {
+    await beforeTmdb?.();
+  } catch (refusal) {
+    if (existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
+      return existing.backdropsJson as unknown as SlimPoster[];
+    }
+    throw refusal;
   }
 
   let frames: SlimPoster[];
@@ -724,10 +744,12 @@ const WATCH_PROVIDERS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 //   - a TMDb 404 is cached as an empty `{ results: {} }`;
 //   - other errors propagate (route → 502);
 //   - a stale row is re-fetched and overwritten;
-//   - with no MediaItem row: a fresh fetch and no write.
+//   - with no MediaItem row: a fresh fetch and no write;
+//   - refused by `beforeTmdb`: a stored response with its old date.
 export async function getWatchProvidersForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
+  beforeTmdb?: BeforeTmdb,
 ): Promise<TmdbWatchProvidersResponse> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -739,6 +761,15 @@ export async function getWatchProvidersForMediaItem(
     if (ageMs < WATCH_PROVIDERS_TTL_MS) {
       return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
     }
+  }
+
+  try {
+    await beforeTmdb?.();
+  } catch (refusal) {
+    if (existing?.watchProvidersSyncedAt && existing.watchProvidersJson != null) {
+      return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
+    }
+    throw refusal;
   }
 
   let payload: TmdbWatchProvidersResponse;
@@ -771,13 +802,14 @@ export async function getWatchProvidersForMediaItem(
 //
 // Throws when TMDb cannot tell (the route answers 502). A title that TMDb does
 // not know is not adult: the four functions have their own answer for it.
-export async function isTitleHidden(tmdbId: number, mediaType: MediaTypeKey): Promise<boolean> {
+export async function isTitleHidden(tmdbId: number, mediaType: MediaTypeKey, beforeTmdb?: BeforeTmdb): Promise<boolean> {
   const row = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
     select: { adult: true },
   });
   if (row) return row.adult;
 
+  await beforeTmdb?.();
   let details: TmdbMovieDetails | TmdbTVDetails;
   try {
     details = mediaType === 'tv' ? await getTVDetails(tmdbId) : await getMovieDetails(tmdbId);

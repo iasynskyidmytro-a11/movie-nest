@@ -10,6 +10,7 @@ import {
   type MovieCollectionPart,
 } from '@/lib/movie-collection-service';
 import { noStore } from '@/lib/no-store';
+import { tmdbReadLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -134,8 +135,9 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   // response).
   let result;
   try {
-    result = await getCollectionWithRefresh(id);
+    result = await getCollectionWithRefresh(id, { beforeTmdb: tmdbReadLimit(userId) });
   } catch (err) {
+    if (err instanceof TmdbRequestRefusedError) return err.response;
     logError(`Failed to fetch collection ${id}`, err);
     return NextResponse.json(
       { error: 'Failed to fetch collection' },

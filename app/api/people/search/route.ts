@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { searchLocalPeople, searchTmdbPeople } from '@/lib/people-search';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // Hybrid search: the local Person catalog first, TMDB if nothing matches.
 // TMDB results are not imported; the caller must POST /api/people/import.
 export async function POST(request: Request) {
-  if (!(await getSessionUserId())) {
+  const userId = await getSessionUserId();
+  if (!userId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
@@ -22,6 +24,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ source: 'db', results: local });
     }
 
+    await tmdbActionLimit(userId)();
     const tmdbResults = (await searchTmdbPeople(query)).map((p) => ({
       tmdbPersonId: p.id,
       name: p.name,
@@ -31,6 +34,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ source: 'tmdb', results: tmdbResults });
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     logError('People search failed', error);
     return NextResponse.json({ error: 'Failed to search people' }, { status: 502 });
   }

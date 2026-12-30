@@ -13,6 +13,7 @@ import { buildLibraryId, parseLibraryId } from '@/lib/library-id';
 import { formatUserMedia } from '@/lib/format-user-media';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
+import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/movies ──────────────────────────────────────────────────────────
 // Default: the full library shape (UserMedia + MediaItem + clickable people),
@@ -108,7 +109,7 @@ export const POST = noStore(async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid inWishList - expected true or false' }, { status: 400 });
     }
 
-    mediaItem = await getOrCreateMediaItem(tmdbId, mediaType);
+    mediaItem = await getOrCreateMediaItem(tmdbId, mediaType, tmdbActionLimit(userId));
 
     const existing = await prisma.userMedia.findUnique({
       where:   { userId_mediaItemId: { userId, mediaItemId: mediaItem.id } },
@@ -139,6 +140,7 @@ export const POST = noStore(async function POST(request: Request) {
     // there before, and they do not carry the flag.
     return NextResponse.json({ ...formatUserMedia(userMedia, people), created: true });
   } catch (error) {
+    if (error instanceof TmdbRequestRefusedError) return error.response;
     if (error instanceof AdultTitleError) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
