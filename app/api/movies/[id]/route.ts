@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
@@ -15,6 +16,8 @@ interface Params {
 // Resolve UserMedia from URL param. Expects the canonical
 // "tmdb-{mediaType}-{tmdbId}" format — mediaType is read inline from the id,
 // disambiguating the composite (tmdbId, mediaType) unique key on MediaItem.
+// The record of a hidden title is not found: it can be neither read nor changed
+// nor deleted, and is there again when the title is.
 type ResolveResult =
     | { kind: 'ok'; um: UserMediaWithMediaItem }
     | { kind: 'not-found' };
@@ -27,7 +30,7 @@ async function resolveUserMedia(
     if (!parsed) return { kind: 'not-found' };
 
     const um = await prisma.userMedia.findFirst({
-        where:   { userId, mediaItem: { tmdbId: parsed.tmdbId, mediaType: parsed.mediaType } },
+        where:   { userId, mediaItem: { tmdbId: parsed.tmdbId, mediaType: parsed.mediaType, ...VISIBLE_TITLE } },
         include: { mediaItem: true },
     });
     return um ? { kind: 'ok', um } : { kind: 'not-found' };

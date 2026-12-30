@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { isMarkedAdult, isPersonHidden } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
@@ -8,11 +9,14 @@ import {
   TmdbHttpError,
 } from '@/lib/tmdb';
 import {
+  assertFilmographyIsFor,
   isDetailsStale,
   isCreditsStale,
+  isHiddenByTmdb,
   refreshPersonCache,
-  isRelevantCredit,
+  relevantCredits,
 } from '@/lib/person-cache';
+import { assertAnswerIsFor } from '@/lib/tmdb-answer';
 import type { Person as PersonRow, PersonCredit } from '@prisma/client';
 import { noStore } from '@/lib/no-store';
 import type { TmdbPersonCombinedCredits, TmdbPersonDetails } from '@/types/tmdb';
@@ -87,6 +91,12 @@ type PersonResponse = {
   };
 };
 
+// The credits before `attachLibraryStatus`: each with the mark of its title, which
+// that function reads and leaves out of the answer.
+type MarkedCredits = {
+  [list in keyof PersonResponse['credits']]: Array<PersonResponse['credits'][list][number] & { adult: boolean }>;
+};
+
 function dateToYmd(d: Date | null): string | null {
   if (!d) return null;
   return d.toISOString().substring(0, 10);
@@ -133,7 +143,7 @@ function fromTmdbDetails(details: TmdbPersonDetails): PersonResponse['person'] {
   };
 }
 
-function fromDbCredits(rows: PersonCredit[]): PersonResponse['credits'] {
+function fromDbCredits(rows: PersonCredit[]): MarkedCredits {
   // The cast predicate of lib/media-item-service.ts and lib/people-leaderboard.ts:
   // department 'Acting', or a character for older rows whose department is
   // still NULL (see scripts/maintenance/backfill-cast-department.ts).
@@ -141,6 +151,7 @@ function fromDbCredits(rows: PersonCredit[]): PersonResponse['credits'] {
   const crew = rows.filter((r) => !(r.department === 'Acting' || r.character != null));
   return {
     cast: cast.map((r) => ({
+      adult: r.adult,
       tmdbId: r.mediaId,
       mediaType: r.mediaType,
       title: r.title ?? '',
@@ -156,6 +167,7 @@ function fromDbCredits(rows: PersonCredit[]): PersonResponse['credits'] {
       libraryStatus: EMPTY_LIBRARY_STATUS,
     })),
     crew: crew.map((r) => ({
+      adult: r.adult,
       tmdbId: r.mediaId,
       mediaType: r.mediaType,
       title: r.title ?? '',
@@ -172,15 +184,14 @@ function fromDbCredits(rows: PersonCredit[]): PersonResponse['credits'] {
   };
 }
 
-function formatCredits(credits: TmdbPersonCombinedCredits): PersonResponse['credits'] {
+function formatCredits(credits: TmdbPersonCombinedCredits): MarkedCredits {
   // Apply the same relevance filter used at refresh-time so live TMDB fallback
   // responses are no noisier than the cached DB ones.
-  const rawCast = Array.isArray(credits?.cast) ? credits.cast : [];
-  const rawCrew = Array.isArray(credits?.crew) ? credits.crew : [];
+  const { cast, crew } = relevantCredits(credits);
   return {
-    cast: rawCast
-      .filter((c) => isRelevantCredit(c, 'cast'))
+    cast: cast
       .map((c) => ({
+        adult: isMarkedAdult(c),
         tmdbId: c.id,
         mediaType: c.media_type,
         title: c.title ?? c.name ?? '',
@@ -193,9 +204,9 @@ function formatCredits(credits: TmdbPersonCombinedCredits): PersonResponse['cred
         numberOfEpisodes: null,
         libraryStatus: EMPTY_LIBRARY_STATUS,
       })),
-    crew: rawCrew
-      .filter((c) => isRelevantCredit(c, 'crew'))
+    crew: crew
       .map((c) => ({
+        adult: isMarkedAdult(c),
         tmdbId: c.id,
         mediaType: c.media_type,
         title: c.title ?? c.name ?? '',
@@ -215,12 +226,15 @@ function formatCredits(credits: TmdbPersonCombinedCredits): PersonResponse['cred
 // Decorate credits with per-item user library status using exactly TWO bulk
 // queries: one against MediaItem (by tmdbId), one against UserMedia (by id +
 // mediaItemId). Returns a new credits object — never mutates the input.
+// Works on adult and on deleted titles are left out here, after the credits were
+// read: a query for the visible ones alone would make a person whose works are
+// all hidden look like one whose filmography was never loaded.
 async function attachLibraryStatus(
-  credits: PersonResponse['credits'],
+  credits: MarkedCredits,
   userId: string
 ): Promise<PersonResponse['credits']> {
   const allItems = [...credits.cast, ...credits.crew];
-  if (allItems.length === 0) return credits;
+  if (allItems.length === 0) return { cast: [], crew: [] };
 
   // Filter by exact (mediaType, tmdbId) pairs: MediaItem is unique on the
   // pair, and TMDb's movie and tv id spaces overlap.
@@ -242,18 +256,19 @@ async function attachLibraryStatus(
       tmdbId:           true,
       mediaType:        true,
       tmdbDeletedAt:    true,
+      adult:            true,
       numberOfEpisodes: true,
     },
   });
 
   const mediaItemByKey = new Map<string, { id: string; numberOfEpisodes: number | null }>();
-  const deletedKeys    = new Set<string>();
+  const hiddenKeys     = new Set<string>();
   for (const m of mediaItems) {
     const key = `${m.mediaType}:${m.tmdbId}`;
-    if (m.tmdbDeletedAt) {
-      // Soft-deleted on TMDb: hidden from the filmography entirely, before
-      // any library-status work (see DATABASE.md, "Soft-delete").
-      deletedKeys.add(key);
+    if (m.tmdbDeletedAt || m.adult) {
+      // Hidden from the filmography entirely, before any library-status work
+      // (see DATABASE.md, "Soft-delete" and "Adult content").
+      hiddenKeys.add(key);
       continue;
     }
     mediaItemByKey.set(key, { id: m.id, numberOfEpisodes: m.numberOfEpisodes });
@@ -298,19 +313,22 @@ async function attachLibraryStatus(
     };
   };
 
-  const isDeleted = (item: { tmdbId: number; mediaType: string }) =>
-    deletedKeys.has(`${item.mediaType}:${item.tmdbId}`);
+  // The row of the title decides, and without one the mark of the work.
+  const isHidden = (item: { tmdbId: number; mediaType: string; adult: boolean }) => {
+    const key = `${item.mediaType}:${item.tmdbId}`;
+    return hiddenKeys.has(key) || (item.adult && !mediaItemByKey.has(key));
+  };
 
   const numberOfEpisodesFor = (item: { tmdbId: number; mediaType: string }) =>
     mediaItemByKey.get(`${item.mediaType}:${item.tmdbId}`)?.numberOfEpisodes ?? null;
 
   return {
-    cast: credits.cast.filter((c) => !isDeleted(c)).map((c) => ({
+    cast: credits.cast.filter((c) => !isHidden(c)).map(({ adult, ...c }) => ({
       ...c,
       libraryStatus:    lookup(c),
       numberOfEpisodes: numberOfEpisodesFor(c),
     })),
-    crew: credits.crew.filter((c) => !isDeleted(c)).map((c) => ({
+    crew: credits.crew.filter((c) => !isHidden(c)).map(({ adult, ...c }) => ({
       ...c,
       libraryStatus:    lookup(c),
       numberOfEpisodes: numberOfEpisodesFor(c),
@@ -348,23 +366,39 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         return NextResponse.json({ error: 'Person not found' }, { status: 404 });
       }
 
-      // detailsSyncedAt === null marks a prefilled row without full details;
-      // the bare row would show an empty biography. Block on the refresh and
-      // re-read, so the response has fresh details AND credits (written
-      // atomically). refreshPersonCache dedups concurrent first opens.
+      // Blocks on a refresh and reads the row again, so the response has fresh
+      // details AND credits (written atomically). refreshPersonCache dedups
+      // concurrent openings. If it failed (TMDB unavailable), the row keeps
+      // what is stored. At most once in a request.
       let row = cached;
-      const detailsNeverSynced = cached.detailsSyncedAt == null;
-
-      if (detailsNeverSynced) {
+      let refreshAwaited = false;
+      const awaitRefresh = async () => {
+        refreshAwaited = true;
         await refreshPersonCache(tmdbPersonId);
         const refreshed = await prisma.person.findUnique({
           where: { tmdbPersonId },
           include: { personCredits: true },
         });
         if (refreshed) row = refreshed;
-        // If refresh failed (TMDB unavailable), row keeps the bare data —
-        // credits branch below will live-fetch as best-effort fallback.
-      } else if (isDetailsStale(cached)) {
+      };
+
+      // detailsSyncedAt === null marks a prefilled row without full details;
+      // the bare row would show an empty biography.
+      if (cached.detailsSyncedAt == null) await awaitRefresh();
+
+      // Hidden (lib/adult-content.ts): 404, after TMDb was asked for the whole
+      // filmography - an ordinary work in it makes the person visible. With
+      // fresh credits what is stored is enough, or every opening would ask.
+      let hidden = await isPersonHidden(row);
+      if (hidden && !refreshAwaited && isCreditsStale(row)) {
+        await awaitRefresh();
+        hidden = await isPersonHidden(row);
+      }
+      if (hidden) {
+        return NextResponse.json({ error: 'Person not found' }, { status: 404 });
+      }
+
+      if (!refreshAwaited && isDetailsStale(row)) {
         // Aged but complete — keep lazy refresh: serve cached, refresh in bg.
         void refreshPersonCache(tmdbPersonId);
       }
@@ -372,7 +406,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       const hasDbCredits = row.personCredits.length > 0;
       const creditsKnown = row.creditsSyncedAt != null;
 
-      let credits: PersonResponse['credits'];
+      let credits: MarkedCredits;
 
       if (creditsKnown && hasDbCredits) {
         // Serve cached credits (per spec: aged-but-present → cache + bg refresh).
@@ -385,8 +419,10 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         // above just failed. Fetch live so the first open shows credits. No
         // background refresh if one was already awaited in this request, so
         // an upstream that just refused us is not hit again.
-        credits = formatCredits(await getPersonCombinedCredits(tmdbPersonId));
-        if (!detailsNeverSynced) {
+        const live = await getPersonCombinedCredits(tmdbPersonId);
+        assertFilmographyIsFor(tmdbPersonId, live);
+        credits = formatCredits(live);
+        if (!refreshAwaited) {
           void refreshPersonCache(tmdbPersonId);
         }
       }
@@ -404,6 +440,13 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       getPersonDetails(tmdbPersonId),
       getPersonCombinedCredits(tmdbPersonId),
     ]);
+    // Both, before the marks are looked at: another person's answer would show
+    // or hide this one.
+    assertAnswerIsFor('person', tmdbPersonId, details);
+    assertFilmographyIsFor(tmdbPersonId, credits);
+    if (await isHiddenByTmdb(isMarkedAdult(details), credits)) {
+      return NextResponse.json({ error: 'Person not found' }, { status: 404 });
+    }
 
     const response: PersonResponse = {
       source: 'tmdb',

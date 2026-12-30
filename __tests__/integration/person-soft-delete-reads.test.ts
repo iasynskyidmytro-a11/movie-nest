@@ -157,7 +157,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
             external_ids:   {},
             also_known_as:  [],
         });
-        vi.mocked(getPersonCombinedCredits, { partial: true }).mockResolvedValue({ cast: [], crew: [] });
+        vi.mocked(getPersonCombinedCredits, { partial: true }).mockResolvedValue({ id: 42, cast: [], crew: [] });
         vi.mocked(prisma.person.upsert, { partial: true }).mockResolvedValue({
             id:            'cuid-1',
             tmdbPersonId:  42,
@@ -181,7 +181,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
     ])('TMDb answers about %s: 502, and nothing is written', async (_what, details) => {
         vi.mocked(prisma.person.findUnique).mockResolvedValue(null);
         vi.mocked(getPersonDetails, { partial: true }).mockResolvedValue(details);
-        vi.mocked(getPersonCombinedCredits).mockResolvedValue({ cast: [], crew: [] });
+        vi.mocked(getPersonCombinedCredits).mockResolvedValue({ id: 42, cast: [], crew: [] });
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
         const res = await importPersonRoute(jsonRequest('POST', '/api/people/import', { tmdbPersonId: 42 }));

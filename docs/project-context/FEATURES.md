@@ -42,6 +42,23 @@ Two things can happen to a TMDb title, and they must not be confused.
 Opening titles enriches the shared catalog and never changes anybody's
 Nest or Planned list. Adding is always a separate, explicit action.
 
+## Adult content is not shown
+
+Films and series that TMDb marks as adult appear nowhere: not in a search, a
+top, the trends, the recommendations, a filmography or a franchise, and they
+cannot be opened or added. The mark is TMDb's own and has nothing to do with the
+age rating of an ordinary film. There is no setting for it.
+
+- **A title of a library that gets the mark later** disappears from Nest and
+  Planned with its counts. Nothing of it is lost: when TMDb takes the mark back,
+  it is there again with its list, dates and chosen pictures.
+- **A person** is hidden only when TMDb flags them and no ordinary work of theirs
+  is known. In the cast of an ordinary title the name of a person who is not in
+  the catalogue is plain text without a link.
+- **A franchise** loses the film, and its counts and progress follow (§ 9).
+
+How it works: `DATABASE.md`, "Adult content".
+
 ---
 
 ## 1. Discover
@@ -543,7 +560,8 @@ Rules:
   itself only while nobody is chosen.
 - **Noise is left out of a filmography**: appearances as oneself, talk
   shows, award shows and "behind the scenes" entries; of the crew only
-  authorship roles - Director, Creator, Writer, Screenplay, Story.
+  authorship roles - Director, Creator, Writer, Screenplay, Story. Works on
+  adult titles are left out as well.
 - **A person is served from the catalog** when it is there, and refreshed
   in the background when it has aged (`DATABASE.md`, "Cache TTL
   policy").
@@ -590,7 +608,8 @@ What TMDb collections do not cover, and the app therefore does not
 either: shared universes as a whole (only their sub-series), crossover
 films, and series - **franchises are movies only**.
 
-**A franchise is shown only when it has at least two released films.** A
+**A franchise is shown only when it has at least two released films.** A film
+that is adult or that TMDb has removed is no part of it and is not counted. A
 collection with one released film and an announced sequel is not a
 franchise yet; a collection TMDb has removed and one the owner has
 hidden as a mere compilation are not shown anywhere.
@@ -659,9 +678,10 @@ The pane of the open franchise:
   again.
 - An add made anywhere shows in the pane at once; the counts of the list
   follow from the server.
-- **A franchise that turns out to be gone from TMDb** while the page is
-  open leaves the list with a toast, and its neighbour opens - the place
-  in the list is kept.
+- **A franchise that turns out to be unavailable** while the page is open -
+  deleted at TMDb, or hidden, as when all its parts are hidden as adult
+  content - leaves the list with a toast, and its neighbour opens: the
+  place in the list is kept.
 
 ### The franchise poster
 

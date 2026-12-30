@@ -15,6 +15,11 @@
   a 200 clears it in the same update; a hard delete would cascade into
   libraries and filmographies. Discovery surfaces filter the mark,
   library surfaces do not. → `DATABASE.md` ("Soft-delete")
+- **Adult content is hidden on every surface, the library too** - a new
+  read of titles, people or parts of a franchise takes the condition from
+  `lib/adult-content.ts`, and a new way into the catalogue refuses an adult
+  title. `isRelevantCredit` must not look at the mark: a refresh would delete
+  stored works instead of hiding them. → `DATABASE.md` ("Adult content")
 - **Shared catalog, per-user state** - no per-user fact on a catalog
   row; only the service layer writes the catalog. → `DATABASE.md`
   ("Write authority")

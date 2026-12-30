@@ -20,6 +20,9 @@ import { startBrowserRequests, signIn, send, answer, at } from "../helpers/signe
  * the queries themselves, so it is read off the rows afterwards - a pretend
  * database would only repeat what the test told it.
  *
+ * Last a title that TMDb marks as adult: the library, the tops and the people
+ * leaderboard leave it out, its rows stay, and it is back with the mark gone.
+ *
  * Real here: the database, the app's TMDb client and its mappers, the route
  * handlers, NextAuth and the session registry. Replaced: TMDb itself - the
  * global `fetch` answers for api.themoviedb.org from the few lines below and
@@ -42,6 +45,10 @@ import { getCollectionWithRefresh } from "@/lib/movie-collection-service";
 import { GET as readLibrary, POST as addToLibrary } from "@/app/api/movies/route";
 import { GET as readTitle, PATCH as changeTitle, DELETE as removeTitle } from "@/app/api/movies/[id]/route";
 import { POST as moveTitles } from "@/app/api/movies/move/bulk/route";
+import { PATCH as markAll } from "@/app/api/movies/watchlist/route";
+import { POST as markSome } from "@/app/api/movies/watchlist/sync/route";
+import { getTopPeople } from "@/lib/people-leaderboard";
+import { getTopMoviesAllTime, getTopMoviesByYear } from "@/lib/ranking-service";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -62,7 +69,7 @@ const LONG_AGO = new Date(Date.now() - 40 * DAY);
 const NOT_THERE = { status: 404, body: { error: "Not found" } };
 
 const FILM_DETAILS = {
-    id: ID, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
+    id: ID, adult: false, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
     release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21,
     runtime: 93, genres: [{ id: 80, name: "Crime" }], original_language: "en", belongs_to_collection: null,
     external_ids: { imdb_id: "tt0000001" },
@@ -86,7 +93,7 @@ const TMDB: Record<string, unknown> = {
         results: [{ key: "few-options-trailer", site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", iso_639_1: "en", published_at: "2011-02-01T00:00:00.000Z" }],
     },
     [`/3/tv/${ID}`]: {
-        id: ID, name: "Chernobyl", original_name: "Chernobyl", overview: "The explosion at the power plant, and what came after it.",
+        id: ID, adult: false, name: "Chernobyl", original_name: "Chernobyl", overview: "The explosion at the power plant, and what came after it.",
         first_air_date: "2019-05-06", last_air_date: "2019-06-03", status: "Ended", in_production: false,
         poster_path: "/chernobyl.jpg", backdrop_path: null, vote_average: 8.7, vote_count: 6000,
         episode_run_time: [65], number_of_seasons: 1, number_of_episodes: 5, genres: [{ id: 18, name: "Drama" }], original_language: "en",
@@ -120,6 +127,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         await db.raw.mediaItem.deleteMany({ where: { tmdbId: { in: [ID, UNKNOWN_ID, OTHER_ID] } } });   // library rows go with their title
         await db.raw.person.deleteMany({ where: { tmdbPersonId: { in: PEOPLE } } });                     // credits go with their person
         await db.raw.movieCollection.deleteMany({ where: { id: FRANCHISE_ID } });
+        await db.raw.topMovieRanking.deleteMany({ where: { tmdbId: { in: [ID, OTHER_ID] } } });
         await db.raw.tmdbSearchCache.deleteMany({ where: { cacheKey: buildMovieSearchCacheKey(SEARCHED.title, SEARCHED.year) } });
     };
 
@@ -405,6 +413,79 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
     });
 
     it.todo("a title deleted by two requests at the same moment, or deleted while a change of it is under way: the request that comes second is answered like one for a title that is not there (404)");
+
+    // ── a title that TMDb marks as adult ─────────────────────────────────────
+
+    const markFilm = (adult: boolean) =>
+        db.raw.mediaItem.update({ where: { tmdbId_mediaType: { tmdbId: ID, mediaType: "movie" } }, data: { adult } });
+
+    it("a title marked as adult: its record is on no list, cannot be read, changed, moved or deleted, and stays as it was - the series with the same number is not touched, and with the mark gone everything is back", async () => {
+        const ann = await signedIn("adult-title");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { inWatchList: true, bucketEnteredAt: LONG_AGO });
+        await has(ann, await db.newTitle(ID, "tv", "Chernobyl"), { inWatchList: true, bucketEnteredAt: LONG_AGO });
+        const before = await rowsOf(ann);
+        await markFilm(true);
+
+        expect((await list(ann)).body.map(({ id }) => id)).toEqual([SERIES]);
+        expect((await list(ann, "?summary=1")).body.map(({ id }) => id)).toEqual([SERIES]);
+        expect(await read(ann, FILM)).toEqual(NOT_THERE);
+        expect(await change(ann, FILM, { inWishList: true })).toEqual(NOT_THERE);
+        expect(await remove(ann, FILM)).toEqual(NOT_THERE);
+        expect(await moveMany(ann, { fromWishList: false, ids: [FILM] })).toEqual({ status: 200, body: { moved: 0 } });
+        expect(await add(ann, FILM)).toEqual({ status: 404, body: { error: "Title is not available" } });
+        expect(await answer(send("POST", "/api/movies/watchlist/sync", ann.cookie, markSome, { inWishList: false, add: [], remove: [FILM] })))
+            .toEqual({ status: 200, body: { added: 0, removed: 0 } });
+        expect(await answer(send("PATCH", "/api/movies/watchlist", ann.cookie, markAll, { inWishList: false, inWatchList: false })))
+            .toEqual({ status: 200, body: { count: 1 } });
+        expect((await rowsOf(ann))[FILM]).toEqual(before[FILM]);
+
+        await markFilm(false);
+        expect((await list(ann)).body.map(({ id }) => id).sort()).toEqual([FILM, SERIES]);
+        expect((await read(ann, FILM)).status).toBe(200);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    it("a title marked as adult is in no top, and a place in a top on it does not count for its people", async () => {
+        await getOrCreateMediaItem(ID, "movie");
+        await db.raw.mediaItem.update({
+            where: { tmdbId_mediaType: { tmdbId: ID, mediaType: "movie" } },
+            data:  { tmdbRating: 9, tmdbVoteCount: 100_000, revenue: 1_000_000n },
+        });
+        await db.raw.topMovieRanking.createMany({
+            data: (["rating", "revenue"] as const).map((sort) => ({ year: 2011, sort, rank: 1, tmdbId: ID, mediaType: "movie" })),
+        });
+        // The top people are kept in memory for an hour by role and limit, so every look takes a limit of its own.
+        const seen = async (limit: number) => ({
+            byYear:    (await getTopMoviesByYear({ year: 2011, mediaType: "movie", sort: "rating", limit: 100 }))?.length,
+            byRating:  (await getTopMoviesAllTime({ mediaType: "movie", sort: "rating" })).length,
+            byRevenue: (await getTopMoviesAllTime({ mediaType: "movie", sort: "revenue" })).length,
+            directors: (await getTopPeople("director", limit)).map(({ name }) => name),
+            actors:    (await getTopPeople("actor", limit)).map(({ name }) => name),
+        });
+        const shown = { byYear: 1, byRating: 1, byRevenue: 1, directors: ["Dana Director"], actors: ["Lee Lead"] };
+        expect(await seen(5)).toEqual(shown);
+
+        await markFilm(true);
+        expect(await seen(6)).toEqual({ byYear: 0, byRating: 0, byRevenue: 0, directors: [], actors: [] });
+
+        await markFilm(false);
+        expect(await seen(7)).toEqual(shown);
+    });
+
+    it("TMDb marks a title that is asked for the first time: no row, no person - and the works stored on it are marked", async () => {
+        changedAnswers = { [`/3/movie/${ID}`]: { ...FILM_DETAILS, adult: true } };
+        const worker = await db.raw.person.create({ data: { tmdbPersonId: PEOPLE[0], name: "Dana Director" } });
+        await db.raw.personCredit.createMany({
+            data: (["movie", "tv"] as const).map((mediaType) => ({ personId: worker.id, tmdbCreditId: `adult-${mediaType}`, mediaId: ID, mediaType })),
+        });
+
+        await expect(getOrCreateMediaItem(ID, "movie")).rejects.toMatchObject({ name: "AdultTitleError" });
+
+        expect(await titles()).toHaveLength(0);
+        expect(await db.raw.person.count({ where: { tmdbPersonId: { in: PEOPLE } } })).toBe(1);
+        const works = await db.raw.personCredit.findMany({ where: { personId: worker.id }, orderBy: { mediaType: "asc" }, select: { mediaType: true, adult: true } });
+        expect(works).toEqual([{ mediaType: "movie", adult: true }, { mediaType: "tv", adult: false }]);
+    });
 
     // ── a title that only another person has ─────────────────────────────────
 

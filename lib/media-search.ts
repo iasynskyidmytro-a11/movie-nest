@@ -6,6 +6,7 @@
 // TMDB ids, so results are deduped by (mediaType, tmdbId).
 
 import { Prisma } from '@prisma/client';
+import { dropAdultTitles } from '@/lib/adult-content';
 import { prisma } from '@/lib/prisma';
 import { buildLibraryId } from '@/lib/library-id';
 import { logError } from '@/lib/log-error';
@@ -98,6 +99,7 @@ export async function searchLocalMedia(args: {
       lower(immutable_unaccent("title")) || ' ' || lower(coalesce(immutable_unaccent("originalTitle"), ''))
     )
     AND "tmdbDeletedAt" IS NULL
+    AND "adult" = false
     ${yearClause}
     ${typeClause}
     ORDER BY similarity DESC, "tmdbVoteCount" DESC NULLS LAST, "tmdbRating" DESC NULLS LAST
@@ -159,14 +161,15 @@ export async function searchWithFallback(args: {
     const tmdbResponse = await multiSearch(needle);
     const localKeys = new Set(localHits.map((h) => `${h.mediaType}-${h.tmdbId}`));
 
-    tmdbHits = (tmdbResponse?.results ?? [])
+    const found = (tmdbResponse?.results ?? [])
       .filter((item): item is TmdbSearchItem =>
         item != null &&
         typeof item.id === 'number' &&
         (item.media_type === 'movie' || item.media_type === 'tv'),
       )
-      .filter((item) => !localKeys.has(`${item.media_type}-${item.id}`))
-      .map(tmdbItemToHit);
+      .filter((item) => !localKeys.has(`${item.media_type}-${item.id}`));
+    // Adult titles are no local hits, so TMDb would bring them back here.
+    tmdbHits = (await dropAdultTitles(found)).map(tmdbItemToHit);
 
     if (year != null) {
       tmdbHits = tmdbHits.filter((h) => h.releaseDate?.startsWith(String(year)));

@@ -183,6 +183,8 @@ describe('the mappers and the schema', () => {
       // The row's own key and bookkeeping; the payload's id is built from
       // tmdbId and mediaType.
       'id', 'createdAt', 'updatedAt', 'tmdbSyncedAt',
+      // A title that has the mark is not sent at all, so no payload names it.
+      'adult',
       // Caches with routes of their own: posters, frames, recommendations,
       // where to watch.
       'postersJson', 'postersSyncedAt', 'backdropsJson', 'backdropsSyncedAt',

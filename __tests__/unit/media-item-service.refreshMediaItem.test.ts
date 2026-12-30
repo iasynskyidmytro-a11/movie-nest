@@ -35,6 +35,7 @@ import {
 // mediaItemFromTVDetails functions are tolerant of nulls.
 const VALID_MOVIE_DETAILS = {
   id: 550,
+  adult: false,
   title: 'Fight Club',
   release_date: '1999-10-15',
   poster_path: '/poster.jpg',
@@ -49,6 +50,7 @@ const VALID_MOVIE_DETAILS = {
 };
 const VALID_TV_DETAILS = {
   id: 1399,
+  adult: false,
   name: 'Game of Thrones',
   first_air_date: '2011-04-17',
   poster_path: '/poster.jpg',

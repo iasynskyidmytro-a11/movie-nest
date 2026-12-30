@@ -16,6 +16,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { Prisma, type MediaItem } from '@prisma/client';
+import { AdultTitleError, isMarkedAdult } from '../lib/adult-content';
 import { createPrismaClient } from '../lib/create-prisma-client';
 import { discoverMoviesByYear, runTmdbInBackground } from '../lib/tmdb';
 import {
@@ -146,6 +147,8 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
         where: { tmdbId_mediaType: { tmdbId, mediaType: 'movie' } },
       });
 
+      if (!existing && isMarkedAdult(r)) throw new AdultTitleError('movie', tmdbId);
+
       if (!existing) {
         if (args.dryRun) {
           console.log(`  [${year}] would create  tmdb-${tmdbId} "${title}"`);
@@ -192,6 +195,13 @@ async function processYear(year: number, args: CliArgs, stats: Stats) {
         }
       }
     } catch (err) {
+      if (err instanceof AdultTitleError) {
+        console.log(`  [${year}] SKIPPED       tmdb-${tmdbId} (adult)`);
+        yearStats.skipped++;
+        stats.skipped++;
+        await sleep(100);
+        continue;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`  [${year}] FAILED        tmdb-${tmdbId} "${title}": ${msg}`);
       yearStats.failed++;

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { adultMark, isPersonHidden } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
+import { assertFilmographyIsFor, isCreditsStale, isHiddenByTmdb, refreshPersonCache } from '@/lib/person-cache';
 import { prisma } from '@/lib/prisma';
 import { getPersonDetails, getPersonCombinedCredits } from '@/lib/tmdb';
 import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
@@ -14,9 +16,21 @@ function parseTmdbDate(value: unknown): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
-// Idempotent import: an existing Person is returned without a TMDB call.
-// Credits are fetched only to confirm they exist upstream (none are stored
-// here); creditsSyncedAt is stamped now.
+const findStored = (tmdbPersonId: number) => prisma.person.findUnique({
+  where: { tmdbPersonId },
+  omit:  { searchName: true },
+});
+
+const notFound = () => NextResponse.json({ error: 'Person not found' }, { status: 404 });
+
+// Idempotent import: an existing Person is returned without a TMDB call, unless
+// it is hidden and its filmography may not be the whole one.
+// Credits are fetched to confirm they exist upstream and, for a person flagged
+// as adult, to find an ordinary work: without one nothing is stored and the
+// answer is 404 (lib/adult-content.ts). None are stored here. creditsSyncedAt is
+// stamped now, but not for a flagged person: with a fresh date and no stored
+// work they would be hidden until the date is stale. So the first opening of
+// the page loads the works.
 export async function POST(request: Request) {
   if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -34,21 +48,29 @@ export async function POST(request: Request) {
     // Step 1 - early return if cached and live. A soft-deleted row (TMDb
     // answered 404 earlier) falls through to a fresh fetch, so a TMDb-side
     // restore recovers it via the upsert below.
-    const existing = await prisma.person.findUnique({
-      where: { tmdbPersonId },
-      omit:  { searchName: true },
-    });
+    let existing = await findStored(tmdbPersonId);
     if (existing && !existing.tmdbDeletedAt) {
-      return NextResponse.json({ person: existing });
+      if (await isPersonHidden(existing)) {
+        if (!isCreditsStale(existing)) return notFound();
+        await refreshPersonCache(tmdbPersonId);
+        existing = await findStored(tmdbPersonId);
+        if (!existing || existing.tmdbDeletedAt || await isPersonHidden(existing)) return notFound();
+      }
+      const { adult, ...person } = existing;
+      return NextResponse.json({ person });
     }
 
     // Step 2 — TMDB
-    const [details] = await Promise.all([
+    const [details, credits] = await Promise.all([
       getPersonDetails(tmdbPersonId),
       getPersonCombinedCredits(tmdbPersonId),
     ]);
     assertAnswerIsFor('person', tmdbPersonId, details);
     assertHasName('person', tmdbPersonId, details.name);
+    assertFilmographyIsFor(tmdbPersonId, credits);
+    // An answer without the flag leaves the one of a row that was deleted.
+    const flagged = adultMark(details).adult ?? existing?.adult ?? false;
+    if (await isHiddenByTmdb(flagged, credits)) return notFound();
 
     // Step 3 — insert. Use upsert to absorb the race where a parallel request
     // inserted the row between Step 1 and Step 3, AND to clear any prior
@@ -57,10 +79,11 @@ export async function POST(request: Request) {
     const now = new Date();
     const person = await prisma.person.upsert({
       where: { tmdbPersonId },
-      omit:  { searchName: true },
-      update: { tmdbDeletedAt: null },
+      omit:  { searchName: true, adult: true },
+      update: { tmdbDeletedAt: null, ...adultMark(details), ...(flagged && { creditsSyncedAt: null }) },
       create: {
         tmdbPersonId: details.id,
+        ...adultMark(details),
         name: details.name,
         originalName: details.original_name ?? null,
         profilePath: details.profile_path ?? null,
@@ -76,7 +99,7 @@ export async function POST(request: Request) {
           ? details.also_known_as
           : [],
         detailsSyncedAt: now,
-        creditsSyncedAt: now,
+        creditsSyncedAt: flagged ? null : now,
       },
     });
 

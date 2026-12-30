@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
@@ -54,7 +55,8 @@ export const POST = noStore(async function POST(request: Request) {
 
         // Library ids -> UserMedia row ids, as in /api/movies/watchlist/sync.
         // Malformed ids are dropped, and so are rows of the other bucket (the
-        // `inWishList` filter), so a stale tab cannot cross over.
+        // `inWishList` filter), so a stale tab cannot cross over, and rows of
+        // hidden titles.
         const parsed: Array<{ libId: string; tmdbId: number; mediaType: 'movie' | 'tv' }> = [];
         for (const libId of ids) {
             const p = parseLibraryId(libId);
@@ -79,7 +81,7 @@ export const POST = noStore(async function POST(request: Request) {
             where: {
                 userId,
                 inWishList: body.fromWishList,
-                mediaItem:  mediaItemOr.length === 1 ? mediaItemOr[0] : { OR: mediaItemOr },
+                mediaItem:  { ...VISIBLE_TITLE, ...(mediaItemOr.length === 1 ? mediaItemOr[0] : { OR: mediaItemOr }) },
             },
             select: { id: true },
         });

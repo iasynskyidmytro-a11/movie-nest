@@ -65,8 +65,8 @@ type PartView = CollectionPart & {
 
 interface FranchisesDetailPaneProps {
   row: FranchiseSidebarRow | null;
-  // Called when the franchise turns out to be gone from TMDb (the route
-  // answers 404): the page takes it off its list. See the fetch below.
+  // Called when the franchise turns out to be unavailable (the route answers
+  // 404): the page takes it off its list. See the fetch below.
   onGone?: (collectionId: number) => void;
 }
 
@@ -151,12 +151,12 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
     setError(null);
     fetch(`/api/collections/${id}`)
       .then(async (res) => {
-        // 404: TMDb no longer has this franchise. The route has just marked
-        // it deleted (MovieCollection.tmdbDeletedAt), so the server's next
-        // list leaves it out, but the list on screen predates that, so the
-        // page is told to drop it now - even if the user has moved on: it
-        // is a fact about the franchise, not this view. Other failures
-        // (5xx, network) may pass, so they keep the message and the row.
+        // 404: TMDb no longer has this franchise, or it is hidden, as when no
+        // visible part is left. The server's next list leaves it out, but the
+        // list on screen predates that, so the page is told to drop it now -
+        // even if the user has moved on: it is a fact about the franchise,
+        // not this view. Other failures (5xx, network) may pass, so they keep
+        // the message and the row.
         if (res.status === 404) {
           onGoneRef.current?.(id);
           if (!cancelled) setData(null);

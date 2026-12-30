@@ -45,6 +45,7 @@ const { readSessionState, db } = vi.hoisted(() => ({
         },
         userMovieCollection: { upsert: vi.fn<(args: Prisma.UserMovieCollectionUpsertArgs) => Promise<unknown>>(), deleteMany: vi.fn() },
         movieCollection:     { findUnique: vi.fn() },
+        mediaItem:           { findMany: vi.fn(async () => []) },
         $transaction:        vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
 }));
@@ -86,7 +87,7 @@ beforeEach(() => {
     db.userMedia.updateMany.mockResolvedValue({ count: 0 });
     db.userMedia.delete.mockResolvedValue(ALICE_ROW);
     db.user.update.mockResolvedValue({});
-    db.movieCollection.findUnique.mockResolvedValue({ posterPath: "/default.jpg", tmdbDeletedAt: null });
+    db.movieCollection.findUnique.mockResolvedValue({ posterPath: "/default.jpg", partsJson: [{ tmdbId: 603 }], tmdbDeletedAt: null });
     db.userMovieCollection.upsert.mockResolvedValue({});
     db.userMovieCollection.deleteMany.mockResolvedValue({ count: 0 });
 });

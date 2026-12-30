@@ -1,3 +1,10 @@
+import {
+  adultMark,
+  AdultTitleError,
+  isHiddenPart,
+  isMarkedAdult,
+  VISIBLE_TITLE,
+} from '@/lib/adult-content';
 import { errorKind } from '@/lib/error-kind';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
@@ -32,7 +39,7 @@ import {
 import { buildLibraryId } from '@/lib/library-id';
 import { joinPeopleNames } from '@/lib/people-names';
 import { transformPosters, type SlimPoster } from '@/lib/slim-posters';
-import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
+import { expireCollection, getCollectionWithRefresh } from '@/lib/movie-collection-service';
 import { Prisma, type MediaItem } from '@prisma/client';
 import type { CollectionJson } from '@/types/movie';
 import type { SlimRecommendation } from '@/types/recommendations';
@@ -147,17 +154,18 @@ export function isTVDetails(
   return isSeries;
 }
 
-// The two images of a title, its rating with the number of votes, and the date
-// that says the details were read in full. What the answer does not tell is left
-// out, and the date with it: an update then keeps what is stored, and a new row
-// is still to be synced.
-function imagesAndVotes(d: TmdbMovieDetails | TmdbTVDetails) {
+// The mark `adult` of a title, its two images, its rating with the number of
+// votes, and the date that says the details were read in full. What the answer
+// does not tell is left out, and the date with it: an update then keeps what is
+// stored, and a new row is still to be synced.
+function markImagesAndVotes(d: TmdbMovieDetails | TmdbTVDetails) {
   const told = {
+    ...adultMark(d),
     ...(isImagePathOrNone(d.poster_path)   && { posterPath:   d.poster_path }),
     ...(isImagePathOrNone(d.backdrop_path) && { backdropPath: d.backdrop_path }),
     ...(hasVotes(d) && { tmdbRating: d.vote_average, tmdbVoteCount: d.vote_count }),
   };
-  const inFull = 'posterPath' in told && 'backdropPath' in told && 'tmdbRating' in told;
+  const inFull = 'adult' in told && 'posterPath' in told && 'backdropPath' in told && 'tmdbRating' in told;
   return { ...told, ...(inFull && { tmdbSyncedAt: new Date() }) };
 }
 
@@ -181,7 +189,7 @@ function mediaItemFromMovieDetails(d: TmdbMovieDetails) {
     country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
     collectionJson:   pickCollection(d.belongs_to_collection),
-    ...imagesAndVotes(d),
+    ...markImagesAndVotes(d),
     ...enrichmentFieldsForMovie(d),
   };
 }
@@ -206,15 +214,24 @@ function mediaItemFromTVDetails(d: TmdbTVDetails) {
     actors:           joinPeopleNames(uniqueNamesInOrder(d.aggregate_credits?.cast?.slice(0, MAX_CAST_PER_MEDIA).map((c) => c.name) ?? [])) || null,
     country:          d.production_countries?.map((c) => c.name).join(', ') || null,
     originalLanguage: d.original_language ?? null,
-    ...imagesAndVotes(d),
+    ...markImagesAndVotes(d),
     ...enrichmentFieldsForTV(d),
   };
+}
+
+// The row, unless the title is hidden: to who asks for it, it is not there.
+function visibleRow(row: MediaItem): MediaItem {
+  if (row.adult) throw new AdultTitleError(row.mediaType, row.tmdbId);
+  return row;
 }
 
 // Returns a MediaItem for (tmdbId, mediaType) — DB cache hit or TMDb fallback.
 // Strictly does NOT touch UserMedia. The cache-hit short-circuit avoids one
 // TMDb round-trip per duplicate request. Of concurrent callers for a title the
 // catalog does not hold yet, one writes the row and every one gets it.
+//
+// Throws `AdultTitleError` for a title that TMDb marks as adult, and creates
+// nothing for it: no row, no people, no franchise.
 export async function getOrCreateMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
@@ -222,16 +239,21 @@ export async function getOrCreateMediaItem(
   const cached = await prisma.mediaItem.findUnique({
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
   });
-  if (cached) return cached;
+  if (cached) return visibleRow(cached);
 
   const isTV = mediaType === 'tv';
   const [details, videos] = await Promise.all([
     isTV ? getTVDetails(tmdbId) : getMovieDetails(tmdbId),
     isTV ? getTVVideos(tmdbId)  : getMovieVideos(tmdbId),
   ]);
+  const fromDetails = isTVDetails(details, { tmdbId, mediaType }) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details);
+  if (isMarkedAdult(details)) {
+    await markStoredWorks(tmdbId, mediaType);
+    throw new AdultTitleError(mediaType, tmdbId);
+  }
   const trailer = readTrailer(tmdbId, videos);
   const data = {
-    ...(isTVDetails(details, { tmdbId, mediaType }) ? mediaItemFromTVDetails(details) : mediaItemFromMovieDetails(details)),
+    ...fromDetails,
     ...trailer,
     // The trailer is not known: the row was not read in full, so it has no date.
     ...(trailer === undefined && { tmdbSyncedAt: null }),
@@ -243,11 +265,14 @@ export async function getOrCreateMediaItem(
   const inserted = await prisma.mediaItem.createManyAndReturn({ data: [data], skipDuplicates: true });
   if (inserted.length === 0) {
     // Another caller wrote the row first; the franchise and the people are its work too.
-    return prisma.mediaItem.findUniqueOrThrow({
+    return visibleRow(await prisma.mediaItem.findUniqueOrThrow({
       where: { tmdbId_mediaType: { tmdbId, mediaType } },
-    });
+    }));
   }
   const [mediaItem] = inserted;
+  if (!('adult' in data)) {
+    console.warn(`[getOrCreateMediaItem] TMDb does not say whether ${mediaType}/${tmdbId} is adult - stored as not adult`);
+  }
 
   // Fetch the franchise's MovieCollection in the background, so the film's
   // franchise appears on /franchises without a manual step. Fire-and-forget:
@@ -275,13 +300,58 @@ export async function getOrCreateMediaItem(
   return mediaItem;
 }
 
+// A refused title has no row that could hide it in the filmographies: there the
+// mark of the work decides. Failing to write it changes nothing about the
+// refusal, so it is only logged.
+async function markStoredWorks(tmdbId: number, mediaType: MediaTypeKey): Promise<void> {
+  try {
+    await prisma.personCredit.updateMany({
+      where: { mediaId: tmdbId, mediaType, adult: false },
+      data:  { adult: true },
+    });
+  } catch (err) {
+    logError(`Stored works on ${mediaType}/${tmdbId} not marked as adult`, err);
+  }
+}
+
+// What follows when a row was written with another `adult` or `tmdbDeletedAt`
+// than before. A title that stops or starts being a visible part of its
+// franchise changes the rating and the votes of the franchise, which only
+// TMDb's answer can give: the stored parts hold no number of votes. Call it
+// after the write, or the franchise is worked out with the old state. A failure
+// is logged:
+//   - a part that is hidden now is left out on reading, and the rating follows
+//     with the next refresh of the franchise;
+//   - a part that is visible again may be missing in the stored list. So the
+//     franchise is made stale before it is asked: until TMDb has answered, every
+//     opening asks again.
+async function afterVisibilityWrite(
+  before: MediaItem,
+  after: { adult?: boolean; tmdbDeletedAt?: Date | null; collectionJson?: unknown },
+): Promise<void> {
+  const now = { adult: after.adult ?? before.adult, tmdbDeletedAt: after.tmdbDeletedAt === undefined ? before.tmdbDeletedAt : after.tmdbDeletedAt };
+  if (now.adult && !before.adult) {
+    console.warn(`[media-item] TMDb marks ${before.mediaType}/${before.tmdbId} as adult - hidden from now on`);
+  }
+  if (isHiddenPart(now) === isHiddenPart(before)) return;
+  const collectionId = (parseCollectionJson(after.collectionJson) ?? parseCollectionJson(before.collectionJson))?.id;
+  if (collectionId === undefined) return;
+  try {
+    if (!isHiddenPart(now)) await expireCollection(collectionId);
+    await getCollectionWithRefresh(collectionId, { forceRefresh: true });
+  } catch (err) {
+    logError(`Refresh of franchise ${collectionId} failed`, err);
+  }
+}
+
 // Backfill for maintenance scripts: fills technical fields of an EXISTING
 // MediaItem only where they are NULL (revenue, budget, runtime, tmdbRating,
 // tmdbVoteCount, the six trailer fields as one block); never overwrites
 // user-visible content. The rating and the votes are filled together, where
 // both are NULL and the answer tells both; half a pair is left to a refresh.
+// The mark `adult` is no field to fill: it follows the answer in both directions.
 //   - 'not_found': no row (caller falls back to getOrCreateMediaItem);
-//   - 'skipped': nothing to fill, no write;
+//   - 'skipped': nothing to change, no write;
 //   - 'updated': patched.
 // Never moves tmdbSyncedAt: the fields that were not empty keep their old
 // values, and that date says that the whole row was read.
@@ -328,6 +398,9 @@ export async function enrichExistingMediaItem(
     }
   }
 
+  const { adult } = adultMark(details);
+  if (adult !== undefined && adult !== existing.adult) patch.adult = adult;
+
   if (existing.tmdbRating == null && existing.tmdbVoteCount == null && hasVotes(details)) {
     patch.tmdbRating    = details.vote_average;
     patch.tmdbVoteCount = details.vote_count;
@@ -354,6 +427,7 @@ export async function enrichExistingMediaItem(
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
     data:  patch,
   });
+  await afterVisibilityWrite(existing, { adult });
 
   return 'updated';
 }
@@ -550,7 +624,8 @@ const RECOMMENDATIONS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Projects TMDb's `results` to the slim persisted shape. The array can be
 // absent, empty or hold malformed entries, so every field is checked and bad
-// entries are dropped instead of reaching the JSON column as `undefined`.
+// entries are dropped instead of reaching the JSON column as `undefined`, and
+// adult titles with them.
 // ORDER IS PRESERVED: TMDb's ranking is the whole value of the endpoint.
 export function transformRecommendations(
   raw: TmdbList<TmdbListItem>,
@@ -559,7 +634,7 @@ export function transformRecommendations(
   const arr = Array.isArray(raw?.results) ? raw.results : [];
   const out: SlimRecommendation[] = [];
   for (const r of arr) {
-    if (typeof r?.id !== 'number') continue;
+    if (typeof r?.id !== 'number' || isMarkedAdult(r)) continue;
     // Movies carry `title`, TV carries `name`. A row with neither is unusable
     // as a card, so it is dropped instead of rendering as an empty tile.
     const title = typeof r.title === 'string' && r.title.length > 0
@@ -687,6 +762,33 @@ export async function getWatchProvidersForMediaItem(
   return payload;
 }
 
+// ─── The four extras of a title ───────────────────────────────────────────────
+// Posters, backdrops, watch providers and recommendations are answered for a
+// title without a row as well. So its routes ask this first, or a direct request
+// would get round the filter: true for a title that is hidden, or that TMDb marks
+// as adult. No row is written. The check is not inside the four functions above,
+// because the backfill of the posters serves hidden titles too.
+//
+// Throws when TMDb cannot tell (the route answers 502). A title that TMDb does
+// not know is not adult: the four functions have their own answer for it.
+export async function isTitleHidden(tmdbId: number, mediaType: MediaTypeKey): Promise<boolean> {
+  const row = await prisma.mediaItem.findUnique({
+    where:  { tmdbId_mediaType: { tmdbId, mediaType } },
+    select: { adult: true },
+  });
+  if (row) return row.adult;
+
+  let details: TmdbMovieDetails | TmdbTVDetails;
+  try {
+    details = mediaType === 'tv' ? await getTVDetails(tmdbId) : await getMovieDetails(tmdbId);
+  } catch (err) {
+    if (err instanceof TmdbHttpError && err.status === 404) return false;
+    throw err;
+  }
+  assertAnswerIsFor(mediaType, tmdbId, details);
+  return isMarkedAdult(details);
+}
+
 // The trailer block of a title without a trailer.
 const NO_TRAILER: Record<keyof TrailerMeta, null> = {
   trailerSite:        null,
@@ -703,13 +805,15 @@ const NO_TRAILER: Record<keyof TrailerMeta, null> = {
 // `posterPathOverride`. Also re-syncs people credits (best-effort).
 //   - 'not_found': no row (caller picks getOrCreateMediaItem);
 //   - 'updated': fetched and patched; `tmdbSyncedAt` moves only when both the
-//     details and the trailer were read. An image, or the rating with its votes,
-//     that the details do not tell stays as it is stored (`imagesAndVotes`).
-//     Also clears `tmdbDeletedAt`: a 200 from TMDb proves the title is alive, so
-//     an earlier soft-delete is undone;
+//     details and the trailer were read. An image, the rating with its votes, or
+//     the mark `adult` that the details do not tell stays as it is stored
+//     (`markImagesAndVotes`). Also clears `tmdbDeletedAt`: a 200 from TMDb
+//     proves the title is alive, so an earlier soft-delete is undone;
 //   - 'deleted': TMDb answered 404 for the details (removed or merged
 //     upstream). Sets `tmdbDeletedAt = now`; the row stays so UserMedia keys
 //     hold, and discovery surfaces filter it out;
+//   - when the title stops or starts being a visible part of its franchise, the
+//     franchise is asked from TMDb anew (`afterVisibilityWrite`);
 //   - throws on other TMDb errors: unlike enrichExistingMediaItem, a forced
 //     refresh that cannot reach TMDb is a real failure the caller must see.
 export async function refreshMediaItem(
@@ -731,10 +835,12 @@ export async function refreshMediaItem(
     details = isTV ? await getTVDetails(tmdbId) : await getMovieDetails(tmdbId);
   } catch (err) {
     if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
+    const tmdbDeletedAt = new Date();
     await prisma.mediaItem.update({
       where: { tmdbId_mediaType: { tmdbId, mediaType } },
-      data:  { tmdbDeletedAt: new Date() },
+      data:  { tmdbDeletedAt },
     });
+    await afterVisibilityWrite(existing, { tmdbDeletedAt });
     return 'deleted';
   }
 
@@ -771,7 +877,7 @@ export async function refreshMediaItem(
   } as Record<string, unknown>;
   if (!('tmdbSyncedAt' in fresh)) {
     console.warn(
-      `[refreshMediaItem] details degraded for ${mediaType}/${tmdbId} - keeping the stored poster, backdrop or votes that they do not tell`,
+      `[refreshMediaItem] details degraded for ${mediaType}/${tmdbId} - keeping the stored poster, backdrop, votes or adult mark that they do not tell`,
     );
   }
 
@@ -802,6 +908,7 @@ export async function refreshMediaItem(
       tmdbDeletedAt:   null,
     },
   });
+  await afterVisibilityWrite(existing, { ...adultMark(details), tmdbDeletedAt: null, collectionJson: fresh.collectionJson });
 
   // Re-sync people from the same `details` payload we just fetched — keeps
   // the shared catalog (Person/PersonCredit) consistent with the refreshed
@@ -820,6 +927,8 @@ export async function refreshMediaItem(
 
 type PersonCreditEntry = {
   tmdbPersonId: number;
+  // TMDb's flag of the person, not the mark of the title. Not in every answer.
+  adult?: boolean;
   name: string;
   profilePath: string | null;
   tmdbCreditId: string;
@@ -842,6 +951,7 @@ function pickPeopleFromMovie(d: TmdbMovieDetails): PersonCreditEntry[] {
     if (typeof c?.id !== 'number' || typeof c?.name !== 'string' || typeof c?.credit_id !== 'string') continue;
     entries.push({
       tmdbPersonId: c.id,
+      ...adultMark(c),
       name: c.name,
       profilePath: c.profile_path ?? null,
       tmdbCreditId: c.credit_id,
@@ -854,6 +964,7 @@ function pickPeopleFromMovie(d: TmdbMovieDetails): PersonCreditEntry[] {
     if (typeof c?.id !== 'number' || typeof c?.name !== 'string' || typeof c?.credit_id !== 'string') continue;
     entries.push({
       tmdbPersonId: c.id,
+      ...adultMark(c),
       name: c.name,
       profilePath: c.profile_path ?? null,
       tmdbCreditId: c.credit_id,
@@ -878,6 +989,7 @@ function pickPeopleFromTV(d: TmdbTVDetails): PersonCreditEntry[] {
     if (typeof c?.id !== 'number' || typeof c?.name !== 'string' || typeof c?.credit_id !== 'string') continue;
     entries.push({
       tmdbPersonId: c.id,
+      ...adultMark(c),
       name: c.name,
       profilePath: c.profile_path ?? null,
       tmdbCreditId: c.credit_id,
@@ -892,6 +1004,7 @@ function pickPeopleFromTV(d: TmdbTVDetails): PersonCreditEntry[] {
     if (!role || typeof role.credit_id !== 'string') continue;
     entries.push({
       tmdbPersonId: c.id,
+      ...adultMark(c),
       name: c.name,
       profilePath: c.profile_path ?? null,
       tmdbCreditId: role.credit_id,
@@ -909,6 +1022,9 @@ function parseTmdbReleaseDate(s: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// Does nothing while the title is adult - by TMDb's answer or, when that does not
+// tell, by the stored mark: it would bring in new adult works and people. The
+// check stands here because the backfill scripts call this function too.
 export async function syncPeopleCreditsForMediaItem(
   mediaItem: MediaItem,
   tmdbDetails: TmdbMovieDetails | TmdbTVDetails,
@@ -922,6 +1038,7 @@ export async function syncPeopleCreditsForMediaItem(
     logError(`[syncPeople] credits of ${mediaItem.mediaType}/${mediaItem.tmdbId} not read`, err);
     return;
   }
+  if (adultMark(tmdbDetails).adult ?? mediaItem.adult) return;
 
   // Without a name an entry would empty the one that the shared Person row holds.
   entries = entries.filter((e) => e.name.trim() !== '');
@@ -932,8 +1049,13 @@ export async function syncPeopleCreditsForMediaItem(
   // can find the right FK target for each row.
   const personIdByTmdb = new Map<number, string>();
 
+  // A person can stand in the answer twice, and only one of the two entries may
+  // hold the flag.
+  const flags = new Map(entries.flatMap((e) => (e.adult === undefined ? [] : [[e.tmdbPersonId, e.adult] as const])));
+
   for (const e of entries) {
     if (personIdByTmdb.has(e.tmdbPersonId)) continue; // duplicate within batch
+    const flag = adultMark({ adult: flags.get(e.tmdbPersonId) });
     try {
       const person = await prisma.person.upsert({
         where: { tmdbPersonId: e.tmdbPersonId },
@@ -941,10 +1063,12 @@ export async function syncPeopleCreditsForMediaItem(
           tmdbPersonId: e.tmdbPersonId,
           name: e.name,
           profilePath: e.profilePath,
+          ...flag,
         },
         update: {
           name: e.name,
           profilePath: e.profilePath,
+          ...flag,
         },
       });
       personIdByTmdb.set(e.tmdbPersonId, person.id);
@@ -1081,7 +1205,8 @@ export function formatMediaItem(m: MediaItem, people?: ProjectedPeople | null) {
 // ─── People projection from PersonCredit ──────────────────────────────────────
 // Builds the clickable people block (directors / writers / cast / creators)
 // for MediaDetails from PersonCredit + Person rows. Pure projection over data
-// already in the DB, no TMDb calls.
+// already in the DB, no TMDb calls. No check of the flag `adult`: the title
+// that is shown is an ordinary work, and with one a person is visible.
 
 export type ProjectedPerson = {
   id: string;            // Person.id (cuid)
@@ -1539,6 +1664,7 @@ export async function findMovieByTitleYear(
   const candidates = await prisma.mediaItem.findMany({
     where: {
       mediaType: 'movie',
+      ...VISIBLE_TITLE,
       OR: [
         ...yearStrings.map((y) => ({ year: y })),
         ...yearStrings.map((y) => ({ releaseDate: { startsWith: y } })),

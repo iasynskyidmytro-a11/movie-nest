@@ -12,6 +12,7 @@
 //   null), as the client-side filters expect.
 
 import type { Prisma } from '@prisma/client';
+import { findHiddenParts } from '@/lib/adult-content';
 import { buildLibraryId } from '@/lib/library-id';
 import { parseCollectionJson, type ProjectedPeople } from '@/lib/media-item-service';
 import { buildPosterUrl } from '@/lib/tmdb-image';
@@ -158,8 +159,8 @@ export function formatUserMediaSlim(um: UserMediaSlim) {
   };
 }
 
-// Sets `collectionJson.releasedPartsCount` with one batched MovieCollection
-// query, so the /nest and /wishlist Franchise filter applies the same
+// Sets `collectionJson.releasedPartsCount` with two batched queries: the
+// franchises, and which of their parts are hidden (lib/adult-content.ts). So the /nest and /wishlist Franchise filter applies the same
 // `>= 2 released parts` rule as the /franchises sidebar (a collection with
 // 1 released + 1 announced part stays hidden everywhere).
 //
@@ -184,11 +185,12 @@ export async function attachFranchiseReleasedCounts<
     select: { id: true, partsJson: true },
   });
 
-  const counts = new Map<number, number>();
-  for (const row of rows) {
-    const parts = (row.partsJson as unknown as MovieCollectionPart[]) ?? [];
-    counts.set(row.id, getReleasedCollectionParts(parts).length);
-  }
+  const released = rows.map((row) => ({
+    id:      row.id,
+    partIds: getReleasedCollectionParts((row.partsJson as unknown as MovieCollectionPart[]) ?? []).map((p) => p.tmdbId),
+  }));
+  const hidden = await findHiddenParts(released.flatMap((r) => r.partIds));
+  const counts = new Map(released.map((r) => [r.id, r.partIds.filter((id) => !hidden.has(id)).length]));
 
   for (const it of items) {
     if (!it.collectionJson) continue;

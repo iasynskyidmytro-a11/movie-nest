@@ -16,9 +16,13 @@ import { jsonRequest, signedInAs } from "../helpers/route-call";
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 vi.mock("@/lib/prisma", async () => (await import("../helpers/test-database")).prismaModule);
-vi.mock("@/lib/tmdb", () => ({ searchPerson: vi.fn(), getPersonDetails: vi.fn(), getPersonCombinedCredits: vi.fn() }));
+vi.mock("@/lib/tmdb", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@/lib/tmdb")>(),
+    searchPerson: vi.fn(), getPersonDetails: vi.fn(), getPersonCombinedCredits: vi.fn(),
+}));
 
-import { searchPerson, getPersonDetails } from "@/lib/tmdb";
+import { searchPerson, getPersonCombinedCredits, getPersonDetails } from "@/lib/tmdb";
+import { GET as openPerson } from "@/app/api/people/[id]/route";
 import { POST as importPerson } from "@/app/api/people/import/route";
 import { POST as searchPeople } from "@/app/api/people/search/route";
 
@@ -50,11 +54,29 @@ const PEOPLE: Array<{ name: string; popularity?: number | null; deleted?: boolea
 const IMPORTED_ID = FIRST_ID + PEOPLE.length;
 const RESTORED_ID = IMPORTED_ID + 1;
 
+// People whom TMDb flags as adult, by what is known about their works. A title of
+// the catalogue decides by its own mark, whatever the mark of the work says.
+const FLAGGED_FROM = RESTORED_ID + 1;
+const ORDINARY_TITLE = 87_410, ADULT_TITLE = 87_411, NO_TITLE = 87_412;
+type Work = { mediaId: number; mediaType: "movie" | "tv"; adult: boolean };
+const film = (mediaId: number, adult: boolean): Work => ({ mediaId, mediaType: "movie", adult });
+const FLAGGED: Array<{ name: string; visible: boolean; works: Work[] }> = [
+    { name: "Flagged without works",                    visible: false, works: [] },
+    { name: "Flagged adult work without a title",       visible: false, works: [film(NO_TITLE, true)] },
+    { name: "Flagged ordinary work without a title",    visible: true,  works: [film(NO_TITLE, true), film(NO_TITLE + 1, false)] },
+    { name: "Flagged work marked by its title alone",   visible: false, works: [film(ADULT_TITLE, false)] },
+    { name: "Flagged work ordinary by its title",       visible: true,  works: [film(ORDINARY_TITLE, true)] },
+    { name: "Flagged series with the number of a film", visible: true,  works: [film(ADULT_TITLE, true), { mediaId: ADULT_TITLE, mediaType: "tv", adult: false }] },
+];
+const LAST_ID = FLAGGED_FROM + FLAGGED.length - 1;
+
 describe("the people search on PostgreSQL (TEST_DATABASE_URL)", () => {
     let db: TestDatabase;
 
-    const removePeople = () =>
-        db.raw.person.deleteMany({ where: { tmdbPersonId: { gte: FIRST_ID, lte: RESTORED_ID } } });
+    const removePeople = async () => {
+        await db.raw.person.deleteMany({ where: { tmdbPersonId: { gte: FIRST_ID, lte: LAST_ID } } });     // credits go with their person
+        await db.raw.mediaItem.deleteMany({ where: { tmdbId: { in: [ORDINARY_TITLE, ADULT_TITLE] } } });
+    };
 
     async function search(query: string) {
         const response = await searchPeople(jsonRequest("POST", "/api/people/search", { query }));
@@ -71,6 +93,21 @@ describe("the people search on PostgreSQL (TEST_DATABASE_URL)", () => {
                 tmdbPersonId: FIRST_ID + i, name, popularity, tmdbDeletedAt: deleted ? new Date() : null,
             })),
         });
+        await db.raw.mediaItem.createMany({
+            data: [
+                { tmdbId: ORDINARY_TITLE, mediaType: "movie", title: "An ordinary film" },
+                { tmdbId: ADULT_TITLE,    mediaType: "movie", title: "An adult film", adult: true },
+            ],
+        });
+        const now = new Date();
+        for (const [i, { name, works }] of FLAGGED.entries()) {
+            await db.raw.person.create({
+                data: {
+                    tmdbPersonId: FLAGGED_FROM + i, name, adult: true, popularity: 1, detailsSyncedAt: now, creditsSyncedAt: now,
+                    personCredits: { create: works.map((work, n) => ({ ...work, tmdbCreditId: `flagged-${i}-${n}`, title: "A work", character: "Frank", department: "Acting" })) },
+                },
+            });
+        }
     }, 180_000);
 
     beforeEach(() => {
@@ -116,7 +153,7 @@ describe("the people search on PostgreSQL (TEST_DATABASE_URL)", () => {
         ["a character no text can hold", "lea\0"],
     ])("finds nobody by %s, and asks TMDb", async (_rule, query) => {
         expect(await search(query)).toEqual({ source: "tmdb", results: [] });
-        expect(searchPerson).toHaveBeenCalledWith(query);
+        expect(searchPerson).toHaveBeenCalledWith(query, { includeAdult: true });
     });
 
     it("% and _ are found as they are", async () => {
@@ -145,6 +182,7 @@ describe("the people search on PostgreSQL (TEST_DATABASE_URL)", () => {
 
     it("a person is found by the present name: after the import, and after TMDb has changed the name", async () => {
         vi.mocked(getPersonDetails, { partial: true }).mockResolvedValue({ id: IMPORTED_ID, name: "Jørgen Før-Navn" });
+        vi.mocked(getPersonCombinedCredits).mockResolvedValue({ id: IMPORTED_ID, cast: [], crew: [] });
         const importIt = () => importPerson(jsonRequest("POST", "/api/people/import", { tmdbPersonId: IMPORTED_ID }));
 
         const first = await importIt();
@@ -168,6 +206,35 @@ describe("the people search on PostgreSQL (TEST_DATABASE_URL)", () => {
         });
 
         expect(await names("restored angstrom zuk")).toEqual(["Restored Ångstrøm-Żuk"]);
+    });
+
+    it("of the people flagged as adult the search finds those with an ordinary work, and the page and the import open the same ones", async () => {
+        const visible = FLAGGED.filter((person) => person.visible).map(({ name }) => name).sort();
+
+        expect((await names("flagged")).sort()).toEqual(visible);
+
+        const opened: string[] = [], imported: string[] = [];
+        for (const [i, { name }] of FLAGGED.entries()) {
+            const id = FLAGGED_FROM + i;
+            const page = await openPerson(jsonRequest("GET", `/api/people/${id}`), { params: Promise.resolve({ id: String(id) }) });
+            if (page.status === 200) opened.push(name);
+            else expect(page.status, name).toBe(404);
+            const stored = await importPerson(jsonRequest("POST", "/api/people/import", { tmdbPersonId: id }));
+            if (stored.status === 200) imported.push(name);
+            else expect(stored.status, name).toBe(404);
+        }
+        expect(opened.sort()).toEqual(visible);
+        expect(imported.sort()).toEqual(visible);
+    });
+
+    it("the search at TMDb: a flagged person is left out while the catalogue hides them, and shown for an ordinary work that is stored", async () => {
+        vi.mocked(searchPerson).mockResolvedValue({
+            results: FLAGGED.map(({ name }, i) => ({
+                id: FLAGGED_FROM + i, name, adult: true, known_for: [{ id: NO_TITLE, media_type: "movie", title: "A made-up film", adult: true }],
+            })),
+        });
+
+        expect((await names("nobody in the catalogue")).sort()).toEqual(FLAGGED.filter((person) => person.visible).map(({ name }) => name).sort());
     });
 
     it("a soft-deleted person is not found, and TMDb is asked", async () => {

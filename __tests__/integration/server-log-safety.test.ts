@@ -94,7 +94,7 @@ const IN_FILE: Record<string, string[]> = {
     "lib/mailer.ts": ["sent.messageId"],
     "lib/media-item-service.ts": [
         // The title that the caller names, and the columns of its row.
-        "mediaType", "tmdbId", "mediaItem.mediaType", "mediaItem.tmdbId",
+        "mediaType", "tmdbId", "mediaItem.mediaType", "mediaItem.tmdbId", "before.mediaType", "before.tmdbId",
         // Numbers out of an answer of TMDb: `parseCollectionJson` checks the first, and "a person in an answer of TMDb" below holds the second.
         "collectionId", "e.tmdbPersonId",
     ],

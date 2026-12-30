@@ -1,3 +1,4 @@
+import { adultMark, includesOrdinaryWork } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
@@ -7,7 +8,7 @@ import {
 } from '@/lib/tmdb';
 import { assertAnswerIsFor, assertHasName } from '@/lib/tmdb-answer';
 import type { Person } from '@prisma/client';
-import type { TmdbPersonCredit } from '@/types/tmdb';
+import type { TmdbPersonCombinedCredits, TmdbPersonCredit } from '@/types/tmdb';
 
 const DETAILS_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -50,6 +51,8 @@ type CreditInsert = {
   tmdbCreditId: string;
   mediaId: number;
   mediaType: string;
+  // The mark of the title in the answer; absent when the answer does not tell.
+  adult?: boolean;
   title: string | null;
   originalTitle: string | null;
   character: string | null;
@@ -162,6 +165,10 @@ function isReleased(item: CreditLike): boolean {
 
 // Accepts the raw TMDB combined_credits item plus the bucket it came from.
 // Returns true if the credit is worth keeping in the filmography view.
+//
+// The mark `adult` must not be looked at here: this filter also decides what a
+// refresh writes back, so stored works that TMDb marks later would be deleted
+// instead of hidden.
 export function isRelevantCredit(
   item: CreditLike | null | undefined,
   kind: 'cast' | 'crew'
@@ -188,12 +195,36 @@ export function isRelevantCredit(
   return false;
 }
 
+/**
+ * Throws unless the filmography is that of the person who was asked for. It is
+ * an answer of its own beside the details, and who is hidden follows from it.
+ */
+export function assertFilmographyIsFor(tmdbPersonId: number, credits: TmdbPersonCombinedCredits): void {
+  assertAnswerIsFor('filmography of person', tmdbPersonId, credits);
+}
+
+/** The works of an answer that a filmography is made of, adult ones included. */
+export function relevantCredits(credits: TmdbPersonCombinedCredits) {
+  return {
+    cast: (Array.isArray(credits.cast) ? credits.cast : []).filter((c) => isRelevantCredit(c, 'cast')),
+    crew: (Array.isArray(credits.crew) ? credits.crew : []).filter((c) => isRelevantCredit(c, 'crew')),
+  };
+}
+
+/** The rule of lib/adult-content.ts for a person whose works are not stored: hidden when flagged and without an ordinary work. */
+export async function isHiddenByTmdb(flagged: boolean, credits: TmdbPersonCombinedCredits): Promise<boolean> {
+  if (!flagged) return false;
+  const { cast, crew } = relevantCredits(credits);
+  return !(await includesOrdinaryWork([...cast, ...crew]));
+}
+
 function buildCastRow(c: TmdbPersonCredit): CreditInsert | null {
   if (!c?.credit_id || typeof c.id !== 'number') return null;
   return {
     tmdbCreditId: String(c.credit_id),
     mediaId: c.id,
     mediaType: String(c.media_type ?? ''),
+    ...adultMark(c),
     title: c.title ?? c.name ?? null,
     originalTitle: c.original_title ?? c.original_name ?? null,
     character: typeof c.character === 'string' ? c.character : null,
@@ -216,6 +247,7 @@ function buildCrewRow(c: TmdbPersonCredit): CreditInsert | null {
     tmdbCreditId: String(c.credit_id),
     mediaId: c.id,
     mediaType: String(c.media_type ?? ''),
+    ...adultMark(c),
     title: c.title ?? c.name ?? null,
     originalTitle: c.original_title ?? c.original_name ?? null,
     character: null,
@@ -228,6 +260,26 @@ function buildCrewRow(c: TmdbPersonCredit): CreditInsert | null {
     voteCount: typeof c.vote_count === 'number' ? c.vote_count : null,
     episodeCount: typeof c.episode_count === 'number' ? c.episode_count : null,
   };
+}
+
+// The works to write, each with its mark. `stored` are the works that the refresh
+// is about to replace:
+//   - an adult work is written again when it was stored, so it is hidden and not
+//     lost; one that was not stored is new adult content and is left out;
+//   - an answer without the mark leaves the stored one, and a new work gets
+//     `false`: an unknown mark hides nothing.
+function withMarks(
+  works: CreditInsert[],
+  stored: Array<{ mediaType: string; mediaId: number; adult: boolean }>,
+): Array<CreditInsert & { adult: boolean }> {
+  const titleOf = (work: { mediaType: string; mediaId: number }) => `${work.mediaType}:${work.mediaId}`;
+  const storedMarks = new Map<string, boolean>();
+  for (const work of stored) storedMarks.set(titleOf(work), work.adult || storedMarks.get(titleOf(work)) === true);
+  return works.flatMap((work) => {
+    const before = storedMarks.get(titleOf(work));
+    if (work.adult === true && before === undefined) return [];
+    return [{ ...work, adult: work.adult ?? before ?? false }];
+  });
 }
 
 const inFlight = new Map<number, Promise<void>>();
@@ -245,11 +297,15 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
       ]);
       assertAnswerIsFor('person', tmdbPersonId, details);
       assertHasName('person', tmdbPersonId, details.name);
+      assertFilmographyIsFor(tmdbPersonId, credits);
 
       // Need person.id (cuid) for the FK in PersonCredit rows.
       const existingPerson = await prisma.person.findUnique({
         where: { tmdbPersonId },
-        select: { id: true },
+        select: {
+          id: true,
+          personCredits: { select: { mediaType: true, mediaId: true, adult: true } },
+        },
       });
       if (!existingPerson) {
         console.warn(
@@ -261,28 +317,25 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
       // Noise (talk shows, self-appearances) is filtered before rows are built.
       // tmdbCreditId is globally unique in TMDB; dedup in case one credit_id
       // appears in both arrays.
-      const rawCast = Array.isArray(credits?.cast) ? credits.cast : [];
-      const rawCrew = Array.isArray(credits?.crew) ? credits.crew : [];
-      const filteredCast = rawCast.filter((c) => isRelevantCredit(c, 'cast'));
-      const filteredCrew = rawCrew.filter((c) => isRelevantCredit(c, 'crew'));
-      const originalTotal = rawCast.length + rawCrew.length;
-      const keptTotal = filteredCast.length + filteredCrew.length;
+      const { cast, crew } = relevantCredits(credits);
+      const originalTotal = (credits.cast?.length ?? 0) + (credits.crew?.length ?? 0);
+      const keptTotal = cast.length + crew.length;
       console.log(
         `Filtered person credits: kept ${keptTotal} / original ${originalTotal}`
       );
 
       const allCredits: CreditInsert[] = [];
-      for (const c of filteredCast) {
+      for (const c of cast) {
         const row = buildCastRow(c);
         if (row) allCredits.push(row);
       }
-      for (const c of filteredCrew) {
+      for (const c of crew) {
         const row = buildCrewRow(c);
         if (row) allCredits.push(row);
       }
       const dedup = new Map<string, CreditInsert>();
       for (const r of allCredits) dedup.set(r.tmdbCreditId, r);
-      const creditRows = Array.from(dedup.values());
+      const creditRows = withMarks(Array.from(dedup.values()), existingPerson.personCredits);
 
       const now = new Date();
 
@@ -294,6 +347,7 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
           where: { tmdbPersonId },
           data: {
             name: details.name,
+            ...adultMark(details),
             originalName: details.original_name ?? null,
             profilePath: details.profile_path ?? null,
             knownForDept: details.known_for_department ?? null,

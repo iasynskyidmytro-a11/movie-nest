@@ -42,11 +42,11 @@ export function FranchisesDashboard({ rows }: FranchisesDashboardProps) {
   const [filter, setFilter] = useState<FranchiseFilter>('popular');
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  // Franchises found gone from TMDb while the page is open (the detail
-  // pane's fetch answered 404 - see FranchisesDetailPane). The server has
-  // already marked them deleted and leaves them out of its next list;
-  // until then the page hides them itself. Everything below - the list,
-  // the filter counts, the selection - works on `liveRows`.
+  // Franchises found unavailable while the page is open (the detail pane's
+  // fetch answered 404 - see FranchisesDetailPane): deleted at TMDb, or
+  // hidden, as when no visible part is left. The server leaves them out of
+  // its next list; until then the page hides them itself. Everything below -
+  // the list, the filter counts, the selection - works on `liveRows`.
   const [goneIds, setGoneIds] = useState<ReadonlySet<number>>(() => new Set());
   const liveRows = useMemo(
     () => (goneIds.size === 0 ? rows : rows.filter((r) => !goneIds.has(r.collectionId))),
@@ -81,7 +81,7 @@ export function FranchisesDashboard({ rows }: FranchisesDashboardProps) {
     }
     toast({
       title:       'Franchise removed',
-      description: `${gone ? `"${stripCollectionSuffix(gone.name)}"` : 'This franchise'} is no longer on TMDb, so it is gone from the list.`,
+      description: `${gone ? `"${stripCollectionSuffix(gone.name)}"` : 'This franchise'} is no longer available, so it is gone from the list.`,
     });
   }, [goneIds, rows, selectedId, filteredRows]);
 

@@ -1,3 +1,4 @@
+import { dropHiddenParts, findHiddenParts, isMarkedAdult } from '@/lib/adult-content';
 import { errorKind } from '@/lib/error-kind';
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
@@ -47,6 +48,13 @@ export function isReleasedCollectionPart(
   // `now.toISOString()` yields UTC, fine for date-only comparison.
   const todayIso = now.toISOString().slice(0, 10);
   return rd <= todayIso;
+}
+
+// Whether the franchise has a part that may be shown, released or announced
+// (lib/adult-content.ts). Without one a direct request answers 404; the lists
+// ask for two released ones.
+export async function hasVisiblePart(row: Pick<MovieCollection, 'partsJson'>): Promise<boolean> {
+  return (await dropHiddenParts(row.partsJson as unknown as MovieCollectionPart[])).length > 0;
 }
 
 // Array helper — keeps every caller from writing the same .filter loop.
@@ -205,7 +213,7 @@ function isReadablePart(part: TmdbCollectionPart | null | undefined): part is Re
 // or parts cannot be read in full: the row has one date for all of them, so it
 // is written from a whole answer or not at all. Used only through
 // `getCollectionWithRefresh` below.
-export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbCollection): MappedCollectionRow {
+async function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbCollection): Promise<MappedCollectionRow> {
   assertAnswerIsFor('collection', collectionId, tmdb);
   assertHasName('collection', collectionId, tmdb.name);
   if (!isImagePathOrNone(tmdb.poster_path) || !isImagePathOrNone(tmdb.backdrop_path)) {
@@ -213,13 +221,13 @@ export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbColl
   }
   // Every language, for the poster picker.
   const posters: SlimPoster[] = transformPosters(`posters of collection ${collectionId}`, tmdb.images?.posters);
-  // Adult parts are dropped before the list, rating and vote count are
-  // built: the app never shows them (its TMDb searches use
-  // include_adult=false), and an all-adult collection ends with no parts,
-  // so the >= 2 released-parts rule keeps it off every franchise surface.
+  // Hidden parts are dropped before the list, rating and vote count are
+  // built: the ones that TMDb marks as adult here, and the ones whose title the
+  // catalogue holds as adult or deleted, whatever this answer says about them.
   // A part without the `adult` field counts as not adult.
-  const rawParts = readList(`parts of collection ${collectionId}`, tmdb.parts, isReadablePart)
-    .filter((p) => p.adult !== true);
+  const readable = readList(`parts of collection ${collectionId}`, tmdb.parts, isReadablePart);
+  const hidden = await findHiddenParts(readable.map((p) => p.id));
+  const rawParts = readable.filter((p) => !isMarkedAdult(p) && !hidden.has(p.id));
   const parts = rawParts.map((p): MovieCollectionPart => ({
     tmdbId:      p.id,
     title:       partName(p) as string,
@@ -247,7 +255,7 @@ export function mapTmdbToMovieCollectionRow(collectionId: number, tmdb: TmdbColl
     backdropPath:   tmdb.backdrop_path,
     partsJson:      parts,
     // Both from the RAW parts (slim partsJson drops voteCount): weightedRating
-    // over all parts, totalVoteCount over released parts only.
+    // over all parts that are left, totalVoteCount over released parts only.
     weightedRating: computeWeightedRating(rawParts),
     totalVoteCount: computeTotalVoteCount(rawParts),
     postersJson:    posters,
@@ -290,7 +298,7 @@ function postersEqual(a: unknown, b: SlimPoster[]): boolean {
   return true;
 }
 
-// The only writer of `MovieCollection` rows. `mappedRow === null` soft-deletes:
+// The only writer of what a `MovieCollection` row holds. `mappedRow === null` soft-deletes:
 // stamps `tmdbDeletedAt` and keeps the last-known body with its `syncedAt`.
 // Otherwise upserts every field, bumps syncedAt and clears `tmdbDeletedAt`,
 // so a 200 from TMDb undeletes the row.
@@ -350,8 +358,9 @@ export type CollectionRefreshResult =
 
 export interface GetCollectionWithRefreshOptions {
   // Bypass the TTL check: re-fetch TMDb even if the cached row is fresh. Used
-  // by the backfill and by the posters route for a row whose postersJson was
-  // never filled; the collection route and the lazy fetch don't.
+  // by the backfill, by the posters route for a row whose postersJson was
+  // never filled, and when a title stops or starts being a visible part
+  // (lib/media-item-service.ts); the collection route and the lazy fetch don't.
   forceRefresh?:         boolean;
   // Return soft-deleted rows as `{ kind: 'soft_deleted' }`. The default
   // (false) collapses them into `{ kind: 'not_found' }`: the route answers
@@ -362,6 +371,21 @@ export interface GetCollectionWithRefreshOptions {
   // it to detect drift; route and lazy-fetch leave it false, because a TTL
   // refresh must bump syncedAt or a stale row would re-fetch on every request.
   skipWriteIfUnchanged?: boolean;
+}
+
+// Makes the stored franchise stale, so that its next read asks TMDb. The date
+// that the TTL counts from goes back to the edge of the TTL, never forward, so
+// it does not claim a later answer than there was. Without a row nothing happens.
+export async function expireCollection(collectionId: number): Promise<void> {
+  const edge = new Date(Date.now() - COLLECTION_TTL_MS);
+  await prisma.movieCollection.updateMany({
+    where: { id: collectionId, tmdbDeletedAt: null, syncedAt: { gt: edge } },
+    data:  { syncedAt: edge },
+  });
+  await prisma.movieCollection.updateMany({
+    where: { id: collectionId, tmdbDeletedAt: { gt: edge } },
+    data:  { tmdbDeletedAt: edge },
+  });
 }
 
 // Returns a MovieCollection - fresh, soft-deleted or 404, whichever applies:
@@ -410,7 +434,7 @@ export async function getCollectionWithRefresh(
   let mappedRow: MappedCollectionRow;
   try {
     const tmdb = await getCollection(collectionId);
-    mappedRow = mapTmdbToMovieCollectionRow(collectionId, tmdb);
+    mappedRow = await mapTmdbToMovieCollectionRow(collectionId, tmdb);
   } catch (err) {
     if (err instanceof TmdbHttpError && err.status === 404) {
       if (existing) {

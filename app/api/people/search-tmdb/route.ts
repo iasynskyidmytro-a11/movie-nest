@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
-import { searchPerson } from '@/lib/tmdb';
+import { searchTmdbPeople } from '@/lib/people-search';
 
 export async function POST(request: Request) {
   if (!(await getSessionUserId())) {
@@ -15,28 +15,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ results: [] });
     }
 
-    const data = await searchPerson(query);
-    const results = (data?.results ?? [])
-      .filter((p) => p && typeof p.id === 'number' && typeof p.name === 'string')
-      .slice(0, 20)
-      .map((p) => ({
-        tmdbPersonId: p.id,
-        name: p.name,
-        profilePath: p.profile_path ?? null,
-        knownForDepartment: p.known_for_department ?? null,
-        popularity: p.popularity ?? null,
-        knownFor: (Array.isArray(p.known_for) ? p.known_for : [])
-          .slice(0, 3)
-          .map((k) => ({
-            tmdbId: k.id,
-            mediaType: k.media_type,
-            title: k.title ?? k.name ?? '',
-            year:
-              (k.release_date ?? k.first_air_date ?? '')
-                .toString()
-                .substring(0, 4) || null,
-          })),
-      }));
+    const results = (await searchTmdbPeople(query)).map((p) => ({
+      tmdbPersonId: p.id,
+      name: p.name,
+      profilePath: p.profile_path ?? null,
+      knownForDepartment: p.known_for_department ?? null,
+      popularity: p.popularity ?? null,
+      knownFor: p.known_for
+        .slice(0, 3)
+        .map((k) => ({
+          tmdbId: k.id,
+          mediaType: k.media_type,
+          title: k.title ?? k.name ?? '',
+          year:
+            (k.release_date ?? k.first_air_date ?? '')
+              .toString()
+              .substring(0, 4) || null,
+        })),
+    }));
 
     return NextResponse.json({ results });
   } catch (error) {
