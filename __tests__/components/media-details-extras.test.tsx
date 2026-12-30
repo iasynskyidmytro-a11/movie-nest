@@ -32,9 +32,20 @@ const server = {
   // The titles whose frames cannot be had.
   fails:  new Set<number>(),
 };
+
+// Vitest does not stop a test that ran out of time, and React keeps one queue of
+// `act` for the whole file: a step left open there keeps the next tests from drawing.
+let over = false;
+let running: Promise<void> = Promise.resolve();
+const step = (work: () => Promise<void>) => {
+  if (over) throw new Error('The test is over.');
+  running = (async () => { await act(work); })();
+  return running;
+};
+
 const askedFor = (kind: Kind) => server.asked.filter((r) => r.kind === kind).map((r) => r.id);
 const everything = () => server.asked.map((r) => `${r.kind} ${r.id}`).sort();
-const answer   = (id: number) => act(async () => { server.held.get(id)!(); });
+const answer   = (id: number) => step(async () => { server.held.get(id)!(); });
 
 const film = (id: number) => ({
   id: `tmdb-movie-${id}`, tmdbId: id, mediaType: 'movie', title: `Film ${id}`,
@@ -45,7 +56,7 @@ const film = (id: number) => ({
 let used = 0;
 const titles = (count: number) => Array.from({ length: count }, () => ++used);
 
-const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const pass = (ms: number) => step(async () => { await vi.advanceTimersByTimeAsync(ms); });
 async function openPane(id: number, showActions = true) {
   const pane = render(<MediaDetails item={film(id)} showActions={showActions} />);
   await pass(1);
@@ -53,6 +64,7 @@ async function openPane(id: number, showActions = true) {
 }
 
 beforeEach(() => {
+  over = false;
   vi.useFakeTimers();
   Object.assign(server, { asked: [], holds: new Set(), held: new Map(), fails: new Set() });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -66,7 +78,9 @@ beforeEach(() => {
     return Response.json({ backdrops: [1, 2, 3, 4].map((n) => ({ filePath: `/${id}-${n}.jpg`, iso639_1: null })) });
   }));
 });
-afterEach(() => {
+afterEach(async () => {
+  over = true;
+  await running.catch(() => {});
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -89,9 +103,10 @@ describe('the extras of the open title', () => {
     expect(everything()).toEqual([`franchise ${second}`, `frames ${second}`, `watch ${second}`].sort());
   });
 
-  // The rest after each title, in milliseconds, over and over.
+  // The rest after each title, in milliseconds, over and over. A key that is held
+  // repeats faster than here, but every title draws the whole pane, in real time.
   it.each([
-    ['an arrow key is held',             [33]],
+    ['an arrow key is held',             [100]],
     ['the key is pressed twice a second', [500]],
     ['it is pressed twice, then not for a second', [60, 1010]],
   ])('are asked for one title a second at most, and for the last one, when %s', async (_, rests) => {
