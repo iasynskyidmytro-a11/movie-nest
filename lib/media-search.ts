@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { buildLibraryId } from '@/lib/library-id';
 import { logError } from '@/lib/log-error';
 import { multiSearch } from '@/lib/tmdb';
+import { UnreadableTmdbAnswerError } from '@/lib/tmdb-answer';
 import type { MediaTypeKey } from '@/lib/media-item-service';
 import type { BeforeTmdb } from '@/lib/tmdb-request-limit';
 import type { TmdbListItem } from '@/types/tmdb';
@@ -134,7 +135,8 @@ function toHit(r: RawLocalRow): MediaSearchHit {
 //   local < SUFFICIENT   → fetch TMDB
 //                          local > 0 → merged     (source: 'mixed')
 //                          local = 0 → tmdb only  (source: 'tmdb')
-//   TMDB throws          → fall back to local     (source: 'db' if any)
+//   TMDB fails           → local, `incomplete`    (source: 'db'), also with no
+//                          hits: the caller must not take that for "nothing found"
 //   `beforeTmdb` refuses → throws what it threw: a short list would pass for
 //                          the whole one
 // TMDB results are deduped against local hits by (mediaType, tmdbId). Local
@@ -142,6 +144,8 @@ function toHit(r: RawLocalRow): MediaSearchHit {
 export interface SearchResponse {
   source:  'db' | 'mixed' | 'tmdb';
   results: MediaSearchHit[];
+  // TMDb was needed and could not tell: there may be more titles than these.
+  incomplete?: true;
 }
 
 export async function searchWithFallback(args: {
@@ -164,10 +168,11 @@ export async function searchWithFallback(args: {
   await beforeTmdb?.();
   let tmdbHits: MediaSearchHit[] = [];
   try {
-    const tmdbResponse = await multiSearch(needle);
+    const answer = (await multiSearch(needle))?.results;
+    if (!Array.isArray(answer)) throw new UnreadableTmdbAnswerError('TMDb answer cannot be read: search');
     const localKeys = new Set(localHits.map((h) => `${h.mediaType}-${h.tmdbId}`));
 
-    const found = (tmdbResponse?.results ?? [])
+    const found = answer
       .filter((item): item is TmdbSearchItem =>
         item != null &&
         typeof item.id === 'number' &&
@@ -184,10 +189,9 @@ export async function searchWithFallback(args: {
       tmdbHits = tmdbHits.filter((h) => h.mediaType === mediaType);
     }
   } catch (err) {
-    // TMDB unreachable or over quota (after the client's own retries): show
-    // the local hits rather than fail the request.
+    // TMDB unreachable or over quota (after the client's own retries).
     logError('[searchWithFallback] TMDB fallback failed', err);
-    return { source: 'db', results: localHits };
+    return { source: 'db', results: localHits, incomplete: true };
   }
 
   const merged = [...localHits, ...tmdbHits].slice(0, DESIRED_TOTAL);

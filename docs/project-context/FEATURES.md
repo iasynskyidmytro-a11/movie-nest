@@ -76,7 +76,9 @@ Rules:
 
 - **Search is database-first.** The local catalogue is asked first and
   TMDb only when it has too few hits; local hits come first, duplicates
-  are removed by `(mediaType, tmdbId)`.
+  are removed by `(mediaType, tmdbId)`. When TMDb fails, the local hits are
+  shown with a line that some titles may be missing; without one the search
+  says that TMDb is unavailable, never that nothing was found.
 - **Trending is refreshed by the user, not by a schedule.** The first
   visit fetches it once; after that the list stays as it is - for weeks
   or months - until the user presses Update, which is then locked for
@@ -570,7 +572,10 @@ Rules:
   adult titles are left out as well.
 - **A person is served from the catalog** when it is there, and refreshed
   in the background when it has aged (`DATABASE.md`, "Cache TTL
-  policy").
+  policy"). Most people come with the credits of a title and have no details
+  yet: those are fetched when the person is opened. When TMDb fails then, the
+  name, the photo and the stored works are shown with a line that some details
+  and works may be missing.
 - The leaderboard is computed on request and kept in the server's
   memory for an hour.
 - An add from a card and an add from the opened title show on both at

@@ -176,11 +176,14 @@ describe('the page of a stored person', () => {
   it.each([
     ['of another person', 43],
     ['without an id',     undefined],
-  ])('without a stored work, and TMDb answers with a filmography %s: 502', async (_what, id) => {
+  ])('without a stored work, and TMDb answers with a filmography %s: none of it is shown', async (_what, id) => {
     stored(row({ adult: false }, []));
     vi.mocked(getPersonCombinedCredits).mockResolvedValue({ id, cast: [work(1)], crew: [] });
 
-    expect((await page()).status).toBe(502);
+    const { status, body } = await page();
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ incomplete: true, credits: { cast: [], crew: [] } });
   });
 });
 

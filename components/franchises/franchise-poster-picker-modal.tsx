@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, AlertCircle, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { readApiError } from '@/lib/api-error';
+import { loadFailureText, readApiError } from '@/lib/api-error';
 import {
   TEXTLESS,
   type LangFilter,
@@ -70,9 +70,7 @@ export function FranchisePosterPickerModal({
 
     fetch(`/api/collections/${collectionId}/posters`)
       .then(async (res) => {
-        if (!res.ok) {
-          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
-        }
+        if (!res.ok) throw new Error(await loadFailureText(res));
         return res.json() as Promise<{ posters: PosterEntry[] }>;
       })
       .then((data) => {

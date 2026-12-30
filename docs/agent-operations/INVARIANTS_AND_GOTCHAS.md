@@ -131,6 +131,11 @@
   that changes the open title or the position after an `await` goes
   through `beginOperation`; a bare `setSelectedId` takes the view away
   from the user. → `FEATURES.md` § 5a
+- **What the details of a title and the DeepDive window load is aborted when
+  the title is left or the window closes** - while TMDb does not answer, the
+  requests of three titles take every connection that a browser has over
+  HTTP/1.1, and a move waits behind them, lost by a reload. Never abort a request that saves something. →
+  `components/media-details.tsx` (`useExtrasTurn`)
 - **Every path that saves the Watchlist mark on `/nest` or `/wishlist`
   calls `router.refresh()` after a successful answer** - the toggle of
   one title, the save of Edit Watchlist, Random Pick. Browser Back

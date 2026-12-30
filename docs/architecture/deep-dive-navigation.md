@@ -135,8 +135,10 @@ four would not be.
   previous level.
 - **Cache hit**: an effect does not fetch when the entry already has
   `resolvedData`.
-- **Two guards against races.** (1) A `cancelled` flag in the effect's
-  cleanup. (2) On resolve, the updater inside `replaceCurrent` compares
+- **Two guards against races.** (1) The effect's cleanup aborts the
+  request, when the window closes as well: one that waits for TMDb would
+  keep a connection of the browser (`useExtrasTurn` in
+  `components/media-details.tsx`). (2) On resolve, the updater inside `replaceCurrent` compares
   the entry's identity once more with the snapshot taken at fetch start
   and returns the entry unchanged on a mismatch: `kind` + `id`
   (collection), `id` + `mediaType` (movie, recommendations), `year` +

@@ -180,15 +180,20 @@ images (below).
 **An answer that does not tell never takes the place of what is stored.**
 It holds for the lists of images, the parts of a franchise, the main poster
 and the backdrop of a title or a franchise, the rating with its number of
-votes (`lib/tmdb-answer.ts`), and the mark `adult` ("Adult content"):
+votes (`lib/tmdb-answer.ts`), the recommendations and "where to watch" of a
+title, and the mark `adult` ("Adult content"):
 
-- "None" is an answer and is stored: an empty list, `null` for one image, a
-  rating of 0 with 0 votes, an empty date for a part of a franchise.
+- "None" is an answer and is stored: an empty list, "where to watch" without a
+  region, `null` for one image, a rating of 0 with 0 votes, an empty date for a
+  part of a franchise.
 - A list that is missing, or in which a single entry cannot be read, does not
   tell - the other entries would pass for the whole list. An image needs its
   file; a part of a franchise its id, name, date (a day that exists, as
   `YYYY-MM-DD`, or empty), poster (or `null`), rating and votes. A date that
   is missing or `null` is not an empty one.
+- Of the recommendations and "where to watch" only the whole is checked: that
+  the list, or the object with the regions, is there. A recommendation that
+  cannot be read is left out of the list.
 - A field that is missing or malformed does not tell either. The rating, 0 to
   10, and the votes, a whole number from 0, are read together or not at all.
 - What is stored then stays with its date and is served to the reader, also
@@ -362,10 +367,8 @@ full.
   left out on reading, and the rating follows with the next refresh of the franchise.
   For a part that is visible again the franchise is made stale before it is asked
   (`expireCollection`), so the next `GET /api/collections/[id]` asks TMDb again and
-  not only after 30 days. Until TMDb has answered in full, the franchise is like any
-  stale one: while TMDb gives no answer (an error, the time limit), the whole of it is
-  a `502`; while the answer cannot be read, the stored parts are returned, and this
-  one can be missing.
+  not only after 30 days. Until TMDb has answered in full, the stored parts are
+  returned, as for any stale franchise, and this one can be missing.
 - `refreshPersonCache` replaces all works of a person, so it must write a stored work
   again when it is marked now; a marked work that was not stored is left out. For the
   same reason `isRelevantCredit` must not look at the mark: it would delete what
@@ -455,13 +458,14 @@ letters such as ø and ł are found as o and l besides.
 - Refresh is **pull-based**: a value refreshed on read is refreshed only
   when somebody reads it; the core fields of `MediaItem` only when a
   script is run.
-- **A stored value can outlive its TTL, including the 180-day limit.** This
-  holds for the posters, the backdrops, the trailer and the rating with the
-  votes of a title, and for a franchise as a whole: when a TMDb response
-  cannot be read, the stored value is served without advancing its
-  synchronization date. The same happens to the backdrops, "where to watch" and
-  a franchise when a request limit does not let TMDb be asked (`API_FLOW.md`,
-  "Asking TMDb").
+- **A stored value can outlive its TTL, including the 180-day limit.** The
+  posters, the backdrops, the recommendations and "where to watch" of a title,
+  and a franchise as a whole, are served without advancing their
+  synchronization date while TMDb gives no usable answer - none at all or one
+  that cannot be read (`API_FLOW.md`, "Catalog reads"). The trailer and the
+  rating with the votes stay as they are when an answer cannot be read. The
+  backdrops, "where to watch" and a franchise are served so also when a request
+  limit does not let TMDb be asked (`API_FLOW.md`, "Asking TMDb").
 - An aged but present `Person` is served from the cache while a
   background refresh runs - never a synchronous TMDb call on an
   otherwise valid cache. Refreshed before the answer are only a row whose
@@ -539,8 +543,7 @@ Both tables must exist before the code that reads them runs - see
 - `runtime` is a string (`"120 min"`).
 - **`budget`, `revenue`** are `BigInt`, converted to `Number` in JSON
   answers; real values are far below `Number.MAX_SAFE_INTEGER`.
-- **`recommendationsJson`**: a TMDb error other than 404 is thrown and
-  `recommendationsSyncedAt` does not move. The list is stored only when
+- **`recommendationsJson`**: the list is stored only when
   the `MediaItem` row exists - for a title not in the catalog it is
   fetched and returned - and `refreshMediaItem` does not touch it.
 
@@ -625,10 +628,12 @@ release year AND the 1990s TV decade - so every read query names
   `persistMovieCollection`: an upsert of every field except
   `hiddenReason`, or, on a TMDb 404 for a cached row, an update that
   sets `tmdbDeletedAt` and keeps the last body with its `syncedAt`. A
-  404 for an id never cached writes nothing. An answer that is about
-  something else, is not JSON or cannot be read in full writes nothing
+  404 for an id never cached writes nothing. No answer, or one that is about
+  something else, is not JSON or cannot be read in full, writes nothing
   either: a live row is returned as it is (outcome `kept`), no new row is
-  made, and a soft-deleted one stays so. Beside it only `expireCollection`
+  made, and a soft-deleted one stays so. With `forceRefresh` no answer is
+  thrown also when a row is stored: such a caller has to know that the refresh
+  failed. Beside it only `expireCollection`
   writes, and nothing but the date. Callers of the refresh: `GET
   /api/collections/[id]` (past the TTL); `getOrCreateMediaItem` - a
   fire-and-forget fetch when a NEWLY created movie belongs to a

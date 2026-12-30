@@ -22,6 +22,8 @@ export function MovieSearch() {
   const [query, setQuery] = useState('');
   const [year, setYear] = useState('');
   const [results, setResults] = useState<MovieFromSearch[]>([]);
+  // TMDb failed, so `results` are the titles of our own catalogue alone.
+  const [incomplete, setIncomplete] = useState(false);
   const [existingIds, setExistingIds] = useState<string[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   // Tells "library is empty" (loaded → all arrays empty) from "library state
@@ -172,6 +174,7 @@ export function MovieSearch() {
       });
 
       setResults(movies);
+      setIncomplete(!Array.isArray(payload) && payload?.incomplete === true);
       setIsOpen(movies.length > 0);
 
       if (movies.length === 0) {
@@ -362,6 +365,11 @@ export function MovieSearch() {
                     <h3 className="text-xs uppercase tracking-wider text-indigo-700 dark:text-amber-400 font-semibold">
                       Search results
                     </h3>
+                    {incomplete && (
+                      <p role="status" className="text-xs text-gray-600 dark:text-zinc-400">
+                        TMDb is unavailable right now, so some titles may be missing.
+                      </p>
+                    )}
                   </div>
                   <div className={viewMode === 'grid' ? 'grid grid-cols-5 [@media(min-width:1800px)_and_(min-height:1081px)]:grid-cols-6 gap-x-3 gap-y-4 [@media(min-height:1081px)]:gap-x-4 [@media(min-height:1081px)]:gap-y-5 p-1 pr-3' : 'flex flex-col gap-3 pr-3'}>
                     {results.map(movie => (

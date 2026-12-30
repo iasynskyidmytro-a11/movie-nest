@@ -42,6 +42,11 @@ export function PersonDetailsPanel({
             {person.originalName}
           </p>
         )}
+        {data.incomplete && (
+          <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400 mt-2">
+            TMDb is unavailable right now, so some details and works may be missing.
+          </p>
+        )}
         <nav className="mt-5 flex gap-1 border-b border-gray-200 dark:border-zinc-800">
           <TabButton active={tab === 'info'} onClick={() => onTabChange('info')}>
             Information

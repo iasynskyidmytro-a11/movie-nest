@@ -24,10 +24,11 @@ import { responseOf, type Reply } from '../helpers/fetch-replies';
 // The searches sent so far, each answered when the test says so.
 const searches = new Map<string, (reply: Reply) => void>();
 
-const found = (tmdbId: number, title: string): Reply => ({
+const found = (tmdbId: number, title: string, more: { incomplete?: true } = {}): Reply => ({
   status: 200,
   body: {
     source: 'db',
+    ...more,
     results: [{ id: `tmdb-movie-${tmdbId}`, tmdbId, mediaType: 'movie', title, overview: null, releaseDate: '2001-06-01', posterPath: null, tmdbRating: 7, actors: '' }],
   },
 });
@@ -114,6 +115,21 @@ describe('title search: a failure is not an empty result', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(leaveThroughSessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('titles of our catalogue alone, because TMDb failed: shown with a note, which goes with the next whole answer', async () => {
+    const note = 'TMDb is unavailable right now, so some titles may be missing.';
+    search('heat');
+    await answer('heat', found(1, 'Heat', { incomplete: true }));
+
+    expect(shows('Heat')).toBe(true);
+    expect(shows(note)).toBe(true);
+
+    search('ran');
+    await answer('ran', found(2, 'Ran'));
+
+    expect(shows('Ran')).toBe(true);
+    expect(shows(note)).toBe(false);
   });
 
   it('a search that found nothing still says that', async () => {

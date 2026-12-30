@@ -91,7 +91,7 @@ async function main() {
   const sameA =
     afterA?.postersSyncedAt?.getTime() === beforeA?.postersSyncedAt?.getTime();
   console.log(`  After:  postersSyncedAt = ${afterA?.postersSyncedAt?.toISOString() ?? 'NULL'}`);
-  console.log(`  Posters: ${postersA.length}`);
+  console.log(`  Posters: ${postersA.images.length}`);
   console.log(`  Elapsed: ${elapsedA}ms`);
   console.log(`  → ${sameA ? '✅ DB HIT' : '❌ REFETCHED (unexpected)'}`);
 
@@ -105,7 +105,7 @@ async function main() {
   const elapsedB = Date.now() - startB;
   const afterB = await captureState(tmdbId, mediaType);
   console.log(`  After:  postersSyncedAt = ${afterB?.postersSyncedAt?.toISOString() ?? 'NULL'}`);
-  console.log(`  Posters: ${postersB.length}`);
+  console.log(`  Posters: ${postersB.images.length}`);
   console.log(`  Elapsed: ${elapsedB}ms  (expect ~300-1000ms for TMDb fetch)`);
   const refreshedB =
     !!afterB?.postersSyncedAt &&
@@ -121,7 +121,7 @@ async function main() {
   const afterC = await captureState(tmdbId, mediaType);
   const sameC =
     afterC?.postersSyncedAt?.getTime() === beforeC?.postersSyncedAt?.getTime();
-  console.log(`  Posters: ${postersC.length}`);
+  console.log(`  Posters: ${postersC.images.length}`);
   console.log(`  Elapsed: ${elapsedC}ms`);
   console.log(`  → ${sameC ? '✅ DB HIT' : '❌ REFETCHED (unexpected)'}`);
 

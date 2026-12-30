@@ -94,6 +94,11 @@ const EXTRAS_INTERVAL_MS = 1000;
 // key held every row becomes the open title for a moment. The title that stays
 // open always gets its turn, and one opened after an interval of rest gets it
 // at once. An answer that is cached already needs no turn.
+//
+// The requests of a title that is no longer open are aborted. While TMDb does not
+// answer, each of them waits for many seconds, and over HTTP/1.1 a browser keeps six
+// connections to a site: those of three titles would hold back every other request,
+// also a move to Planned.
 function useExtrasTurn(id: string | null): boolean {
   const [turnOf, setTurnOf] = useState<string | null>(null);
   const lastTurnAt = useRef(-Infinity);
@@ -278,11 +283,11 @@ export function MediaDetails({
       return;
     }
     if (!extrasTurn) return;
-    let cancelled = false;
+    const request = new AbortController();
     void (async () => {
       try {
-        const res = await fetch(`/api/collections/${collectionId}`);
-        if (cancelled) return;
+        const res = await fetch(`/api/collections/${collectionId}`, { signal: request.signal });
+        if (request.signal.aborted) return;
         if (res.status === 404) {
           franchiseVisibleCache.set(collectionId, false);
           return;
@@ -291,13 +296,13 @@ export function MediaDetails({
         const data = (await res.json()) as CollectionPayload;
         const visible = Array.isArray(data.parts) && data.parts.length >= 2;
         franchiseVisibleCache.set(collectionId, visible);
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         if (visible) setFranchiseShownFor(collectionId);
       } catch {
-        // Network error — chip stays hidden silently, retried later.
+        // Aborted or a network error — chip stays hidden silently, retried later.
       }
     })();
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [collectionId, listSaysFranchise, extrasTurn]);
 
   const hasTrailer =
@@ -354,13 +359,14 @@ export function MediaDetails({
 
     setWatchProviders(null);
     if (!showActions || !extrasTurn) return;
-    let cancelled = false;
+    const request = new AbortController();
     void (async () => {
       try {
         // Region auto-detect, once per browser session. Awaited so the fetch
         // below sees the new region. The flag is set only after a successful
         // PATCH (`lib/region-detect-once.ts`), so a network / server failure
-        // leaves the gate open and the next open retries.
+        // leaves the gate open and the next open retries. Not aborted with the
+        // title: it saves a setting of the account.
         if (typeof window !== 'undefined') {
           await runRegionDetectionOnce(
             window.sessionStorage,
@@ -386,11 +392,12 @@ export function MediaDetails({
         }
 
         const res = await fetch(
-          `/api/media/${item.mediaType}/${item.tmdbId}/watch-providers`
+          `/api/media/${item.mediaType}/${item.tmdbId}/watch-providers`,
+          { signal: request.signal },
         );
         if (!res.ok) return;
         const data = (await res.json()) as WatchProvidersResponse;
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         watchProvidersCache.set(item.id, data);
         setWatchProviders(data);
       } catch {
@@ -398,7 +405,7 @@ export function MediaDetails({
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [item?.id, item?.tmdbId, item?.mediaType, showActions, extrasTurn]);
 
   async function toggleWatchlist() {

@@ -8,9 +8,11 @@
 // person, the images and the votes in the details of a title and a franchise, the
 // entries in the lists of images and of the parts of a franchise
 // (`lib/tmdb-answer.ts`), and the entries in the list of a title's videos
-// (`readTrailer`); a list that is asked for on its own, for its id as well. The
-// marks `adult` count only as a boolean (`lib/adult-content.ts`). Nothing else is
-// checked.
+// (`readTrailer`); a list of images or videos that is asked for on its own, for
+// its id as well. Of the site's search for titles (`lib/media-search.ts`) and for
+// people (`lib/people-search.ts`), of the recommendations and of where to watch only
+// that the list, or the object with the regions, is there. The marks `adult` count
+// only as a boolean (`lib/adult-content.ts`). Nothing else is checked.
 
 export interface TmdbList<T> {
   results?: T[];

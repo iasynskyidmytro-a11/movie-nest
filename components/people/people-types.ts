@@ -81,6 +81,8 @@ export type CrewCredit = {
 
 export type PersonResponse = {
   source: SearchSource;
+  // TMDb failed: details or works may be missing.
+  incomplete?: true;
   person: PersonDetails;
   credits: { cast: CastCredit[]; crew: CrewCredit[] };
 };
