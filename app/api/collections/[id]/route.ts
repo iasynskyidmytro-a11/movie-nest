@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { isHiddenPart } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
@@ -54,8 +55,9 @@ type CollectionResponse = {
 // Library-status overlay in two bulk queries (MediaItem + UserMedia), like
 // attachLibraryStatus in app/api/people/[id]/route.ts but simpler: every
 // part is a movie, so one tmdbId set with `mediaType = 'movie'` suffices.
-// Parts whose MediaItem is soft-deleted are dropped (DATABASE.md, "Soft-delete"); parts
-// never imported keep EMPTY_LIBRARY_STATUS - the "add me" case of the modal.
+// Parts whose MediaItem is soft-deleted or adult are dropped (DATABASE.md,
+// "Soft-delete" and "Adult content"); parts never imported keep
+// EMPTY_LIBRARY_STATUS - the "add me" case of the modal.
 async function attachLibraryStatus(
   parts: MovieCollectionPart[],
   userId: string,
@@ -66,14 +68,14 @@ async function attachLibraryStatus(
 
   const mediaItems = await prisma.mediaItem.findMany({
     where:  { mediaType: 'movie', tmdbId: { in: tmdbIds } },
-    select: { id: true, tmdbId: true, tmdbDeletedAt: true },
+    select: { id: true, tmdbId: true, tmdbDeletedAt: true, adult: true },
   });
 
   const mediaItemByTmdbId = new Map<number, { id: string }>();
-  const deletedTmdbIds    = new Set<number>();
+  const hiddenTmdbIds     = new Set<number>();
   for (const m of mediaItems) {
-    if (m.tmdbDeletedAt) {
-      deletedTmdbIds.add(m.tmdbId);
+    if (isHiddenPart(m)) {
+      hiddenTmdbIds.add(m.tmdbId);
       continue;
     }
     mediaItemByTmdbId.set(m.tmdbId, { id: m.id });
@@ -83,19 +85,19 @@ async function attachLibraryStatus(
     string,
     { id: string; inWatchList: boolean; inWishList: boolean }
   >();
-  const liveMediaItemIds = mediaItems
-    .filter((m) => !m.tmdbDeletedAt)
+  const visibleMediaItemIds = mediaItems
+    .filter((m) => !isHiddenPart(m))
     .map((m) => m.id);
-  if (liveMediaItemIds.length > 0) {
+  if (visibleMediaItemIds.length > 0) {
     const userMedia = await prisma.userMedia.findMany({
-      where:  { userId, mediaItemId: { in: liveMediaItemIds } },
+      where:  { userId, mediaItemId: { in: visibleMediaItemIds } },
       select: { id: true, mediaItemId: true, inWatchList: true, inWishList: true },
     });
     for (const um of userMedia) userMediaByMediaId.set(um.mediaItemId, um);
   }
 
   return parts
-    .filter((p) => !deletedTmdbIds.has(p.tmdbId))
+    .filter((p) => !hiddenTmdbIds.has(p.tmdbId))
     .map((p) => {
       const mi = mediaItemByTmdbId.get(p.tmdbId);
       if (!mi) return { ...p, libraryStatus: EMPTY_LIBRARY_STATUS };
@@ -159,10 +161,10 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   }
 
   // `parts` holds released films only (null / future / malformed release
-  // dates dropped), always with 200: callers decide by `parts.length >= 2`
-  // whether to show the franchise. 404 is only for collections deleted
-  // upstream or never existing, not for "too few released parts". Films
-  // still to come ride along separately in `upcomingParts`.
+  // dates dropped): callers decide by `parts.length >= 2` whether to show the
+  // franchise. "Too few released parts" is a 200; 404 is for a collection that
+  // is deleted upstream, never existed, is hidden, or has no visible part at
+  // all. Films still to come ride along separately in `upcomingParts`.
   const cached = result.row;
   const storedParts = cached.partsJson as unknown as MovieCollectionPart[];
   const releasedParts = getReleasedCollectionParts(storedParts);
@@ -179,6 +181,13 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       select: { posterPathOverride: true },
     }),
   ]);
+
+  if (partsWithStatus.length === 0) {
+    return NextResponse.json(
+      { error: `Collection ${id} is not available` },
+      { status: 404 },
+    );
+  }
 
   // Effective poster: per-user override wins over the cached global
   // default. Same overlay semantic as the sidebar `combined` CTE in

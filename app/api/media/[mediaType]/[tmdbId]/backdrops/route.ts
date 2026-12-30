@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
-import { getBackdropsForMediaItem, type MediaTypeKey } from '@/lib/media-item-service';
+import { getBackdropsForMediaItem, isTitleHidden, type MediaTypeKey } from '@/lib/media-item-service';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/backdrops ────────────────────────────
 // A title's backdrops without a language, for leafing through them behind the
@@ -12,6 +12,7 @@ import { getBackdropsForMediaItem, type MediaTypeKey } from '@/lib/media-item-se
 //
 // Answer: `{ backdrops: SlimPoster[] }` in TMDb's vote order. Cache headers as
 // for posters: the browser keeps the answer for a day on top of the DB cache.
+// 404 for an adult title, with a row or without one (`isTitleHidden`).
 
 const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
 
@@ -32,6 +33,9 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   try {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     const backdrops = await getBackdropsForMediaItem(tmdbId, mediaType as MediaTypeKey);
     return NextResponse.json({ backdrops }, {
       headers: {

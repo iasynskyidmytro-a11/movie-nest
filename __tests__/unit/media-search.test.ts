@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(),
+    mediaItem: { findMany: vi.fn() },
   },
 }));
 
@@ -17,6 +18,8 @@ import type { TmdbListItem } from '@/types/tmdb';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The catalogue holds none of the titles that TMDb finds, unless a test says otherwise.
+  vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([]);
 });
 
 // A row as the catalog query returns it. Its similarity is above
@@ -43,6 +46,7 @@ function makeTmdbItem(item: {
   name?:           string;
   release_date?:   string;
   first_air_date?: string;
+  adult?:          boolean;
 }) {
   return { media_type: 'movie', overview: 'overview', poster_path: '/p.jpg', vote_average: 7.5, ...item };
 }
@@ -150,6 +154,30 @@ describe('searchWithFallback', () => {
     expect(result.results.slice(0, 3).map((r) => r.tmdbId)).toEqual([603, 604, 605]);
     // TMDB new ones after (TMDB-input order preserved: 624860 before 62867)
     expect(result.results.slice(3).map((r) => r.tmdbId)).toEqual([624860, 62867]);
+  });
+
+  it('adult titles are left out of what TMDb adds: by the mark of the hit, and by the row of the catalogue also when the hit has no mark or says "no"', async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
+    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([
+      { tmdbId: 1, mediaType: 'movie', adult: true },
+      { tmdbId: 2, mediaType: 'movie', adult: false },
+      { tmdbId: 4, mediaType: 'movie', adult: true },
+      { tmdbId: 5, mediaType: 'movie', adult: false },
+    ] as never);
+    vi.mocked(multiSearch).mockResolvedValue({
+      results: [
+        makeTmdbItem({ id: 1, title: 'Hidden here' }),
+        makeTmdbItem({ id: 2, title: 'Marked there since', adult: true }),
+        makeTmdbItem({ id: 3, title: 'Marked there, not stored', adult: true }),
+        makeTmdbItem({ id: 4, title: 'Hidden here still', adult: false }),
+        makeTmdbItem({ id: 5, title: 'Shown here' }),
+        makeTmdbItem({ id: 1, name: 'A series with the number of the hidden film', media_type: 'tv' }),
+      ],
+    });
+
+    const result = await searchWithFallback({ query: 'x' });
+
+    expect(result.results.map((r) => r.id)).toEqual(['tmdb-movie-5', 'tmdb-tv-1']);
   });
 
   it('dedup respects mediaType — same tmdbId different mediaType not collapsed', async () => {

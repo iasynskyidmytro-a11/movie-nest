@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { MovieCollection } from '@prisma/client';
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { movieCollection: { findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn() } },
+  prisma: {
+    movieCollection: { findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn() },
+    mediaItem:       { findMany: vi.fn() },
+  },
 }));
 
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
@@ -42,6 +45,8 @@ const expectNothingWritten = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(prisma.movieCollection.findUnique).mockResolvedValue(null);
+  // No part of the franchise is hidden by its title, unless a test says otherwise.
+  vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([]);
   vi.mocked(getCollection).mockResolvedValue(ANSWER);
   vi.mocked(prisma.movieCollection.upsert, { partial: true }).mockResolvedValue({ id: 10 });
   vi.mocked(prisma.movieCollection.update, { partial: true }).mockResolvedValue({ id: 10 });
@@ -140,6 +145,22 @@ describe('getCollectionWithRefresh, an answer that is read in full', () => {
     expect(written()).toMatchObject({
       posterPath: null, backdropPath: null, partsJson: [], weightedRating: null, totalVoteCount: null, postersJson: [], syncedAt: expect.any(Date),
     });
+  });
+});
+
+describe('getCollectionWithRefresh, a part whose title the catalogue hides', () => {
+  it('is left out whatever TMDb says about it, and the rating and the votes come from the rest', async () => {
+    stored({ syncedAt: daysAgo(31) });
+    vi.mocked(getCollection).mockResolvedValue({ ...ANSWER, parts: [{ ...FIRST, adult: false }, SECOND] });
+    vi.mocked(prisma.mediaItem.findMany).mockResolvedValue([{ tmdbId: 1 }] as never);
+
+    expect(await getCollectionWithRefresh(10)).toMatchObject({ kind: 'live', outcome: 'updated' });
+
+    expect(vi.mocked(prisma.mediaItem.findMany).mock.calls[0][0]?.where).toEqual({
+      mediaType: 'movie', tmdbId: { in: expect.arrayContaining([1, 2]) }, OR: [{ adult: true }, { tmdbDeletedAt: { not: null } }],
+    });
+    expect(written().partsJson).toMatchObject([{ tmdbId: 2 }]);
+    expect(written()).toMatchObject({ weightedRating: 6, totalVoteCount: 100 });
   });
 });
 

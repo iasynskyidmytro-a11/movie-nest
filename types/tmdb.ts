@@ -4,11 +4,13 @@
 // null for others, so a field is required here only where the code relies on
 // it without a check; for every other one the reader says what it does
 // without it. Before a row is written, the id and the name are checked in the
-// details of a title, a franchise and a person, the images and the votes in the
-// details of a title and a franchise, the entries in the lists of images and of
-// the parts of a franchise (`lib/tmdb-answer.ts`), and the entries in the list of
-// a title's videos (`readTrailer`); a list that is asked for on its own, for its
-// id as well. Nothing else is checked.
+// details of a title, a franchise and a person, the id in the filmography of a
+// person, the images and the votes in the details of a title and a franchise, the
+// entries in the lists of images and of the parts of a franchise
+// (`lib/tmdb-answer.ts`), and the entries in the list of a title's videos
+// (`readTrailer`); a list that is asked for on its own, for its id as well. The
+// marks `adult` count only as a boolean (`lib/adult-content.ts`). Nothing else is
+// checked.
 
 export interface TmdbList<T> {
   results?: T[];
@@ -29,10 +31,12 @@ export interface TmdbListItem {
   vote_average?:   number;
   vote_count?:     number;
   popularity?:     number;
+  adult?:          boolean;
 }
 
 export interface TmdbPersonListItem {
   id?:                   number;
+  adult?:                boolean;
   name?:                 string;
   profile_path?:         string | null;
   known_for_department?: string | null;
@@ -42,10 +46,12 @@ export interface TmdbPersonListItem {
 
 // ─── Title details ────────────────────────────────────────────────────────────
 
+// `adult` is the flag of the person here, not the mark of the title.
 interface TmdbTitlePerson {
   id:            number;
   name:          string;
   profile_path?: string | null;
+  adult?:        boolean;
 }
 
 interface TmdbCrewMember extends TmdbTitlePerson {
@@ -66,6 +72,7 @@ interface TmdbAggregateCastMember extends TmdbTitlePerson {
 
 interface TmdbTitleDetails {
   id:                    number;
+  adult?:                boolean;
   overview?:             string | null;
   poster_path?:          string | null;
   backdrop_path?:        string | null;
@@ -180,6 +187,7 @@ export interface TmdbCollection {
 
 export interface TmdbPersonDetails {
   id:                    number;
+  adult?:                boolean;
   name:                  string;
   original_name?:        string | null;
   biography?:            string | null;
@@ -196,8 +204,10 @@ export interface TmdbPersonDetails {
 }
 
 // An entry of `combined_credits`: a title, and what the person did in it.
+// `adult` is the mark of the title.
 export interface TmdbPersonCredit {
   id:              number;
+  adult?:          boolean;
   media_type:      string;
   credit_id?:      string;
   title?:          string | null;
@@ -216,7 +226,9 @@ export interface TmdbPersonCredit {
   episode_count?:  number | null;
 }
 
+// `id` is the person's.
 export interface TmdbPersonCombinedCredits {
+  id?:   number;
   cast?: TmdbPersonCredit[];
   crew?: TmdbPersonCredit[];
 }

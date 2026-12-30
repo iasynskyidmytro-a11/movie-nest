@@ -7,7 +7,9 @@ import { signedInAs, jsonRequest } from '../helpers/route-call';
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ authOptions: {} }));
-vi.mock('@/lib/prisma', () => ({ prisma: { movieCollection: { findUnique: vi.fn(), upsert: vi.fn() } } }));
+vi.mock('@/lib/prisma', () => ({
+  prisma: { movieCollection: { findUnique: vi.fn(), upsert: vi.fn() }, mediaItem: { findMany: vi.fn(async () => []) } },
+}));
 vi.mock('@/lib/tmdb', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tmdb')>(),
   getCollection: vi.fn(),
@@ -19,7 +21,7 @@ import { getCollection } from '@/lib/tmdb';
 
 const { movieCollection } = prisma;
 const stored = (postersJson: [] | null) =>
-  vi.mocked(movieCollection.findUnique, { partial: true }).mockResolvedValue({ id: 10, posterPath: '/current.jpg', postersJson, tmdbDeletedAt: null, syncedAt: new Date() });
+  vi.mocked(movieCollection.findUnique, { partial: true }).mockResolvedValue({ id: 10, posterPath: '/current.jpg', postersJson, partsJson: [{ tmdbId: 1 }], tmdbDeletedAt: null, syncedAt: new Date() });
 const ask = () => GET(jsonRequest('GET', '/api/collections/10/posters'), { params: Promise.resolve({ id: '10' }) });
 
 beforeEach(() => {

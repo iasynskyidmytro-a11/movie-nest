@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
+import { AdultTitleError, VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
@@ -32,7 +33,7 @@ export const GET = noStore(async function GET(request: Request) {
   try {
     if (summary) {
       const rows = await prisma.userMedia.findMany({
-        where:  { userId },
+        where:  { userId, mediaItem: VISIBLE_TITLE },
         select: {
           inWishList: true,
           mediaItem:  { select: { tmdbId: true, mediaType: true } },
@@ -47,7 +48,7 @@ export const GET = noStore(async function GET(request: Request) {
     }
 
     const userMediaList = await prisma.userMedia.findMany({
-      where:   { userId },
+      where:   { userId, mediaItem: VISIBLE_TITLE },
       include: { mediaItem: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -138,6 +139,9 @@ export const POST = noStore(async function POST(request: Request) {
     // there before, and they do not carry the flag.
     return NextResponse.json({ ...formatUserMedia(userMedia, people), created: true });
   } catch (error) {
+    if (error instanceof AdultTitleError) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     // Race recovery: a concurrent POST for the same (userId, mediaItemId),
     // typically a double-click, won the create and this one hit P2002. The
     // existing row is returned: the library is in the intended state either

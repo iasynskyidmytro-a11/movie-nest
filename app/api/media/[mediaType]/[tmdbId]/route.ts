@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { AdultTitleError } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import {
   getOrCreateMediaItem,
@@ -16,7 +17,8 @@ interface Params {
 // ─── GET /api/media/[mediaType]/[tmdbId] ──────────────────────────────────────
 // Read/preview endpoint: returns a MovieFromSearch-compatible payload for any
 // (mediaType, tmdbId) without ever creating a UserMedia row. Backed by
-// getOrCreateMediaItem, so the catalog row gets cached on first preview.
+// getOrCreateMediaItem, so the catalog row gets cached on first preview. 404 for
+// a title that TMDb does not know, and for an adult one (lib/adult-content.ts).
 export async function GET(_req: Request, { params }: Params) {
   if (!(await getSessionUserId())) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -44,6 +46,9 @@ export async function GET(_req: Request, { params }: Params) {
     const people = await fetchPeopleForMedia(mediaItem.tmdbId, mediaItem.mediaType);
     return NextResponse.json(formatMediaItem(mediaItem, people));
   } catch (error) {
+    if (error instanceof AdultTitleError) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     // TMDb helpers throw `TmdbHttpError` with `.status`. Map the 404 case
     // explicitly so the client can distinguish "no such title" from a
     // generic upstream failure.

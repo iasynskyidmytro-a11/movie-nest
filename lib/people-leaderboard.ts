@@ -5,6 +5,8 @@
 // Score: SUM(101 - rank) over every TopMovieRanking row the person is
 // credited on (rank 1 → 100 pts, rank 100 → 1 pt). Duplicate PersonCredit
 // rows on one movie count twice; rare, and it does not change the top 20.
+// Adult titles do not count (lib/adult-content.ts); who is left has an ordinary
+// work, so nobody hidden is listed.
 
 import { prisma } from '@/lib/prisma';
 
@@ -77,7 +79,10 @@ async function queryTopDirectors(limit: number): Promise<TopPerson[]> {
     JOIN "Person" p           ON p.id = pc."personId"
     JOIN "TopMovieRanking" r  ON r."tmdbId"    = pc."mediaId"
                              AND r."mediaType" = pc."mediaType"
+    LEFT JOIN "MediaItem" m   ON m."tmdbId"    = pc."mediaId"
+                             AND m."mediaType" = pc."mediaType"
     WHERE pc.job = 'Director'
+      AND NOT COALESCE(m.adult, pc.adult)
       AND p."tmdbDeletedAt" IS NULL
     GROUP BY
       p.id,
@@ -109,10 +114,13 @@ async function queryTopActors(limit: number): Promise<TopPerson[]> {
     JOIN "Person" p           ON p.id = pc."personId"
     JOIN "TopMovieRanking" r  ON r."tmdbId"    = pc."mediaId"
                              AND r."mediaType" = pc."mediaType"
+    LEFT JOIN "MediaItem" m   ON m."tmdbId"    = pc."mediaId"
+                             AND m."mediaType" = pc."mediaType"
     WHERE (
         pc.department = 'Acting'
         OR (pc.department IS NULL AND pc.character IS NOT NULL AND pc.job IS NULL)
       )
+      AND NOT COALESCE(m.adult, pc.adult)
       AND p."tmdbDeletedAt" IS NULL
     GROUP BY
       p.id,

@@ -238,6 +238,34 @@ apart by `mediaType`, and are grouped by **decade**: for a series row
 - The table's name is historical. A rename is worth doing only together
   with another migration of the table.
 
+## A person is not hidden by TMDb's flag alone
+
+**Decision.** TMDb's flag `adult` of a person hides them only together with a
+second condition: no ordinary work of theirs is known. A title is hidden by its
+mark alone. What is hidden stays in the database.
+
+**Why.**
+
+- **The flag says what somebody has also worked in.** TMDb sets it for actors
+  and directors of ordinary films too. By the flag alone they would vanish from
+  the search, and their films would name people who cannot be opened.
+- **For a title there is nothing to weigh**: the mark describes the title itself.
+- **TMDb corrects its marks in both directions.** A deletion could not be taken
+  back, and a title would take the rows of users with it.
+
+**Implications.**
+
+- Who is visible depends on the works, so it is worked out on every read from the
+  stored filmography, not stored beside the flag. A flagged person whose
+  filmography was never loaded counts as one without an ordinary work, which is why
+  the import leaves it to be loaded and a stale one is refreshed before the answer.
+- TMDb's own filter of the people search (`include_adult=false`) goes by the flag
+  alone. So TMDb is asked for everybody there, and the app filters.
+- About a work the row of its title decides, and the mark in the filmography only
+  for a title that is not in the catalogue: the title is the row that is refreshed.
+
+The rule in full: `DATABASE.md`, "Adult content".
+
 ## Sessions: a JWT cookie with a server-side registry
 
 **Decision.** The session cookie is a NextAuth JWT, and every sign-in

@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { ADULT_OR_DELETED } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { limitRefusal } from '@/lib/rate-limit';
 import {
   getRecommendationsForMediaItem,
   getLibraryStatusByTmdbIds,
+  isTitleHidden,
   type LibraryStatus,
   type MediaTypeKey,
 } from '@/lib/media-item-service';
@@ -25,7 +27,8 @@ interface Params {
 // TMDb's "more like this" list for one title, with the caller's library status
 // overlaid per item; backs the `recommendations` deep-dive entry. Catalog data
 // comes from getRecommendationsForMediaItem (MediaItem cache, 30-day TTL); this
-// route owns the HTTP shape, the overlay and abuse protection.
+// route owns the HTTP shape, the overlay and abuse protection. 404 for an adult
+// title, with a row or without one (`isTitleHidden`).
 //
 // The rate limit is required: tmdbId is a free path parameter, so a signed-in
 // caller could walk ids and turn every cache miss into a TMDb request. The
@@ -78,6 +81,9 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   }
 
   try {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     const [recommendations, source] = await Promise.all([
       getRecommendationsForMediaItem(tmdbId, mediaType as MediaTypeKey),
       // Heading fallback only. The push site normally supplies the title, so a
@@ -117,8 +123,8 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
 });
 
 // Per-user overlay: per media type in the list, two batched reads on existing
-// indexes - the caller's UserMedia rows and a soft-delete probe (items whose
-// MediaItem has `tmdbDeletedAt` are dropped, see DATABASE.md, "Soft-delete").
+// indexes - the caller's UserMedia rows, and the items that the catalogue hides
+// (deleted in TMDb or adult, see DATABASE.md, "Soft-delete" and "Adult content").
 //
 // Every lookup is keyed with buildLibraryId: TMDb's movie and tv id spaces
 // overlap (87108 is both a movie and a series), so a plain tmdbId match could
@@ -144,28 +150,28 @@ async function attachLibraryStatus(
   }
 
   const statusByLibraryId = new Map<string, LibraryStatus>();
-  const deletedLibraryIds = new Set<string>();
+  const hiddenLibraryIds = new Set<string>();
 
   await Promise.all(
     Array.from(idsByMediaType.entries()).map(async ([mediaType, tmdbIds]) => {
-      const [statusByTmdbId, deletedRows] = await Promise.all([
+      const [statusByTmdbId, hiddenRows] = await Promise.all([
         getLibraryStatusByTmdbIds(userId, tmdbIds, mediaType),
         prisma.mediaItem.findMany({
-          where:  { mediaType, tmdbId: { in: tmdbIds }, tmdbDeletedAt: { not: null } },
+          where:  { mediaType, tmdbId: { in: tmdbIds }, ...ADULT_OR_DELETED },
           select: { tmdbId: true },
         }),
       ]);
       statusByTmdbId.forEach((status, tmdbId) => {
         statusByLibraryId.set(buildLibraryId(tmdbId, mediaType), status);
       });
-      for (const row of deletedRows) {
-        deletedLibraryIds.add(buildLibraryId(row.tmdbId, mediaType));
+      for (const row of hiddenRows) {
+        hiddenLibraryIds.add(buildLibraryId(row.tmdbId, mediaType));
       }
     }),
   );
 
   return recommendations
-    .filter((r) => !deletedLibraryIds.has(buildLibraryId(r.tmdbId, r.mediaType)))
+    .filter((r) => !hiddenLibraryIds.has(buildLibraryId(r.tmdbId, r.mediaType)))
     .map((r) => {
       const status = statusByLibraryId.get(buildLibraryId(r.tmdbId, r.mediaType));
       if (!status) return { ...r, libraryStatus: EMPTY_LIBRARY_STATUS };

@@ -172,6 +172,13 @@ model MediaItem {
   // See docs/project-context/DATABASE.md, "Soft-delete", for the filtering
   // rules of each surface.
   tmdbDeletedAt    DateTime?
+  // TMDb's mark of a pornographic title, not its age rating. A marked title
+  // is kept with everything that belongs to it and shown nowhere; the mark
+  // follows TMDb's answers in both directions, and an answer without the
+  // field leaves it. NOT NULL, because a condition "not true" of Prisma would
+  // drop a NULL together with the marked ones. The rule and who reads it:
+  // docs/project-context/DATABASE.md, "Adult content".
+  adult            Boolean   @default(false)
   trailerSite      String?
   trailerKey       String?
   trailerType      String?
@@ -191,8 +198,9 @@ model MediaItem {
   // `{ filePath, iso639_1, width, height, voteAverage, voteCount }[]`. Read
   // by app/api/media/[type]/[id]/posters; populated lazily on first picker
   // open and refreshed by refreshMediaItem. Read-path TTL: 150 days
-  // (`POSTERS_TTL_MS` in lib/media-item-service.ts) — keeps us under TMDb
-  // ToU §1.C 6-month cache cap. 404 from TMDb is cached as empty list.
+  // (`POSTERS_TTL_MS` in lib/media-item-service.ts): a read past it asks TMDb,
+  // and while the answer cannot be read the stored list is served further.
+  // 404 from TMDb is cached as empty list.
   postersJson          Json?
   postersSyncedAt      DateTime?
   // Cached frames of the title: the language-less backdrops of the same
@@ -200,8 +208,8 @@ model MediaItem {
   // rgb - lib/poster-fingerprint.ts) for hiding re-uploads. Read by
   // app/api/media/[type]/[id]/backdrops for leafing through the frames behind
   // the details pane; populated lazily on the first leaf. Read-path TTL 150
-  // days, like posters (`BACKDROPS_TTL_MS`). 404 from TMDb is cached as an
-  // empty list.
+  // days (`BACKDROPS_TTL_MS`), and a stored list is served further as with the
+  // posters. 404 from TMDb is cached as an empty list.
   backdropsJson        Json?
   backdropsSyncedAt    DateTime?
   // Cached `/movie/{id}/recommendations` & `/tv/{id}/recommendations` page 1.
@@ -226,8 +234,9 @@ model MediaItem {
   watchProvidersSyncedAt  DateTime?
   // Cached `belongs_to_collection` reference from `/movie/{id}`. Slim shape
   // `{ id, name, posterPath, backdropPath }` — see docs/project-context/DATABASE.md.
-  // Populated by `mediaItemFromMovieDetails` on every MediaItem upsert/refresh
-  // (rides the existing /movie/{id} fetch — zero added TMDb calls). TV rows
+  // Populated by `mediaItemFromMovieDetails` when a row is inserted and on
+  // every refresh of it (rides the existing /movie/{id} fetch — zero added
+  // TMDb calls). TV rows
   // stay NULL (TMDb has no TV-side collection field). Drift heals on next
   // `refreshMediaItem`. The full parts list lives in a separate
   // `MovieCollection` table, referenced by `id`.
@@ -332,6 +341,11 @@ model Person {
   // filmography history other users may still be reading.
   tmdbDeletedAt    DateTime?
 
+  // TMDb's flag of a person known for adult films. It does not hide the person
+  // by itself: one with an ordinary work among the stored credits is shown.
+  // docs/project-context/DATABASE.md, "Adult content".
+  adult            Boolean  @default(false)
+
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -351,6 +365,11 @@ model PersonCredit {
 
   mediaId        Int
   mediaType      String
+
+  // The mark of the title, not of the person. It counts only while the title
+  // has no MediaItem row: with one, MediaItem.adult decides, and the two are
+  // not kept equal. docs/project-context/DATABASE.md, "Adult content".
+  adult          Boolean   @default(false)
 
   title          String?
   originalTitle  String?
@@ -513,9 +532,10 @@ model MovieCollection {
   // WHERE id = ... Readers: the /franchises sidebar query,
   // `attachFranchiseReleasedCounts` (the Franchise chip and filter on
   // /nest and /wishlist) and GET /api/collections/[id] (404). Adult films
-  // need no flag: `mapTmdbToMovieCollectionRow` drops them from the parts,
-  // so an all-adult collection has no released parts and the >= 2 rule
-  // hides it.
+  // need no value here: a part whose title is marked as adult or deleted in
+  // TMDb is left out on every reading, and without a visible part the
+  // franchise is in no list and answers 404
+  // (docs/project-context/DATABASE.md, "Adult content").
   hiddenReason  String?
 
   syncedAt      DateTime  @default(now())

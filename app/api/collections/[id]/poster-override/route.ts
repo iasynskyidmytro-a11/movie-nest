@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
+import { hasVisiblePart } from '@/lib/movie-collection-service';
 import { prisma } from '@/lib/prisma';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
@@ -13,7 +14,9 @@ import { noStore } from '@/lib/no-store';
 // Body: exactly { posterPath: string | null }; a string must have the TMDb
 // file_path shape, so no arbitrary URL is stored. Anything else is 400.
 // posterPathOverride is NOT NULL, so null deletes the row (idempotent) and a
-// string upserts it. A missing or soft-deleted collection is 404.
+// string upserts it. A missing or soft-deleted collection is 404, and so is one
+// without a visible part (lib/adult-content.ts): nothing is written or reset
+// there, and a choice made earlier stays for the day a part is visible again.
 // 200 returns the effective posterPath (the override, or the cached default
 // after a reset), so the caller can patch local state without a re-fetch.
 
@@ -59,9 +62,9 @@ export const PATCH = noStore(async function PATCH(request: Request, { params }: 
     // surface Prisma's P2003 FK violation as an opaque 500.
     const collection = await prisma.movieCollection.findUnique({
       where:  { id },
-      select: { posterPath: true, tmdbDeletedAt: true },
+      select: { posterPath: true, partsJson: true, tmdbDeletedAt: true },
     });
-    if (!collection || collection.tmdbDeletedAt) {
+    if (!collection || collection.tmdbDeletedAt || !(await hasVisiblePart(collection))) {
       return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
     }
 

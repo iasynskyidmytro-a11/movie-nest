@@ -281,6 +281,10 @@ Every surface that adds or moves a title goes through
   the catalog. There is no restore route.
 - **A malformed id is `404`**, like a title that is not in the caller's
   library.
+- **A row whose title is hidden** (`DATABASE.md`, "Adult content") is not
+  there for any route of the library: not in the lists, `404` for one id,
+  passed over and not counted by the bulk routes. Adding an adult title is
+  `404 Title is not available`.
 - **`GET /api/movies` has two modes.** Without a query: the full library
   with the clickable people, fetched in one batch. With `?summary=1`:
   only `{ id, inWishList }[]`, without the catalog join - for marking
@@ -313,6 +317,12 @@ Every surface that adds or moves a title goes through
   /api/media/[mediaType]/[tmdbId]` creates the catalog row when it is
   missing and returns the same field set as a library row, with the
   library flags empty.
+- **What is hidden as adult content does not exist for the API**: a direct
+  request does not get round the filter, and the mark itself is in no answer.
+  `GET /api/media/[mediaType]/[tmdbId]` and its four sub-resources answer
+  `404` for an adult title, with a row or without one. For a title without a
+  row the sub-resources ask TMDb for its details first; when TMDb cannot tell,
+  they answer `502`. The rule: `DATABASE.md`, "Adult content".
 - **The sub-resources of a title** (posters, backdrops, recommendations,
   "where to watch") never create a `MediaItem`: their caches are columns
   of an existing row, and for a title with no row the data is fetched
@@ -321,8 +331,8 @@ Every surface that adds or moves a title goes through
   or with `502` when there is none; the same holds for the posters of a
   franchise.
 - **Library status on catalog items.** Lists that carry it use each
-  item's own media type, drop items whose `MediaItem` is soft-deleted,
-  and `inLibrary` means "in the library and not in Wishlist".
+  item's own media type, drop items whose `MediaItem` is soft-deleted or
+  adult, and `inLibrary` means "in the library and not in Wishlist".
 - **Media payloads have three mappers**: `formatMediaItem`
   (`lib/media-item-service.ts`), `formatUserMedia` and
   `formatUserMediaSlim` (`lib/format-user-media.ts`). A new field of
@@ -341,13 +351,24 @@ Every surface that adds or moves a title goes through
   from TMDb with `source: "tmdb"` and is NOT stored - the caller has to
   `POST /api/people/import`, and the people search does not store the
   TMDb results it returns either. The import writes the `Person` row
-  only; the credits are filled by the next read.
+  only; the credits are filled by the next read. A hidden person is `404` for
+  both; when the stored filmography is stale, TMDb is asked before the answer.
+  An answer of TMDb about somebody else, or without an id, is `502`, for the
+  details and for the filmography alike.
+- **The people search at TMDb** (`POST /api/people/search` when the catalog has
+  nobody, `POST /api/people/search-tmdb`) asks with `include_adult=true` and
+  filters by itself: TMDb would also leave out flagged people who play in
+  ordinary films. So a page can hold fewer people than TMDb sent, or none.
 - **A franchise** (`GET /api/collections/[id]`): `parts` are the
   released films, `upcomingParts` the rest. One with fewer than two
   released films is still a `200` - callers decide by `parts.length >=
-  2`. While TMDb's answer cannot be read, the stored franchise is returned,
-  or `502` when there is none. A hidden collection is `404`, and so is a
-  soft-deleted one; only when TMDb is asked for it again (30 days after its
+  2`. A part that is hidden is in neither list. While TMDb's answer cannot be
+  read, the stored franchise is returned, or `502` when there is none. When TMDb
+  gives no answer (an error, the time limit), a franchise whose stored row is
+  stale is `502`, as one without a row. A hidden
+  collection is `404`, and so is one without a visible part - also for its
+  poster list and for `PATCH .../poster-override`, which then neither writes nor
+  resets the user's choice - and a soft-deleted one; only when TMDb is asked for it again (30 days after its
   404) and gives no usable answer, it is `502`. Its poster list is never
   fetched from TMDb for a collection that is not cached.
 - **Trending**: the client owns the refresh - it keeps the answer in

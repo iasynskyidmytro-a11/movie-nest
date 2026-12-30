@@ -5,6 +5,7 @@
 // one TMDb call. The route sets `fetchedAt` on every response (each user's
 // cooldown runs from their own click); this module returns only the items.
 
+import { isMarkedAdult } from '@/lib/adult-content';
 import { fetchTrendingWeek } from '@/lib/tmdb';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { buildLibraryId } from '@/lib/library-id';
@@ -45,6 +46,8 @@ function transformResults(raw: TmdbListItem[]): TrendingItem[] {
     .filter((it): it is TmdbListItem & { id: number; media_type: 'movie' | 'tv' } =>
       typeof it.id === 'number',
     )
+    // Before the cut below, or the list would come out short.
+    .filter((it) => !isMarkedAdult(it))
     .filter((it) => {
       const key = buildLibraryId(it.id, it.media_type);
       if (seen.has(key)) return false;

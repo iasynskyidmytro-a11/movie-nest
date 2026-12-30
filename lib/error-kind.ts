@@ -17,7 +17,7 @@ const CLASSES = new Set([
     "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
     "AbortError", "TimeoutError",
     // the app
-    "ClientAddressUnavailableError", "MailSendError", "RateLimitStoreTimeout", "RateLimitUnavailableError",
+    "AdultTitleError", "ClientAddressUnavailableError", "MailSendError", "RateLimitStoreTimeout", "RateLimitUnavailableError",
     "SessionRevokedError", "SessionStoreUnavailableError", "SettingError", "TmdbHttpError", "TmdbTimeoutError",
     "UnreadableTmdbAnswerError",
     // Prisma

@@ -17,8 +17,8 @@ import { searchLocalMedia } from "@/lib/media-search";
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const WITH_ACCENTS = 87301, WITHOUT_ACCENTS = 87302, ORIGINAL_TITLE = 87303, MISTYPED = 87304, LOOKS_ALIKE = 87305;
-const TITLES = [WITH_ACCENTS, WITHOUT_ACCENTS, ORIGINAL_TITLE, MISTYPED, LOOKS_ALIKE];
+const WITH_ACCENTS = 87301, WITHOUT_ACCENTS = 87302, ORIGINAL_TITLE = 87303, MISTYPED = 87304, LOOKS_ALIKE = 87305, HIDDEN = 87306;
+const TITLES = [WITH_ACCENTS, WITHOUT_ACCENTS, ORIGINAL_TITLE, MISTYPED, LOOKS_ALIKE, HIDDEN];
 
 describe("the search in the catalogue on PostgreSQL (TEST_DATABASE_URL)", () => {
     let db: TestDatabase;
@@ -37,6 +37,8 @@ describe("the search in the catalogue on PostgreSQL (TEST_DATABASE_URL)", () => 
                 { tmdbId: ORIGINAL_TITLE,  mediaType: "movie", title: "The Chorus", originalTitle: "Les Mômes" },
                 { tmdbId: MISTYPED,        mediaType: "movie", title: "Inception" },
                 { tmdbId: LOOKS_ALIKE,     mediaType: "movie", title: "The Terminal" },
+                { tmdbId: HIDDEN,          mediaType: "movie", title: "Zebra Crossing", adult: true },
+                { tmdbId: HIDDEN,          mediaType: "tv",    title: "Zebra Crossing" },
             ],
         });
     }, 180_000);
@@ -66,6 +68,10 @@ describe("the search in the catalogue on PostgreSQL (TEST_DATABASE_URL)", () => 
         expect(await found("leon")).toEqual([WITH_ACCENTS]);
         expect(await found("Amélie")).toEqual([WITHOUT_ACCENTS]);
         expect(await found("les momes")).toEqual([ORIGINAL_TITLE]);
+    });
+
+    it("a title marked as adult is not found, and the series with the same number and name is", async () => {
+        expect(await searchLocalMedia({ query: "zebra crossing" })).toMatchObject([{ tmdbId: HIDDEN, mediaType: "tv" }]);
     });
 
     it("a typing error still finds the title, and a title that only looks alike is not found", async () => {

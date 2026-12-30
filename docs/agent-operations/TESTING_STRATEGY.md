@@ -363,11 +363,13 @@ set**:
   answer does not tell, and the library through its routes on real rows:
   the list a person gets, a delete by the owner, another person's title
   answered like one that is not there and left unchanged, the Undo of a
-  move and of an add, a bulk move. TMDb is replaced at `fetch`, so the
-  app's own client and mappers run. Run it when `getOrCreateMediaItem`,
+  move and of an add, a bulk move, and a title marked as adult: gone from the
+  library, the tops and the people leaderboard, and back with the mark gone.
+  TMDb is replaced at `fetch`, so the app's own client and mappers run. Run it when `getOrCreateMediaItem`,
   `refreshMediaItem`, `persistMovieCollection`, `setMovieSearchCache`, a
-  route under `app/api/movies` or the `MediaItem` / `UserMedia` models
-  change;
+  route under `app/api/movies`, `lib/adult-content.ts`,
+  `lib/people-leaderboard.ts`, a read of `lib/ranking-service.ts` or the
+  `MediaItem` / `UserMedia` models change;
 - `__tests__/postgres/session-revocation-postgres.test.ts` - a session
   that was ended, through the real `getServerSession(authOptions)`:
   the same cookie is refused by a library route after one session is
@@ -389,20 +391,22 @@ set**:
   model changes;
 - `__tests__/postgres/franchises-postgres.test.ts` - the list of
   `/franchises`, one statement of raw SQL: which franchises are shown
-  and in what order, and for two people with films of the same
-  franchises the count and the poster of each. Run it when
-  `lib/franchises-service.ts`, the `MovieCollection` or the
+  and in what order, for two people with films of the same
+  franchises the count and the poster of each, and a part that is adult or
+  deleted on TMDb. Run it when
+  `lib/franchises-service.ts`, `lib/adult-content.ts`, the `MovieCollection` or the
   `UserMovieCollection` model changes;
 - `__tests__/postgres/search-postgres.test.ts` - the search in the
   catalogue: ANALYZE of `MediaItem` with an empty `search_path`, as the
-  automatic one runs, accents, typing errors. Run it when
+  automatic one runs, accents, typing errors, an adult title. Run it when
   `lib/media-search.ts`, `immutable_unaccent()` or the search index
   changes;
 - `__tests__/postgres/people-search-postgres.test.ts` - the people
   search through its route: which names a query finds and which it does
   not, a person that was added or renamed, the order and the limit,
-  soft-deleted people, when TMDb is asked. Run it when
-  `lib/people-search.ts`, `person_search_key()`, `immutable_unaccent()` or
+  soft-deleted people, when TMDb is asked, and which people flagged as adult
+  the search, the page and the import show. Run it when
+  `lib/people-search.ts`, `lib/adult-content.ts`, `person_search_key()`, `immutable_unaccent()` or
   the `Person` model changes;
 - `__tests__/postgres/statement-timeout-postgres.test.ts` - the time limit of
   a statement: a transaction that waits for a lock is cancelled as a whole and

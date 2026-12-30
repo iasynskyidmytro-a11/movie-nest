@@ -32,6 +32,7 @@ import {
   buildEraVoteLevels,
   rankByEraRelativeRating,
 } from '@/lib/ranking-service';
+import { AdultTitleError } from '@/lib/adult-content';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear, discoverTVByDecade } from '@/lib/tmdb';
 import {
@@ -255,6 +256,7 @@ describe('buildYearSnapshot', () => {
     expect(findManyCall.where).toEqual({
       tmdbId:        { in: [101, 102, 103, 104, 105] },
       mediaType:     'movie',
+      adult:         false,
       revenue:       { gt: 0 },
       tmdbDeletedAt: null,   // discovery filter on snapshot creation
     });
@@ -268,16 +270,40 @@ describe('buildYearSnapshot', () => {
     expect(createCall.data.map((r) => r.rank)).toEqual([1, 2, 3]);
   });
 
-  it('Case 9: rating sort skips revenue filter entirely', async () => {
+  it('Case 9: rating sort leaves out hidden titles and asks nothing about the revenue', async () => {
     mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(3, 200));
+    mockedMediaFindMany.mockResolvedValueOnce([{ tmdbId: 200 }, { tmdbId: 202 }]);
 
     await buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'rating' });
 
-    // In buildYearSnapshot only the revenue filter calls mediaItem.findMany.
-    expect(mockedMediaFindMany).not.toHaveBeenCalled();
-
+    expect(mockedMediaFindMany.mock.calls[0][0].where).toEqual({ tmdbId: { in: [200, 201, 202] }, mediaType: 'movie', adult: false });
     const createCall = mockedCreateMany.mock.calls[0][0];
-    expect(createCall.data).toHaveLength(3);
+    expect(createCall.data).toMatchObject([{ tmdbId: 200, rank: 1 }, { tmdbId: 202, rank: 2 }]);
+  });
+
+  it('Case 10: an adult title in a full page is no candidate, and the page is not taken for the last one', async () => {
+    const page = makeDiscoverPage(20, 1);
+    const results = page.results.map((film) => (film.id === 7 ? { ...film, adult: true } : film));
+    mockedDiscover.mockResolvedValueOnce({ results }).mockResolvedValueOnce(makeDiscoverPage(5, 21));
+
+    const result = await buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'revenue' });
+
+    expect(mockedDiscover).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ candidates: 24, inserted: 24, catalogFailures: 0 });
+    expect(mockedGetOrCreate).not.toHaveBeenCalledWith(7, 'movie');
+  });
+
+  it('Case 11: a title that is refused as adult is skipped and is no failure; another error still is', async () => {
+    mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(3, 1));
+    mockedGetOrCreate.mockRejectedValueOnce(new AdultTitleError('movie', 1)).mockRejectedValueOnce(new Error('no database'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'rating' });
+
+    const logged = errSpy.mock.calls.length;
+    errSpy.mockRestore();
+    expect(result).toMatchObject({ candidates: 3, inserted: 1, catalogFailures: 1 });
+    expect(logged).toBe(1);
   });
 
   it('Case TV-1: tv branch calls discoverTVByDecade with decade arg, not discoverMoviesByYear', async () => {
@@ -607,6 +633,7 @@ describe('getTopMoviesAllTime', () => {
     expect(poolCall.where).toEqual({
       mediaType:     'movie',
       tmdbVoteCount: { gte: 5000 },
+      adult:         false,
       tmdbDeletedAt: null,   // discovery filter
     });
     expect(poolCall.orderBy).toEqual([
@@ -619,6 +646,7 @@ describe('getTopMoviesAllTime', () => {
     expect(levelsCall.where).toEqual({
       mediaType:     'movie',
       tmdbVoteCount: { gt: 0 },
+      adult:         false,
       tmdbDeletedAt: null,
     });
     expect(levelsCall.select).toEqual({ releaseDate: true, tmdbVoteCount: true });
@@ -641,6 +669,7 @@ describe('getTopMoviesAllTime', () => {
     expect(call.where).toEqual({
       mediaType:     'movie',
       revenue:       { not: null },
+      adult:         false,
       tmdbDeletedAt: null,   // discovery filter
     });
     expect(call.orderBy).toEqual([
@@ -697,6 +726,7 @@ describe('getTopMoviesAllTime', () => {
     expect(mockedMediaFindMany.mock.calls[0][0].where).toEqual({
       mediaType:     'tv',
       tmdbVoteCount: { gte: 1000 },
+      adult:         false,
       tmdbDeletedAt: null,
     });
   });

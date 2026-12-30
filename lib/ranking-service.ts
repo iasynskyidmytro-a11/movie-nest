@@ -12,6 +12,7 @@
 // Idempotent; the transaction rules out torn writes, and unique constraints
 // on (year, sort, rank) and (year, sort, tmdbId, mediaType) catch logic bugs.
 
+import { AdultTitleError, isMarkedAdult, VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear, discoverTVByDecade } from '@/lib/tmdb';
@@ -136,13 +137,15 @@ async function collectPass(
     );
     const results = Array.isArray(response?.results) ? response.results : [];
     for (const r of results) {
-      if (typeof r?.id !== 'number') continue;
+      if (typeof r?.id !== 'number' || isMarkedAdult(r)) continue;
       out.push({
         tmdbId: r.id,
         rating: typeof r.vote_average === 'number' ? r.vote_average : null,
         votes:  typeof r.vote_count === 'number' ? r.vote_count : null,
       });
     }
+    // Counted on the page as it came: one that is short only because an adult
+    // title was left out is not the last.
     if (results.length < PAGE_SIZE) break;
     // Revenue keeps TMDB's order, so it needs no more than it will keep.
     if (order === 'revenue' && out.length >= MAX_CANDIDATES) break;
@@ -186,11 +189,12 @@ async function collectCandidates(
 // There is no foreign key (TopMovieRanking is a soft reference), but the read
 // path joins on (tmdbId, mediaType), so a missing MediaItem would show as a
 // hole. One candidate's failure skips only that id. enrichExistingMediaItem
-// never overwrites populated fields.
+// fills empty fields and overwrites no populated one except the mark `adult`.
+// A title that TMDb marks as adult is refused, which is no failure.
 async function ensureCatalogRow(
   tmdbId:    number,
   mediaType: MediaTypeKey,
-): Promise<boolean> {
+): Promise<'ok' | 'refused' | 'failed'> {
   try {
     const existing = await prisma.mediaItem.findUnique({
       where: { tmdbId_mediaType: { tmdbId, mediaType } },
@@ -201,10 +205,11 @@ async function ensureCatalogRow(
     } else {
       await getOrCreateMediaItem(tmdbId, mediaType);
     }
-    return true;
+    return 'ok';
   } catch (err) {
+    if (err instanceof AdultTitleError) return 'refused';
     logError(`[ranking-service] catalog ensure failed for ${mediaType}/${tmdbId}`, err);
-    return false;
+    return 'failed';
   }
 }
 
@@ -259,28 +264,33 @@ export async function buildYearSnapshot(args: {
   const usableTmdbIds: number[] = [];
   let catalogFailures = 0;
   for (const tmdbId of tmdbIds) {
-    const ok = await ensureCatalogRow(tmdbId, mediaType);
-    if (ok) usableTmdbIds.push(tmdbId);
-    else catalogFailures++;
+    const outcome = await ensureCatalogRow(tmdbId, mediaType);
+    if (outcome === 'ok') usableTmdbIds.push(tmdbId);
+    else if (outcome === 'failed') catalogFailures++;
   }
 
-  // Revenue snapshots drop titles with NULL/zero revenue: TMDB's
+  // Hidden titles stay out of a new snapshot: they would be filtered when it is
+  // read, and leave holes in the ranks. Read after the pass above, which may
+  // have changed the mark. One batched query; rank order is kept.
+  //
+  // Revenue snapshots also drop titles with NULL/zero revenue: TMDB's
   // sort_by=revenue.desc pads sparse early years with NULL-revenue rows, and a
-  // "Top Grossing" list of films without box-office data misleads. One batched
-  // query; rank order is kept. Rating snapshots are gated by the vote floors
-  // at TMDB level instead.
+  // "Top Grossing" list of films without box-office data misleads. Rating
+  // snapshots are gated by the vote floors at TMDB level instead.
   let filteredTmdbIds = usableTmdbIds;
-  if (mediaType === 'movie' && sort === 'revenue' && usableTmdbIds.length > 0) {
+  if (usableTmdbIds.length > 0) {
     const valid = await prisma.mediaItem.findMany({
       where:  {
-        tmdbId:    { in: usableTmdbIds },
-        mediaType: 'movie',
-        // `gt: 0` covers both NULL (excluded by SQL three-valued logic on
-        // strict comparison) and explicit 0, in a single predicate.
-        revenue:   { gt: 0 },
-        // Don't include soft-deleted titles in newly-built snapshots — they'd
-        // just be filtered at read time anyway, leaving rank-number holes.
-        tmdbDeletedAt: null,
+        tmdbId: { in: usableTmdbIds },
+        mediaType,
+        ...VISIBLE_TITLE,
+        ...(sort === 'revenue' && {
+          // `gt: 0` covers both NULL (excluded by SQL three-valued logic on
+          // strict comparison) and explicit 0, in a single predicate.
+          revenue:       { gt: 0 },
+          // Soft-deleted titles leave holes as well.
+          tmdbDeletedAt: null,
+        }),
       },
       select: { tmdbId: true },
     });
@@ -373,7 +383,9 @@ export async function getTopMoviesByYear(args: {
       // Discovery filter — soft-deleted titles drop out of public rankings.
       // Note: existing snapshot rows still reference these tmdbIds, but
       // they'll just be missing from the joined output (rank-number gap).
+      // The same for a title that was marked as adult after the snapshot.
       tmdbDeletedAt: null,
+      ...VISIBLE_TITLE,
     },
     select: {
       tmdbId:        true,
@@ -528,6 +540,7 @@ async function readMovieEraVoteLevels(): Promise<Map<number, number>> {
       mediaType:     'movie',
       tmdbVoteCount: { gt: 0 },
       tmdbDeletedAt: null,
+      ...VISIBLE_TITLE,
     },
     select: { releaseDate: true, tmdbVoteCount: true },
   });
@@ -582,6 +595,7 @@ export async function getTopMoviesAllTime(args: {
         mediaType,
         tmdbVoteCount: { gte: ratingFloor },
         tmdbDeletedAt: null,    // discovery filter — hide soft-deleted
+        ...VISIBLE_TITLE,
       },
       orderBy: [
         { tmdbVoteCount: 'desc' },
@@ -606,6 +620,7 @@ export async function getTopMoviesAllTime(args: {
             mediaType,             // narrowed to 'movie' by the assert above
             revenue:       { not: null },
             tmdbDeletedAt: null,   // discovery filter — hide soft-deleted
+            ...VISIBLE_TITLE,
           },
           orderBy: [
             { revenue: 'desc' },

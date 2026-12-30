@@ -3,6 +3,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
+import { adultMark } from '../lib/adult-content';
 import { searchPerson, runTmdbInBackground } from '../lib/tmdb';
 import { splitPeopleNames } from '../lib/people-names';
 import type { TmdbPersonListItem } from '../types/tmdb';
@@ -95,6 +96,7 @@ async function resolveAndUpsert(
     update: {},
     create: {
       tmdbPersonId: best.id,
+      ...adultMark(best),
       name: best.name,
       profilePath: best.profile_path ?? null,
       knownForDept: best.known_for_department ?? null,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
+import { dropAdultTitles } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { discoverMoviesByYear } from '@/lib/tmdb';
@@ -150,7 +151,7 @@ async function respondFromTmdbDiscover(
   }
 
   const results = Array.isArray(discover?.results) ? discover.results : [];
-  const top = results.slice(0, limit);
+  const top = (await dropAdultTitles(results.filter((r) => r != null), 'movie')).slice(0, limit);
 
   const tmdbIds = top
     .map((r) => (typeof r?.id === 'number' ? r.id : null))

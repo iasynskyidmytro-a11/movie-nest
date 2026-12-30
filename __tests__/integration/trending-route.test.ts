@@ -85,6 +85,16 @@ describe('/api/trending GET', () => {
     });
   });
 
+  it('an adult title is dropped before the list is cut to 24', async () => {
+    const film = (id: number) => ({ id, media_type: 'movie', title: `Film ${id}`, adult: id === 3 });
+    vi.mocked(fetchTrendingWeek).mockResolvedValueOnce({ results: Array.from({ length: 30 }, (_, i) => film(i + 1)) });
+
+    const { items } = await (await GET()).json() as { items: Array<{ tmdbId: number }> };
+
+    expect(items.map((item) => item.tmdbId)).toEqual([1, 2, ...Array.from({ length: 22 }, (_, i) => i + 4)]);
+    expect(items[0]).not.toHaveProperty('adult');
+  });
+
   it('serves cached items on subsequent calls within TTL', async () => {
     vi.mocked(fetchTrendingWeek).mockResolvedValueOnce(tmdbPayload());
 

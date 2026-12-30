@@ -125,9 +125,9 @@ these owners:
 | Entity | Owner |
 |---|---|
 | `MediaItem` | `lib/media-item-service.ts` (`getOrCreateMediaItem`, `enrichExistingMediaItem`, `refreshMediaItem` and the lazy cache loaders listed under "Shared catalog mutation rules") |
-| `Person` / `PersonCredit` | `lib/person-cache.ts` (`refreshPersonCache`) and `lib/media-item-service.ts → syncPeopleCreditsForMediaItem` |
+| `Person` / `PersonCredit` | `lib/person-cache.ts` (`refreshPersonCache`) and `lib/media-item-service.ts → syncPeopleCreditsForMediaItem`. Beside them `getOrCreateMediaItem` sets the mark `adult` on stored works, and `POST /api/people/import` writes `Person` ("Shared catalog mutation rules") |
 | `TopMovieRanking` | `lib/ranking-service.ts → buildYearSnapshot` (offline backfill / refresh scripts only - runtime endpoints read but never write) |
-| `MovieCollection` | `lib/movie-collection-service.ts → persistMovieCollection`, reached only through `getCollectionWithRefresh`. `hiddenReason` is set by hand in SQL; no code writes it |
+| `MovieCollection` | `lib/movie-collection-service.ts → persistMovieCollection`, reached only through `getCollectionWithRefresh`; `expireCollection` in the same file moves the date that the TTL counts from, and nothing else. `hiddenReason` is set by hand in SQL; no code writes it |
 | `TmdbSearchCache` | `lib/media-item-service.ts` (`setMovieSearchCache` upserts; `getMovieSearchCache` deletes an expired row it reads) |
 | `UserMedia` | `app/api/movies/*` (POST creates; PATCH/DELETE on `[id]`) |
 | `UserMovieCollection` | `PATCH /api/collections/[id]/poster-override` (upsert for a path, `deleteMany` for `null`) |
@@ -167,7 +167,11 @@ Routes never construct, update or delete a `MediaItem`, a `Person` or a
 details of a title, a franchise or a person are written, their id and name
 are checked (`lib/tmdb-answer.ts`; `isTVDetails` for a title, together
 with its media type). Details of another id or without a name are not
-written: the stored row and its dates stay as they are. The list of a
+written: the stored row and its dates stay as they are. The filmography of
+a person is an answer of its own and is checked by its own id
+(`assertFilmographyIsFor`), also before it is only shown: who is hidden
+follows from it ("Adult content"). One about somebody else, or without an id,
+is a failure of TMDb and no sign that the person was deleted. The list of a
 title's videos is checked for its id and its entries (`readTrailer`), and a
 person in the credits of a title who has no name there is left out. No other
 answer is compared with what was asked for before it is written, except the
@@ -175,8 +179,8 @@ images (below).
 
 **An answer that does not tell never takes the place of what is stored.**
 It holds for the lists of images, the parts of a franchise, the main poster
-and the backdrop of a title or a franchise, and the rating with its number of
-votes (`lib/tmdb-answer.ts`):
+and the backdrop of a title or a franchise, the rating with its number of
+votes (`lib/tmdb-answer.ts`), and the mark `adult` ("Adult content"):
 
 - "None" is an answer and is stored: an empty list, `null` for one image, a
   rating of 0 with 0 votes, an empty date for a part of a franchise.
@@ -198,15 +202,16 @@ votes (`lib/tmdb-answer.ts`):
 - `enrichExistingMediaItem` - only fills NULL fields from a fixed
   whitelist (`revenue`, `budget`, `runtime`, `tmdbRating`,
   `tmdbVoteCount`, the trailer block); the rating and the votes only
-  together, when both are NULL and the answer tells both. Never overwrites
-  a populated field, never touches `UserMedia`, never re-runs the people
+  together, when both are NULL and the answer tells both. The mark `adult`
+  is no field to fill: it follows the answer in both directions. Never
+  overwrites another populated field, never touches `UserMedia`, never re-runs the people
   sync, never moves `tmdbSyncedAt`.
 - `refreshMediaItem` - full re-fetch from TMDb, overwrites everything
   except `title`. On a TMDb 404 it sets `tmdbDeletedAt` instead of
   writing fresh fields; every successful write sets `tmdbDeletedAt: null`.
-  The videos, the posters, the two main images and the votes may be
-  unreadable without failing the refresh: what is stored of them stays,
-  with the date that covers it ("Cache TTL policy").
+  The videos, the posters, the two main images, the votes and the mark
+  `adult` may be unreadable without failing the refresh: what is stored of
+  them stays, with the date that covers it ("Cache TTL policy").
 - `getPostersForMediaItem` / `getBackdropsForMediaItem` - write
   `postersJson` / `backdropsJson` and their `...SyncedAt` on a cache miss
   or a read past the TTL, and the list alone when they add fingerprints
@@ -216,12 +221,21 @@ votes (`lib/tmdb-answer.ts`):
   write their JSON cache and its `...SyncedAt` on a cache miss or a read
   past the TTL.
 
-`Person` and `PersonCredit` rows are mutable **only** via cache
-synchronization (`refreshPersonCache`, `syncPeopleCreditsForMediaItem`).
+The app changes `Person` and `PersonCredit` rows **only** via cache
+synchronization (`refreshPersonCache`, `syncPeopleCreditsForMediaItem`), with two
+exceptions:
+
+- `getOrCreateMediaItem` sets the mark `adult` on the stored works on a title
+  that it refuses;
+- `POST /api/people/import` creates a `Person`. On a soft-deleted row it clears
+  `tmdbDeletedAt` and writes the mark `adult` when TMDb tells it; for a flagged
+  person it also empties `creditsSyncedAt`.
+
 `getOrCreateMediaItem` is the only way a `MediaItem` comes to exist: on a
 miss it fetches the details and the videos from TMDb, normalizes them
 (`mediaItemFromMovieDetails` / `mediaItemFromTVDetails`), inserts, and
-then syncs `Person` / `PersonCredit` best-effort. Requests for one new
+then syncs `Person` / `PersonCredit` best-effort. For an adult title it
+throws `AdultTitleError` and creates nothing. Requests for one new
 title at the same moment all get the row that the first of them wrote:
 the insert is `createManyAndReturn` with `skipDuplicates` (`ON CONFLICT DO
 NOTHING`). A Prisma `upsert` with an empty `update` does not give that: it
@@ -243,8 +257,9 @@ down), the refresh helper sets `tmdbDeletedAt` and keeps the row.
 - **The 404 is recognized by type**: `err instanceof TmdbHttpError &&
   err.status === 404` (`lib/tmdb.ts`), never by matching the message.
 - **User-library immutability.** Once a title is in a user's Nest or
-  Wishlist it stays there until the user removes it, also when TMDb
-  removes the upstream record.
+  Wishlist, its `UserMedia` row stays until the user removes it, also when
+  TMDb removes the upstream record. The title stays on the page as well,
+  except while it is hidden as adult content ("Adult content").
 
 Read-side rules for `MediaItem.tmdbDeletedAt`:
 
@@ -277,6 +292,89 @@ Read-side rules for `Person.tmdbDeletedAt`:
 `MovieCollection.tmdbDeletedAt` follows the same model (set on a 404 for
 a cached collection, cleared by the next successful fetch); its readers
 are under "`MovieCollection`" below.
+
+## Adult content
+
+What TMDb marks with `adult` is not taken into the catalogue, and a row that
+gets the mark later is hidden, not deleted. The filter is always on; there is
+no setting for it. The rule is written in `lib/adult-content.ts`, and most reads of
+titles, people or parts of a franchise take their condition from there. Some write
+the same condition themselves, and a change of the rule has to reach them too: the
+local search (`lib/media-search.ts`), the top people (`lib/people-leaderboard.ts`,
+both queries), the filmography on the page of a person
+(`app/api/people/[id]/route.ts`) and the checks of a single title
+(`getOrCreateMediaItem`, `isTitleHidden`).
+
+| Column | Says |
+|---|---|
+| `MediaItem.adult` | TMDb's mark of the title. It is not an age rating, and TMDb's other mark, `softcore`, is not read |
+| `Person.adult` | TMDb's flag of the person. Alone it hides nobody |
+| `PersonCredit.adult` | The mark of the title of the work, as the filmography gives it. It counts only while that title has no `MediaItem` row; with one the row decides, and the two are not kept equal |
+
+**The mark in an answer.** Only `true` and `false` are marks. An answer without
+the field leaves what is stored; a new row then gets `false`, as an unknown mark
+is no ground for hiding, and a title is logged and does not count as read in
+full.
+
+**What is hidden:**
+
+- **A title** with the mark: on every surface, the library included - unlike a
+  title that TMDb has deleted. The rows of users stay with their dates, marks and
+  chosen pictures; they can be neither read nor changed through the API until the
+  title is shown again.
+- **A person** who is flagged and has no ordinary work: TMDb flags people who play
+  in ordinary films too (`ARCHITECTURE_DECISIONS.md`, "A person is not hidden by
+  TMDb's flag alone"). Every work on an adult title is left out of a filmography,
+  whoever the person is.
+- **A part of a franchise** whose title is adult or deleted on TMDb
+  (`tmdbDeletedAt`). A part without a row is visible, and released and announced
+  parts count alike. This one rule counts everywhere: the list and the page of a
+  franchise, the counts of Nest and Wishlist, the rating and the number of votes.
+  The stored mark counts there also when TMDb's answer about the franchise says
+  otherwise.
+
+**The ways in:**
+
+- `getOrCreateMediaItem` refuses an adult title. It creates no row, no person and
+  no franchise, and sets the mark on the stored works on it, which have no row
+  that could hide them.
+- A title without a row can still be asked for its posters, backdrops,
+  recommendations and "where to watch": `isTitleHidden` asks TMDb for the mark
+  first, and no row is written.
+- A list of TMDb (search, trends, recommendations, `/discover`) loses its marked
+  entries before it is stored or shown. In a search and in `/discover` the mark in
+  the answer hides a title although its row is not marked yet. A title that the
+  catalogue hides stays out of them until its row is refreshed, also when the answer
+  has no mark or says `false`. The answer changes no row: the stored marks follow
+  the refresh of the title or of the person.
+- `syncPeopleCreditsForMediaItem` writes nobody for an adult title.
+- `/people/import` needs an ordinary work of a flagged person. It leaves
+  `creditsSyncedAt` empty for one, as it stores no works: with a fresh date the
+  person would be hidden until it is stale.
+
+**When a mark changes:**
+
+- `refreshMediaItem` and `enrichExistingMediaItem` write it in both directions, and
+  a title that becomes hidden is logged. When a title stops or starts being a
+  visible part, by the mark or by `tmdbDeletedAt`, its franchise is asked from TMDb
+  at once: the stored parts hold no number of votes for the rating, and a part that
+  was hidden may be missing among them. If that fails, a part that is hidden now is
+  left out on reading, and the rating follows with the next refresh of the franchise.
+  For a part that is visible again the franchise is made stale before it is asked
+  (`expireCollection`), so the next `GET /api/collections/[id]` asks TMDb again and
+  not only after 30 days. Until TMDb has answered in full, the franchise is like any
+  stale one: while TMDb gives no answer (an error, the time limit), the whole of it is
+  a `502`; while the answer cannot be read, the stored parts are returned, and this
+  one can be missing.
+- `refreshPersonCache` replaces all works of a person, so it must write a stored work
+  again when it is marked now; a marked work that was not stored is left out. For the
+  same reason `isRelevantCredit` must not look at the mark: it would delete what
+  has to be hidden.
+- A hidden person whose filmography is stale is refreshed before the answer, as a
+  new ordinary work makes them visible. With a fresh one they stay hidden without a
+  request to TMDb.
+- No code deletes a title, a person or a franchise by a mark, and the refresh scripts
+  take hidden rows like any other: that is how a mark is taken back.
 
 ## The catalog as a search corpus
 
@@ -323,16 +421,17 @@ letters such as ø and ł are found as o and l besides.
 |---|---|---|
 | `MediaItem` (core fields) | `scripts/refresh-from-changes.ts` asks TMDb `/changes` and calls `refreshMediaItem` for each changed id that is in our catalog; `scripts/refresh-stale-rows.ts` is the bulk catch-up (`--older-than=DAYS`). Read paths do not refresh these fields. **Neither script is scheduled - no scheduler is wired; both are run by hand** | per run |
 | `MediaItem.tmdbDeletedAt` | Set by `refreshMediaItem` on a TMDb 404, cleared by the same helper on any 200 | event-driven |
+| `MediaItem.adult` | Follows the details in `refreshMediaItem` and `enrichExistingMediaItem` | follows the core fields |
 | `MediaItem.postersJson` | Lazy refresh on read - `getPostersForMediaItem` (`POSTERS_TTL_MS`) | **150 days** |
 | `MediaItem.backdropsJson` | Lazy refresh on read - `getBackdropsForMediaItem` (`BACKDROPS_TTL_MS`) | **150 days** |
 | `MediaItem.watchProvidersJson` | Lazy refresh on read - `getWatchProvidersForMediaItem` (`WATCH_PROVIDERS_TTL_MS`). Short because streaming licences change weekly; for the same reason it is never backfilled | **7 days** |
 | `MediaItem.recommendationsJson` | Lazy refresh on read - `getRecommendationsForMediaItem` (`RECOMMENDATIONS_TTL_MS`). Filled on the first "More like this" open, never at ingest: only a small part of the catalog is ever opened | **30 days** |
 | `MediaItem.collectionJson` | Rewritten from the `/movie/{id}` payload together with the core fields (`getOrCreateMediaItem` insert, `refreshMediaItem`) | follows the core fields |
 | `Person.detailsSyncedAt` | Lazy refresh on read in `app/api/people/[id]` via `lib/person-cache.ts → isDetailsStale` | **90 days** |
-| `Person.creditsSyncedAt` | Lazy refresh on read in `app/api/people/[id]` via `isCreditsStale`. Two tiers: hot (TMDb popularity ≥ 5) and cold | **30 d hot / 90 d cold** |
+| `Person.creditsSyncedAt`, with `Person.adult` and `PersonCredit.adult` | Lazy refresh on read in `app/api/people/[id]` via `isCreditsStale`, for a hidden person in `/api/people/import` too. Two tiers: hot (TMDb popularity ≥ 5) and cold | **30 d hot / 90 d cold** |
 | `Person.tmdbDeletedAt` | Set by `refreshPersonCache` on a TMDb 404, cleared by the same helper on any 200 | event-driven |
 | `TopMovieRanking` | Rebuilt by the ranking scripts only (see "`TopMovieRanking`") | manual rebuild |
-| `MovieCollection` | Lazy refresh on read - `getCollectionWithRefresh` (`COLLECTION_TTL_MS`) | **30 days** |
+| `MovieCollection` | Lazy refresh on read - `getCollectionWithRefresh` (`COLLECTION_TTL_MS`) - and at once when a part becomes hidden or visible ("Adult content") | **30 days** |
 | `TmdbSearchCache` | `expiresAt` set per outcome at write time (`CACHE_TTL_*`); an expired row is a miss and is searched again | **14 / 30 / 90 days** |
 | `LANDING_IMAGES`, a setting of the server and not a table: paths copied out of the catalogue | By hand, with `scripts/landing-images.ts`, which names the day (`FEATURES.md`, "The images of the home page and the sign-in page") | **180 days** after the oldest of them was read |
 | `GUIDE_IMAGES`, a setting of the server as well: paths that TMDB itself was asked for | By hand, with `scripts/guide-images.ts`, which names the days (`FEATURES.md`, "The images of the User Guide") | **150 days**, at the latest 180 |
@@ -340,7 +439,8 @@ letters such as ø and ł are found as o and l besides.
 - **`MediaItem.tmdbSyncedAt` says that the core fields and the trailer
   were read in full.** It moves only when both were read and written; an
   error, a timeout, a refused answer and a write of a part leave it - also
-  an answer that does not tell the main poster, the backdrop or the votes.
+  an answer that does not tell the main poster, the backdrop, the votes or
+  the mark `adult`.
   The list of posters does not count: it has a date of its own. It is
   `NULL` for a title created while its videos, or one of those fields,
   could not be read; `refresh-stale-rows.ts` takes such rows first.
@@ -349,7 +449,9 @@ letters such as ø and ł are found as o and l besides.
   for again 30 days after that date. It is the one date of the parts, the
   images and the rating, so the row is written from an answer in which all
   of them can be read, or not at all: while TMDb's images of a franchise
-  are malformed, a new part does not show either.
+  are malformed, a new part does not show either. One thing moves these dates
+  back, by up to 30 days, so that the next read asks TMDb: `expireCollection`,
+  for a part that may be shown again ("Adult content").
 - Refresh is **pull-based**: a value refreshed on read is refreshed only
   when somebody reads it; the core fields of `MediaItem` only when a
   script is run.
@@ -360,8 +462,9 @@ letters such as ø and ł are found as o and l besides.
   synchronization date.
 - An aged but present `Person` is served from the cache while a
   background refresh runs - never a synchronous TMDb call on an
-  otherwise valid cache. Only a row whose details were never fetched
-  (`detailsSyncedAt` null) is refreshed before the answer.
+  otherwise valid cache. Refreshed before the answer are only a row whose
+  details were never fetched (`detailsSyncedAt` null) and a hidden person
+  whose filmography is stale ("Adult content").
 - A TTL constant lives with its owner; do not hardcode a duration
   elsewhere (`AI_DEVELOPMENT_GUIDELINES.md` § 6).
 
@@ -523,26 +626,31 @@ release year AND the 1990s TV decade - so every read query names
   404 for an id never cached writes nothing. An answer that is about
   something else, is not JSON or cannot be read in full writes nothing
   either: a live row is returned as it is (outcome `kept`), no new row is
-  made, and a soft-deleted one stays so. Callers: `GET
+  made, and a soft-deleted one stays so. Beside it only `expireCollection`
+  writes, and nothing but the date. Callers of the refresh: `GET
   /api/collections/[id]` (past the TTL); `getOrCreateMediaItem` - a
   fire-and-forget fetch when a NEWLY created movie belongs to a
   collection; `GET
-  /api/collections/[id]/posters` while `postersJson` is `NULL`;
+  /api/collections/[id]/posters` while `postersJson` is `NULL`; a write of
+  a title that stops or starts being a visible part ("Adult content");
   and the maintenance script
   `scripts/maintenance/backfill-movie-collection-weighted-rating-and-discovery.ts`,
   which refreshes every live row and creates the rows that
   `collectionJson` refers to but that do not exist yet.
 - **Readers** show a collection only with `tmdbDeletedAt` and
-  `hiddenReason` both `NULL` and at least 2 released parts (the
+  `hiddenReason` both `NULL` and at least 2 released visible parts (the
   `/franchises` sidebar - raw SQL in `lib/franchises-service.ts`, no
   TMDb call; the Franchise filter on `/nest` and `/wishlist`, where any
   other collection counts 0). `GET /api/collections/[id]` answers 404
-  for soft-deleted and hidden collections. No code deletes a row.
+  for soft-deleted and hidden collections and for one without a visible
+  part, and so do its poster list and the choice of a poster, except that
+  `hiddenReason` does not concern these two. No code deletes a row.
 - `UserMovieCollection` is written only by `PATCH
   /api/collections/[id]/poster-override`; the path must match
   `^/[A-Za-z0-9._-]+$`, so no URL is stored. The cascade from
   `MovieCollection` fires only on a manual delete; the overrides of a
-  soft-deleted collection stay and are not shown.
+  collection that is soft-deleted or has no visible part stay and are not
+  shown.
 
 ## Changing the schema
 
@@ -581,3 +689,4 @@ restores them; the others are additive and are in `prisma/migrations/`.
 | `20261126190000_add_user_sessions` | **Must be applied before the code that reads the table runs**: without `UserSession` nobody gets in and nobody can sign in (nothing is lost) |
 | `20261205120000_add_rate_limit_counters` | **Wherever `RATE_LIMIT_STORE=postgres` is set it must be applied before the code starts**: without the table every limited request is refused with 503 |
 | `20261225120000_person_search_name` | **Must be applied before the code starts**: without the column the people search and the page of a person fail, and a title added meanwhile is stored without its people - that failure is only logged. It rewrites `Person` and locks it meanwhile: about a second for 85,000 people |
+| `20261230120000_add_adult_marks` | **Must be applied before the code starts**: every read of a title, a person or a credit asks for the new columns and fails without them. It only adds three columns, and every stored row gets `false`: the marks of what is stored come with the next refresh of each row |

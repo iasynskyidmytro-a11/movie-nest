@@ -4,6 +4,7 @@ import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import {
   getWatchProvidersForMediaItem,
+  isTitleHidden,
   type MediaTypeKey,
 } from '@/lib/media-item-service';
 import { noStore } from '@/lib/no-store';
@@ -15,7 +16,8 @@ import { noStore } from '@/lib/no-store';
 //
 // Response: { region, providers: { link, flatrate?, rent?, buy? } | null }.
 // `providers` is null when the region has no entries for this title (e.g.
-// unreleased there); the UI then hides the row entirely.
+// unreleased there); the UI then hides the row entirely. 404 for an adult title,
+// with a row or without one (`isTitleHidden`).
 //
 // Region: User.region (ISO-3166-1 alpha-2, default 'UA'), one indexed lookup
 // per request.
@@ -72,6 +74,9 @@ export const GET = noStore(async function GET(_request: Request, { params }: Par
   const region = user?.region ?? 'UA';
 
   try {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     const full = await getWatchProvidersForMediaItem(tmdbId, mediaType as MediaTypeKey);
     const providers = sliceForRegion(full, region);
     return NextResponse.json({ region, providers });

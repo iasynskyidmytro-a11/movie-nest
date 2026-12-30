@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
-import { getPostersForMediaItem, type MediaTypeKey } from '@/lib/media-item-service';
+import { getPostersForMediaItem, isTitleHidden, type MediaTypeKey } from '@/lib/media-item-service';
 
 // ─── GET /api/media/[mediaType]/[tmdbId]/posters ──────────────────────────────
 // DB-first poster picker for /nest and /wishlist. A hit on
@@ -17,6 +17,8 @@ import { getPostersForMediaItem, type MediaTypeKey } from '@/lib/media-item-serv
 // Each poster carries a fingerprint (hash, rgb), computed on the title's first
 // open (a second or two for hundreds of posters); the picker hides re-uploads
 // by it (lib/poster-fingerprint.ts, lib/poster-dedupe.ts).
+//
+// 404 for an adult title, with a row or without one (`isTitleHidden`).
 //
 // Cache headers: the browser cache absorbs repeat opens for a day on top of
 // the DB cache; `private` because the route sits behind auth.
@@ -40,6 +42,9 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   try {
+    if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey)) {
+      return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
+    }
     const posters = await getPostersForMediaItem(tmdbId, mediaType as MediaTypeKey);
     return NextResponse.json({ posters }, {
       headers: {

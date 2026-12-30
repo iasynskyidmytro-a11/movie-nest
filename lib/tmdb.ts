@@ -420,9 +420,15 @@ export async function discoverTVByDecade(args: {
   return tmdbFetch(`/discover/tv?${params.toString()}`);
 }
 
-export async function searchPerson(query: string): Promise<TmdbList<TmdbPersonListItem>> {
+// `includeAdult`: also people whom TMDb flags as adult. Without it such a person is
+// left out completely, also one who plays in ordinary films. Only for a caller that
+// filters the answer itself (`searchTmdbPeople` in lib/people-search.ts).
+export async function searchPerson(
+  query: string,
+  { includeAdult = false } = {},
+): Promise<TmdbList<TmdbPersonListItem>> {
   return tmdbFetch(
-    `/search/person?query=${encodeURIComponent(query)}&include_adult=false&language=en-US&page=1`
+    `/search/person?query=${encodeURIComponent(query)}&include_adult=${includeAdult}&language=en-US&page=1`
   );
 }
 

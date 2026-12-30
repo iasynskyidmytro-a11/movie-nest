@@ -5,6 +5,7 @@
 // `collectionId` ASC tiebreaker keeps page boundaries stable across refreshes.
 
 import { Prisma } from '@prisma/client';
+import { IS_HIDDEN_PART } from '@/lib/adult-content';
 import { prisma } from '@/lib/prisma';
 
 export type FranchiseSortKey =
@@ -151,13 +152,13 @@ export async function listFranchisesForSidebar(
 
   // One round trip. CTEs:
   //   `released_parts` - one row per RELEASED part (well-formed releaseDate
-  //             <= today); mirrors `isReleasedCollectionPart` in
-  //             lib/movie-collection-service.ts.
+  //             <= today) whose title is not hidden; mirrors
+  //             `isReleasedCollectionPart` in lib/movie-collection-service.ts
+  //             and `dropHiddenParts` in lib/adult-content.ts.
   //   `mc`    - collection metadata + released-part counts. Holds the
   //             visibility rule: >= 2 released parts (1 released + 1
   //             announced never shows), not soft-deleted, not hidden
-  //             (`hiddenReason`: a compilation, not a series). All-adult
-  //             collections have no parts (mapTmdbToMovieCollectionRow).
+  //             (`hiddenReason`: a compilation, not a series).
   //   `owned` - the user's owned-in-Nest count of RELEASED parts.
   //   `overrides` - the user's poster overrides; the effective poster is
   //             COALESCE(override, mc.posterPath).
@@ -185,6 +186,12 @@ export async function listFranchisesForSidebar(
           AND elem->>'releaseDate' ~ '^\\d{4}-\\d{2}-\\d{2}$'
           AND (elem->>'releaseDate')::date <= CURRENT_DATE
           AND elem->>'tmdbId' IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM "MediaItem" m
+            WHERE m."tmdbId"    = (elem->>'tmdbId')::int
+              AND m."mediaType" = 'movie'
+              AND ${IS_HIDDEN_PART}
+          )
       ),
       released_agg AS (
         SELECT

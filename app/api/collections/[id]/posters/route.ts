@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
-import { getCollectionWithRefresh } from '@/lib/movie-collection-service';
+import { getCollectionWithRefresh, hasVisiblePart } from '@/lib/movie-collection-service';
 import type { SlimPoster } from '@/lib/slim-posters';
 
 // ─── GET /api/collections/[id]/posters ────────────────────────────────────────
@@ -18,7 +18,8 @@ import type { SlimPoster } from '@/lib/slim-posters';
 //   * postersJson IS NULL   -> never read: TMDb is asked. Its list is stored and
 //     returned as above; when the answer cannot be read, 502, and the next open
 //     asks again.
-//   * no row / soft-deleted -> 404.
+//   * no row / soft-deleted -> 404, and so is a franchise without a visible part
+//     (lib/adult-content.ts), whatever list it holds.
 //
 // Cache headers match the movie/series picker; `private` because behind auth.
 
@@ -63,7 +64,7 @@ export async function GET(_request: Request, { params }: Params) {
   try {
     const existing = await prisma.movieCollection.findUnique({
       where:  { id },
-      select: { postersJson: true, posterPath: true, tmdbDeletedAt: true },
+      select: { postersJson: true, posterPath: true, partsJson: true, tmdbDeletedAt: true },
     });
 
     if (!existing || existing.tmdbDeletedAt) {
@@ -71,6 +72,9 @@ export async function GET(_request: Request, { params }: Params) {
     }
 
     if (existing.postersJson !== null) {
+      if (!(await hasVisiblePart(existing))) {
+        return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
+      }
       // Also for `[]`: TMDb has no alternatives, and a refresh would run on
       // every open.
       const cached = existing.postersJson as unknown as SlimPoster[];
@@ -86,8 +90,8 @@ export async function GET(_request: Request, { params }: Params) {
     // the response would fall back to the synthesized entry even when TMDb
     // has alternatives. An answer that can be read hydrates postersJson for good.
     const result = await getCollectionWithRefresh(id, { forceRefresh: true });
-    if (result.kind !== 'live') {
-      // not_found or soft_deleted — both collapse to 404 here.
+    if (result.kind !== 'live' || !(await hasVisiblePart(result.row))) {
+      // not_found, soft_deleted or nothing to show — all collapse to 404 here.
       return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
     }
     if (result.row.postersJson === null) {

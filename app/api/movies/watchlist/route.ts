@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
@@ -8,7 +9,8 @@ import { noStore } from '@/lib/no-store';
 // ─── PATCH /api/movies/watchlist ──────────────────────────────────────────────
 // Bulk-toggles inWatchList across the active page (Nest or Wishlist) with one
 // updateMany instead of N PATCHes. Only rows that need the flip match, so a
-// no-op press costs one indexed query.
+// no-op press costs one indexed query. The records of hidden titles are not on the
+// page, so they keep their mark.
 //
 // Body: { inWatchList: boolean, inWishList: boolean }
 //   - inWatchList: the target state (true = "Add All", false = "Clear")
@@ -40,6 +42,7 @@ export const PATCH = noStore(async function PATCH(request: Request) {
                 userId,
                 inWishList:  body.inWishList,
                 inWatchList: !body.inWatchList,
+                mediaItem:   VISIBLE_TITLE,
             },
             data: { inWatchList: body.inWatchList },
         });

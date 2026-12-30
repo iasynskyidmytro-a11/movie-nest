@@ -51,7 +51,7 @@ const VALID_DETAILS = {
     external_ids:           { imdb_id: null },
     also_known_as:          [],
 };
-const VALID_CREDITS = { cast: [], crew: [] };
+const VALID_CREDITS = { id: 42, cast: [], crew: [] };
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -125,7 +125,8 @@ describe('refreshPersonCache - the soft-delete itself fails', () => {
 describe('refreshPersonCache — successful refresh clears tmdbDeletedAt', () => {
 
     it('symmetric undelete: 200 path includes tmdbDeletedAt: null in the update payload', async () => {
-        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue({ id: 'cuid-42' });
+        const row = { id: 'cuid-42', personCredits: [] };
+        vi.mocked(prisma.person.findUnique, { partial: true }).mockResolvedValue(row);
 
         await refreshPersonCache(42);
 
