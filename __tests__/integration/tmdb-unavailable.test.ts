@@ -199,7 +199,7 @@ describe("TMDb answers", () => {
         ["posters", "posters", "posters"],
         ["frames",  "frames",  "backdrops"],
     ])("with %s: the list is fresh again, and the browser keeps it for a day", async (_what, request, list) => {
-        vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("api.themoviedb.org")
+        vi.stubGlobal("fetch", vi.fn(async (url: string) => new URL(url).hostname === "api.themoviedb.org"
             ? Response.json({ id: 550, [list]: [{ file_path: "/new.jpg", iso_639_1: null }] })
             : new Response("", { status: 404 })));
         title({ [`${list}Json`]: [IMAGE], [`${list}SyncedAt`]: LONG_AGO });
