@@ -27,7 +27,6 @@ import {
   assertHasName,
   hasVotes,
   isImagePathOrNone,
-  isUnreadableAnswer,
   UnreadableTmdbAnswerError,
 } from '@/lib/tmdb-answer';
 import { buildPosterUrl } from '@/lib/tmdb-image';
@@ -439,11 +438,27 @@ export async function enrichExistingMediaItem(
   return 'updated';
 }
 
+// ─── When TMDb does not answer ────────────────────────────────────────────────
+// The rule of the four extras of a title below, once their time limit has passed.
+// A 404 is an answer: there is nothing. Any other failure - no connection, no
+// answer in time, 5xx, an answer that cannot be read - says nothing about the
+// title: what was read before, an empty list too, is returned, and neither it nor
+// its date is written, so the next read asks again. With nothing stored the
+// failure is thrown.
+function isNotFound(err: unknown): boolean {
+  return err instanceof TmdbHttpError && err.status === 404;
+}
+
+// A list of images for a route that lets the browser keep its answer.
+// `outOfDate`: a stored list past its time limit, because TMDb was not asked or
+// did not answer. The browser must not keep that one.
+export type StoredImages = { images: SlimPoster[]; outOfDate: boolean };
+
 // ─── Posters cache helpers ────────────────────────────────────────────────────
 // TTL: TMDb's API terms (§1.C) forbid caching their data for more than 6
 // months; posters expire at 150 days to leave a month of margin. A read after
-// that asks TMDb again and overwrites; only an answer that cannot be read leaves
-// the stored list in use.
+// that asks TMDb again and overwrites; the stored list stays in use only while
+// TMDb gives no usable answer.
 const POSTERS_TTL_MS = 150 * 24 * 60 * 60 * 1000;
 
 // One list out of the answer about a title's images. Throws
@@ -467,17 +482,15 @@ function readImages(
 //   - Always returns the slim list (possibly empty).
 //   - A TMDb 404 is cached as an empty list, so a title TMDb dropped costs no
 //     TMDb call on later opens.
-//   - Other TMDb errors on a miss throw (the route answers 502); the next
-//     request retries.
-//   - An answer that cannot be read writes nothing. A list that was read before,
-//     an empty one too, is returned with its old date; without one it throws.
+//   - Other TMDb errors: "When TMDb does not answer" above.
+//   - Refused by `beforeTmdb`, it throws also when a list is stored.
 //   - The TTL backs up TMDb's 6-month cache limit for titles the refresh job
 //     (`refreshMediaItem`) has not touched.
 export async function getPostersForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
   beforeTmdb?: BeforeTmdb,
-): Promise<SlimPoster[]> {
+): Promise<StoredImages> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
     select: { postersJson: true, postersSyncedAt: true },
@@ -486,7 +499,7 @@ export async function getPostersForMediaItem(
   if (existing?.postersSyncedAt && existing.postersJson != null) {
     const ageMs = Date.now() - existing.postersSyncedAt.getTime();
     if (ageMs < POSTERS_TTL_MS) {
-      if (!Array.isArray(existing.postersJson)) return existing.postersJson as unknown as SlimPoster[];
+      if (!Array.isArray(existing.postersJson)) return { images: existing.postersJson as unknown as SlimPoster[], outOfDate: false };
       const { posters, added } = await addPosterFingerprints(existing.postersJson as unknown as SlimPoster[]);
       if (added > 0) {
         // Only fingerprints are new: postersSyncedAt stays, so the TTL still
@@ -501,7 +514,7 @@ export async function getPostersForMediaItem(
           console.warn(`[posters] fingerprints not stored for ${mediaType}/${tmdbId}: ${errorKind(err)}`);
         }
       }
-      return posters;
+      return { images: posters, outOfDate: false };
     }
   }
 
@@ -511,16 +524,11 @@ export async function getPostersForMediaItem(
     const data = await fetchMediaImages(tmdbId, mediaType);
     posters = readImages(data, 'posters', tmdbId, mediaType);
   } catch (err) {
-    // Not a failure that passes by itself: thrown on, it could keep the picker
-    // closed for as long as TMDb answers so.
-    if (isUnreadableAnswer(err) && existing?.postersSyncedAt && Array.isArray(existing.postersJson)) {
-      console.warn(`[posters] TMDb answer for ${mediaType}/${tmdbId} cannot be used (${errorKind(err)}) - serving the stored list`);
-      return existing.postersJson as unknown as SlimPoster[];
+    if (!isNotFound(err)) {
+      if (!existing?.postersSyncedAt || !Array.isArray(existing.postersJson)) throw err;
+      console.warn(`[posters] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      return { images: existing.postersJson as unknown as SlimPoster[], outOfDate: true };
     }
-    // Only swallow definitive "this resource does not exist" responses.
-    // 5xx / network failures are transient and should still surface so the
-    // caller (route → 502) and the next request get a real retry shot.
-    if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
     posters = [];
   }
 
@@ -538,7 +546,7 @@ export async function getPostersForMediaItem(
     });
   }
 
-  return posters;
+  return { images: posters, outOfDate: false };
 }
 
 // The fingerprints of `previous` (a stored postersJson) copied onto the same
@@ -563,12 +571,12 @@ function carryPosterFingerprints(fresh: SlimPoster[], previous: unknown): SlimPo
 // `refreshMediaItem` leaves them alone: the TTL keeps them fresh.
 const BACKDROPS_TTL_MS = POSTERS_TTL_MS;
 
-// Refused by `beforeTmdb`, it returns a stored list with its old date.
+// Refused by `beforeTmdb`, it returns a stored list, as when TMDb does not answer.
 export async function getBackdropsForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
   beforeTmdb?: BeforeTmdb,
-): Promise<SlimPoster[]> {
+): Promise<StoredImages> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
     select: { backdropsJson: true, backdropsSyncedAt: true },
@@ -590,7 +598,7 @@ export async function getBackdropsForMediaItem(
           console.warn(`[backdrops] fingerprints not stored for ${mediaType}/${tmdbId}: ${errorKind(err)}`);
         }
       }
-      return frames;
+      return { images: frames, outOfDate: false };
     }
   }
 
@@ -598,7 +606,7 @@ export async function getBackdropsForMediaItem(
     await beforeTmdb?.();
   } catch (refusal) {
     if (existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
-      return existing.backdropsJson as unknown as SlimPoster[];
+      return { images: existing.backdropsJson as unknown as SlimPoster[], outOfDate: true };
     }
     throw refusal;
   }
@@ -608,13 +616,11 @@ export async function getBackdropsForMediaItem(
     const data = await fetchMediaImages(tmdbId, mediaType);
     frames = readImages(data, 'backdrops', tmdbId, mediaType).filter((f) => f.iso639_1 === null);
   } catch (err) {
-    if (isUnreadableAnswer(err) && existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
-      console.warn(`[backdrops] TMDb answer for ${mediaType}/${tmdbId} cannot be used (${errorKind(err)}) - serving the stored list`);
-      return existing.backdropsJson as unknown as SlimPoster[];
+    if (!isNotFound(err)) {
+      if (!existing?.backdropsSyncedAt || !Array.isArray(existing.backdropsJson)) throw err;
+      console.warn(`[backdrops] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      return { images: existing.backdropsJson as unknown as SlimPoster[], outOfDate: true };
     }
-    // Same policy as posters: only TMDb's 404 is an answer (no frames);
-    // anything else surfaces so the route answers 502 and the next leaf retries.
-    if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
     frames = [];
   }
 
@@ -630,7 +636,7 @@ export async function getBackdropsForMediaItem(
     });
   }
 
-  return frames;
+  return { images: frames, outOfDate: false };
 }
 
 // ─── Recommendations cache helpers ────────────────────────────────────────────
@@ -642,8 +648,9 @@ export async function getBackdropsForMediaItem(
 // 6-month cache limit.
 const RECOMMENDATIONS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-// Projects TMDb's `results` to the slim persisted shape. The array can be
-// absent, empty or hold malformed entries, so every field is checked and bad
+// Projects TMDb's `results` to the slim persisted shape. Throws
+// `UnreadableTmdbAnswerError` when there is no array; an empty one is an answer.
+// The array can hold malformed entries, so every field is checked and bad
 // entries are dropped instead of reaching the JSON column as `undefined`, and
 // adult titles with them.
 // ORDER IS PRESERVED: TMDb's ranking is the whole value of the endpoint.
@@ -651,9 +658,9 @@ export function transformRecommendations(
   raw: TmdbList<TmdbListItem>,
   sourceMediaType: MediaTypeKey,
 ): SlimRecommendation[] {
-  const arr = Array.isArray(raw?.results) ? raw.results : [];
+  if (!Array.isArray(raw?.results)) throw new UnreadableTmdbAnswerError('TMDb answer cannot be read: recommendations');
   const out: SlimRecommendation[] = [];
-  for (const r of arr) {
+  for (const r of raw.results) {
     if (typeof r?.id !== 'number' || isMarkedAdult(r)) continue;
     // Movies carry `title`, TV carries `name`. A row with neither is unusable
     // as a card, so it is dropped instead of rendering as an empty tile.
@@ -687,8 +694,7 @@ export function transformRecommendations(
 // `getPostersForMediaItem`:
 //   - always returns the slim list (possibly empty);
 //   - a TMDb 404 is cached as an empty list;
-//   - other TMDb errors on a miss throw (route → 502) WITHOUT bumping
-//     `recommendationsSyncedAt`, so no success is recorded that didn't happen;
+//   - other TMDb errors: "When TMDb does not answer" above;
 //   - writes back only when a MediaItem row exists;
 //   - a read past RECOMMENDATIONS_TTL_MS re-fetches and overwrites.
 export async function getRecommendationsForMediaItem(
@@ -712,7 +718,11 @@ export async function getRecommendationsForMediaItem(
     const data = await fetchRecommendations(tmdbId, mediaType);
     recommendations = transformRecommendations(data, mediaType);
   } catch (err) {
-    if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
+    if (!isNotFound(err)) {
+      if (!existing?.recommendationsSyncedAt || existing.recommendationsJson == null) throw err;
+      console.warn(`[recommendations] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      return existing.recommendationsJson as unknown as SlimRecommendation[];
+    }
     recommendations = [];
   }
 
@@ -742,7 +752,7 @@ const WATCH_PROVIDERS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // DB-first watch-providers loader, with the contract of `getPostersForMediaItem`:
 //   - returns the full multi-region response (the route slices it);
 //   - a TMDb 404 is cached as an empty `{ results: {} }`;
-//   - other errors propagate (route → 502);
+//   - other TMDb errors: "When TMDb does not answer" above;
 //   - a stale row is re-fetched and overwritten;
 //   - with no MediaItem row: a fresh fetch and no write;
 //   - refused by `beforeTmdb`: a stored response with its old date.
@@ -774,9 +784,18 @@ export async function getWatchProvidersForMediaItem(
 
   let payload: TmdbWatchProvidersResponse;
   try {
-    payload = (await fetchWatchProviders(tmdbId, mediaType)) ?? { results: {} };
+    payload = await fetchWatchProviders(tmdbId, mediaType);
+    // The regions, by their codes. An empty object is an answer: available nowhere.
+    const regions: unknown = payload?.results;
+    if (typeof regions !== 'object' || regions === null || Array.isArray(regions)) {
+      throw new UnreadableTmdbAnswerError('TMDb answer cannot be read: watch providers');
+    }
   } catch (err) {
-    if (!(err instanceof TmdbHttpError && err.status === 404)) throw err;
+    if (!isNotFound(err)) {
+      if (!existing?.watchProvidersSyncedAt || existing.watchProvidersJson == null) throw err;
+      console.warn(`[watch-providers] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
+    }
     payload = { results: {} };
   }
 

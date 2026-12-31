@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, ImageOff, Images, Loader2, Pin, RotateCcw } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { buildPosterUrl } from '@/lib/tmdb-image';
@@ -115,8 +115,9 @@ export function useBackdropFrames(
   // pin or "Set as background" keeps a frame.
   if (view.key !== key) {
     setView({ key, index: null, textHidden: false });
-    // A failed fetch is forgotten too, so the next open tries again.
-    if (status.value === 'error') setStatus({ key, value: 'idle' });
+    // A fetch that failed, or that ends with the visit (below), is forgotten too,
+    // so the next open tries again.
+    if (status.value !== 'idle') setStatus({ key, value: 'idle' });
   }
   const current: View = view.key === key ? view : { key, index: null, textHidden: false };
   const frames = key ? (loaded?.key === key ? loaded.frames : framesCache.get(key) ?? null) : null;
@@ -125,27 +126,34 @@ export function useBackdropFrames(
   const index = frames && frames.length > 0 ? Math.min(current.index ?? savedIndex, frames.length - 1) : 0;
   const path = frames && frames.length > 0 ? frames[index].path : saved;
 
-  // Null when the fetch failed (the status says so).
+  // Ends the requests of a title that is no longer open; why, stands at
+  // `useExtrasTurn` in media-details.tsx.
+  const visit = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    visit.current?.abort();
+    visit.current = null;
+  }, [key]);
+
+  // Null when the fetch failed (the status says so) or the title was left.
   const ensureLoaded = useCallback(async (): Promise<FrameItem[] | null> => {
     if (!key || !mediaType || !tmdbId) return null;
     const cached = framesCache.get(key);
     if (cached) return cached;
     setStatus({ key, value: 'loading' });
-    // Only while the status is still this title's: an answer that comes after the
-    // user moved on would end the wait of the title now open, and its frames
-    // would be asked for twice.
-    const finish = (value: BackdropFrames['status']) => setStatus((s) => (s.key === key ? { key, value } : s));
+    const { signal } = (visit.current ??= new AbortController());
     try {
-      const res = await fetch(`/api/media/${mediaType}/${tmdbId}/backdrops`);
+      const res = await fetch(`/api/media/${mediaType}/${tmdbId}/backdrops`, { signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { backdrops?: FrameEntry[] };
+      // The status is by now that of the title open after it.
+      if (signal.aborted) return null;
       const list = buildFrameList(Array.isArray(data.backdrops) ? data.backdrops : [], ownBackdrop, savedBackdrop);
       framesCache.set(key, list);
       setLoaded({ key, frames: list });
-      finish('idle');
+      setStatus({ key, value: 'idle' });
       return list;
     } catch {
-      finish('error');
+      if (!signal.aborted) setStatus({ key, value: 'error' });
       return null;
     }
   }, [key, mediaType, tmdbId, ownBackdrop, savedBackdrop]);

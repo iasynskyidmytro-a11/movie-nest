@@ -261,14 +261,15 @@ describe('the callers, while TMDb is silent', () => {
     expect(search).toMatchObject({ at: 15, value: { source: 'db', results: [{ tmdbId: 603 }] } });
   });
 
-  it('a stale franchise is neither marked as deleted nor dated as synced', async () => {
+  it('a stale franchise is returned as it is stored, neither marked as deleted nor dated as synced', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(prisma.movieCollection.findUnique, { partial: true }).mockResolvedValue({ id: 10, syncedAt: new Date(0), tmdbDeletedAt: null });
     tmdbAnswers(silent);
     const refresh = watch(getCollectionWithRefresh(10));
 
     await seconds(60);
 
-    expect(refresh).toEqual({ at: 15, error: expect.any(TmdbTimeoutError) });
+    expect(refresh).toMatchObject({ at: 15, value: { kind: 'live', outcome: 'kept', row: { id: 10 } } });
     expect(prisma.movieCollection.update).not.toHaveBeenCalled();
     expect(prisma.movieCollection.upsert).not.toHaveBeenCalled();
   });

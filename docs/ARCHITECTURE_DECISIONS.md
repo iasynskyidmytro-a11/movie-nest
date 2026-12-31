@@ -211,7 +211,8 @@ has too few hits.
 **Implications.** The database needs the `pg_trgm` and `unaccent`
 extensions (`DATABASE.md`). Every catalog row is searchable as soon as
 it exists; there is no separate search store to keep in step. If TMDb
-fails, the search answers with the local hits instead of an error.
+fails, the search answers with the local hits, marked as incomplete, and
+with an error when there are none.
 
 ## Ranking snapshots
 

@@ -248,6 +248,7 @@ describe("with every place taken", () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject(body);
+        expect(res.headers.get("cache-control")).toBe("no-store");
         expect(fetch).not.toHaveBeenCalled();
         expect(written()).toBe(0);
         expect(loggedByRoute()).toEqual([]);

@@ -9,7 +9,7 @@ import { DeepDiveCollectionContent } from '@/components/deep-dive/deep-dive-coll
 import { DeepDiveMovieContent } from '@/components/deep-dive/deep-dive-movie-content';
 import { DeepDiveRankingContent } from '@/components/deep-dive/deep-dive-ranking-content';
 import { DeepDiveRecommendationsContent } from '@/components/deep-dive/deep-dive-recommendations-content';
-import { readApiError } from '@/lib/api-error';
+import { loadFailureText, readApiError } from '@/lib/api-error';
 import type { CollectionPayload } from '@/types/collection';
 import type { RecommendationsPayload } from '@/types/recommendations';
 import type { MovieFromSearch } from '@/types/movie';
@@ -27,7 +27,9 @@ import type { TopByYearResponse } from '@/components/top-movies/top-movie-card';
 //   - On resolve, the updater inside replaceCurrent re-checks the entry's
 //     identity against the values the fetch started with and returns the
 //     entry unchanged on a mismatch (another entry pushed mid-flight). The
-//     effect's `cancelled` flag is the first guard, this the second.
+//     effect's cleanup, which aborts the request, is the first guard, this
+//     the second. Why it is aborted and not only ignored: `useExtrasTurn` in
+//     components/media-details.tsx.
 //
 // The Back button sits just left of the built-in close button on the same
 // centre line; its right offset follows the close button's
@@ -66,7 +68,7 @@ export function DeepDiveModal() {
       setCollectionError(null);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     setCollectionLoading(true);
     setCollectionError(null);
 
@@ -78,23 +80,23 @@ export function DeepDiveModal() {
 
     void (async () => {
       try {
-        const res = await fetch(`/api/collections/${fetchId}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const res = await fetch(`/api/collections/${fetchId}`, { signal: request.signal });
+        if (!res.ok) throw new Error(await loadFailureText(res));
         const payload = (await res.json()) as CollectionPayload;
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         replaceCurrent(function attachCollectionPayload(entry) {
           if (entry.kind !== fetchKind || entry.id !== fetchId) return entry;
           return { ...entry, resolvedData: payload };
         });
       } catch (err) {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setCollectionError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
-        if (!cancelled) setCollectionLoading(false);
+        if (!request.signal.aborted) setCollectionLoading(false);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [currentKind, collectionId, currentResolvedData, replaceCurrent]);
 
   const [movieLoading, setMovieLoading] = useState(false);
@@ -111,7 +113,7 @@ export function DeepDiveModal() {
       setMovieError(null);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     setMovieLoading(true);
     setMovieError(null);
 
@@ -121,28 +123,28 @@ export function DeepDiveModal() {
 
     void (async () => {
       try {
-        const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}`, { signal: request.signal });
+        if (!res.ok) throw new Error(await loadFailureText(res));
         const payload = (await res.json()) as MovieFromSearch;
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         replaceCurrent(function attachMoviePayload(entry) {
           // Composite identity guard: kind 'movie' covers both movie and tv,
           // so without the mediaType check a fast push of tv/123 over an
           // in-flight movie/123 fetch could land the movie payload on the
-          // tv entry if the `cancelled` flag ever missed the race.
+          // tv entry if the abort ever missed the race.
           if (entry.kind !== 'movie') return entry;
           if (entry.id !== fetchId || entry.mediaType !== fetchMediaType) return entry;
           return { ...entry, resolvedData: payload };
         });
       } catch (err) {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setMovieError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
-        if (!cancelled) setMovieLoading(false);
+        if (!request.signal.aborted) setMovieLoading(false);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [currentKind, movieId, movieMediaType, currentResolvedData, replaceCurrent]);
 
   // One effect for `topByYear` and `topByDecade`: only the URL and the
@@ -162,7 +164,7 @@ export function DeepDiveModal() {
       setRankingError(null);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     setRankingLoading(true);
     setRankingError(null);
 
@@ -179,12 +181,12 @@ export function DeepDiveModal() {
 
     void (async () => {
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: request.signal });
         if (!res.ok) {
           throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
         }
         const payload = (await res.json()) as TopByYearResponse;
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         replaceCurrent(function attachRankingPayload(entry) {
           // Identity guard against another ranking entry pushed mid-flight.
           // A mismatch returns the entry unchanged (no-op -> setStack skips churn).
@@ -197,14 +199,14 @@ export function DeepDiveModal() {
           return { ...entry, resolvedData: payload };
         });
       } catch (err) {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setRankingError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
-        if (!cancelled) setRankingLoading(false);
+        if (!request.signal.aborted) setRankingLoading(false);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [currentKind, rankingYear, rankingSort, rankingDecade, currentResolvedData, replaceCurrent]);
 
   // Same shape as the movie effect above: identity here is the
@@ -224,7 +226,7 @@ export function DeepDiveModal() {
       setRecommendationsError(null);
       return;
     }
-    let cancelled = false;
+    const request = new AbortController();
     setRecommendationsLoading(true);
     setRecommendationsError(null);
 
@@ -233,26 +235,24 @@ export function DeepDiveModal() {
 
     void (async () => {
       try {
-        const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}/recommendations`);
-        if (!res.ok) {
-          throw new Error((await readApiError(res)) ?? `HTTP ${res.status}`);
-        }
+        const res = await fetch(`/api/media/${fetchMediaType}/${fetchId}/recommendations`, { signal: request.signal });
+        if (!res.ok) throw new Error(await loadFailureText(res));
         const payload = (await res.json()) as RecommendationsPayload;
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         replaceCurrent(function attachRecommendationsPayload(entry) {
           if (entry.kind !== 'recommendations') return entry;
           if (entry.id !== fetchId || entry.mediaType !== fetchMediaType) return entry;
           return { ...entry, resolvedData: payload };
         });
       } catch (err) {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setRecommendationsError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
-        if (!cancelled) setRecommendationsLoading(false);
+        if (!request.signal.aborted) setRecommendationsLoading(false);
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { request.abort(); };
   }, [currentKind, recommendationsId, recommendationsMediaType, currentResolvedData, replaceCurrent]);
 
   if (!isOpen || !current) return null;

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Bookmark, Heart, Loader2, PackagePlus, Star } from "lucide-react";
+import { loadFailureText } from "@/lib/api-error";
 import { buildPosterUrl } from "@/lib/tmdb-image";
 import { performLibraryAction, UNDO_TOAST_MS, undoToastAction } from "@/lib/library-actions";
 import { IN_NEST_TINT_SOFT, IN_WISHLIST_TINT_SOFT } from "@/lib/library-tint";
@@ -164,7 +165,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
           if (!cancelled) setData(null);
           return null;
         }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw new Error(await loadFailureText(res));
         return res.json() as Promise<CollectionPayload>;
       })
       .then((payload) => {
@@ -435,7 +436,7 @@ export function FranchisesDetailPane({ row, onGone }: FranchisesDetailPaneProps)
         {error && (
           <div className="mt-4 flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="w-4 h-4" />
-            Failed to load: {error}
+            Failed to load the films. {error}
           </div>
         )}
 

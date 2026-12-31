@@ -371,7 +371,7 @@ describe("the log when something fails", () => {
 
         const result = await searchWhile(async () => new Response(page));
 
-        expect(result).toEqual({ source: "db", results: [] });
+        expect(result).toEqual({ source: "db", results: [], incomplete: true });
         expect(lines).toEqual(["[searchWithFallback] TMDB fallback failed: SyntaxError"]);
     });
 

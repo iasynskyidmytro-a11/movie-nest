@@ -12,7 +12,8 @@ import { tmdbActionLimit, tmdbReadLimit, TmdbRequestRefusedError } from '@/lib/t
 // TTL - see getBackdropsForMediaItem in lib/media-item-service.ts.
 //
 // Answer: `{ backdrops: SlimPoster[] }` in TMDb's vote order. Cache headers as
-// for posters: the browser keeps the answer for a day on top of the DB cache.
+// for posters: the browser keeps the answer for a day on top of the DB cache, but
+// not a list past its 150 days.
 // 404 for an adult title, with a row or without one (`isTitleHidden`).
 
 const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
@@ -38,10 +39,10 @@ export async function GET(_request: Request, { params }: Params) {
     if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId))) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const backdrops = await getBackdropsForMediaItem(tmdbId, mediaType as MediaTypeKey, tmdbReadLimit(userId));
-    return NextResponse.json({ backdrops }, {
+    const { images, outOfDate } = await getBackdropsForMediaItem(tmdbId, mediaType as MediaTypeKey, tmdbReadLimit(userId));
+    return NextResponse.json({ backdrops: images }, {
       headers: {
-        'Cache-Control': 'private, max-age=86400, must-revalidate',
+        'Cache-Control': outOfDate ? 'no-store' : 'private, max-age=86400, must-revalidate',
       },
     });
   } catch (err) {

@@ -300,15 +300,26 @@ describe.each<[string, unknown, string]>([
   });
 });
 
-describe('getCollectionWithRefresh, no answer at all', () => {
-  it.each([
-    ['a refusal of TMDb', new TmdbHttpError(503, '/collection/10')],
-    ['a broken network',  new TypeError('fetch failed')],
-  ])('%s: throws, the stored row and its dates stay', async (_what, failure) => {
-    stored({ syncedAt: daysAgo(31) });
-    vi.mocked(getCollection).mockRejectedValue(failure);
+describe.each([
+  ['a refusal of TMDb', new TmdbHttpError(503, '/collection/10')],
+  ['a broken network',  new TypeError('fetch failed')],
+])('getCollectionWithRefresh, no answer at all: %s', (_what, failure) => {
+  beforeEach(() => { vi.mocked(getCollection).mockRejectedValue(failure); });
 
-    await expect(getCollectionWithRefresh(10)).rejects.toBe(failure);
+  it('the stored franchise is returned with its old date, and nothing is written', async () => {
+    stored({ syncedAt: daysAgo(31) });
+
+    expect(await getCollectionWithRefresh(10)).toMatchObject({ kind: 'live', outcome: 'kept', row: { id: 10 } });
+    expectNothingWritten();
+  });
+
+  it.each<[string, Parameters<typeof stored>[0], { forceRefresh?: boolean }]>([
+    ['a forced refresh',           { syncedAt: daysAgo(31) },                               { forceRefresh: true }],
+    ['a franchise marked deleted', { syncedAt: daysAgo(400), tmdbDeletedAt: daysAgo(31) },  {}],
+  ])('%s: throws, and nothing is written', async (_case, row, options) => {
+    stored(row);
+
+    await expect(getCollectionWithRefresh(10, options)).rejects.toBe(failure);
     expectNothingWritten();
   });
 });

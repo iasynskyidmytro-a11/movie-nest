@@ -64,7 +64,8 @@
 - Validation errors return **400**.
 - Missing resources return **404**. A resource of another user and one
   that does not exist get the very same answer.
-- Upstream (TMDB, SMTP) failures return **502**.
+- Upstream (TMDB, SMTP) failures return **502**. When TMDb fails and the
+  data is stored, the stored data is answered instead ("Catalog reads").
 - Rate-limited requests return **429**.
 - A request whose limit could not be checked (the limiter's store did
   not answer, or - for a limit counted per network address - the
@@ -141,7 +142,9 @@ the route needs a session.
   title and the posters of a franchise `private, max-age=86400,
   must-revalidate`; search `private, max-age=30, must-revalidate`; the
   catalog card of a title, trending, the people leaderboard, people
-  search and import - no header.
+  search and import - no header. What is answered in place of an answer of
+  TMDb - posters and backdrops past their time limit, an incomplete search -
+  is `no-store`: the browser would keep it after TMDb is back.
 - **NextAuth's endpoints** set their own (`/api/auth/session`:
   `private, no-cache, no-store`). The `401` the proxy gives a request
   without a session cookie has no header and nothing of an account in it.
@@ -336,6 +339,19 @@ account (`lib/tmdb-request-limit.ts`):
 
 ## Catalog reads
 
+- **While TMDb fails, what is stored is answered.** A failure is no connection,
+  no answer in time, every error status but `404` - a 429 and the 401 for a wrong
+  token as well - and an answer that cannot be read (`DATABASE.md`, "An
+  answer that does not tell never takes the place of what is stored"); a `404` is
+  an answer. It holds for the sub-resources of a title, a franchise and a person
+  that TMDb had to be asked for. Nothing is written, so the old date stays and
+  the next request asks again; the same request does not. With nothing stored
+  the request is a `502`. Only for a person whose details are out of date and
+  whose works are not stored is TMDb asked for the works twice, at the same
+  moment: for the answer and by the refresh in the background. The user waits for
+  the time limit of one call at most (`docs/ARCHITECTURE_DECISIONS.md`, "TMDb
+  client"), and of two for a title without a row, whose details are asked for
+  first (below).
 - **Opening a title never adds it to the library.** `GET
   /api/media/[mediaType]/[tmdbId]` creates the catalog row when it is
   missing and returns the same field set as a library row, with the
@@ -349,10 +365,9 @@ account (`lib/tmdb-request-limit.ts`):
 - **The sub-resources of a title** (posters, backdrops, recommendations,
   "where to watch") never create a `MediaItem`: their caches are columns
   of an existing row, and for a title with no row the data is fetched
-  from TMDb and not stored. A TMDb 404 is cached as an empty answer. Posters
-  and backdrops that TMDb sends malformed are answered from the stored list,
-  or with `502` when there is none; the same holds for the posters of a
-  franchise.
+  from TMDb and not stored. A TMDb 404 is cached as an empty answer. The
+  posters of a franchise are read from its row, and TMDb is asked only when they
+  were never read: then a failure is a `502`.
 - **Library status on catalog items.** Lists that carry it use each
   item's own media type, drop items whose `MediaItem` is soft-deleted or
   adult, and `inLibrary` means "in the library and not in Wishlist".
@@ -361,9 +376,10 @@ account (`lib/tmdb-request-limit.ts`):
   `formatUserMediaSlim` (`lib/format-user-media.ts`). A new field of
   `MediaItem` must be added to all three.
 - **Search** (`GET /api/search`) answers `{ source, results }`: `db` -
-  the local catalog was enough, or TMDb failed and the local hits are
-  returned instead of an error; `mixed`; `tmdb`. Local hits come first;
-  duplicates are removed by `(mediaType, tmdbId)`.
+  the local catalog was enough; `mixed`; `tmdb`. Local hits come first;
+  duplicates are removed by `(mediaType, tmdbId)`. When TMDb fails, the local
+  hits are answered with `incomplete: true`; without one the search is a `502`,
+  since an empty list would say that no such title exists.
 - **Rankings** take `limit` from a closed list (10 or 100 by year and by
   decade; 10, 100 or 500 all-time); anything else is `400`. TMDb is never
   asked. By year: a missing snapshot is an empty list. By decade: it is
@@ -376,8 +392,11 @@ account (`lib/tmdb-request-limit.ts`):
   TMDb results it returns either. The import writes the `Person` row
   only; the credits are filled by the next read. A hidden person is `404` for
   both; when the stored filmography is stale, TMDb is asked before the answer.
-  An answer of TMDb about somebody else, or without an id, is `502`, for the
-  details and for the filmography alike.
+  When TMDb fails, a stored person is answered as they are stored: with
+  `incomplete: true` when their details or their filmography were never read, or
+  when no work of theirs is stored. An answer
+  about somebody else, or without an id, is such a failure, for the details and
+  for the filmography alike.
 - **The people search at TMDb** (`POST /api/people/search` when the catalog has
   nobody, `POST /api/people/search-tmdb`) asks with `include_adult=true` and
   filters by itself: TMDb would also leave out flagged people who play in
@@ -385,10 +404,7 @@ account (`lib/tmdb-request-limit.ts`):
 - **A franchise** (`GET /api/collections/[id]`): `parts` are the
   released films, `upcomingParts` the rest. One with fewer than two
   released films is still a `200` - callers decide by `parts.length >=
-  2`. A part that is hidden is in neither list. While TMDb's answer cannot be
-  read, the stored franchise is returned, or `502` when there is none. When TMDb
-  gives no answer (an error, the time limit), a franchise whose stored row is
-  stale is `502`, as one without a row. A hidden
+  2`. A part that is hidden is in neither list. A hidden
   collection is `404`, and so is one without a visible part - also for its
   poster list and for `PATCH .../poster-override`, which then neither writes nor
   resets the user's choice - and a soft-deleted one; only when TMDb is asked for it again (30 days after its

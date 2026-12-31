@@ -346,9 +346,9 @@ export type CollectionRefreshResult =
   | {
       kind:    'live';
       row:     MovieCollection;
-      // 'kept': TMDb's answer could not be read, or a request limit did not let
-      // it be asked; nothing was written. The row is the stored one with its old
-      // date, so the next read asks again.
+      // 'kept': TMDb gave no answer or one that could not be read, or a request
+      // limit did not let it be asked; nothing was written. The row is the stored
+      // one with its old date, so the next read asks again.
       outcome: 'cached_fresh' | 'unchanged' | 'updated' | 'created' | 'kept';
     }
   | {
@@ -363,6 +363,8 @@ export interface GetCollectionWithRefreshOptions {
   // by the backfill, by the posters route for a row whose postersJson was
   // never filled, and when a title stops or starts being a visible part
   // (lib/media-item-service.ts); the collection route and the lazy fetch don't.
+  // These callers have to know that TMDb did not answer, so that is thrown also
+  // when a row is stored.
   forceRefresh?:         boolean;
   // Return soft-deleted rows as `{ kind: 'soft_deleted' }`. The default
   // (false) collapses them into `{ kind: 'not_found' }`: the route answers
@@ -398,12 +400,13 @@ export async function expireCollection(collectionId: number): Promise<void> {
 // Returns a MovieCollection - fresh, soft-deleted or 404, whichever applies:
 // cache lookup, TTL check, TMDb fetch, persist.
 //
-// Throws on TMDb non-404 errors (5xx, network) and Prisma errors; the caller
-// decides: the route answers 502, the lazy fetch in
-// lib/media-item-service.ts logs and moves on, the backfill counts a failure.
-// An answer that is about something else, is not JSON or cannot be read in full
-// writes nothing: a live row is returned as it is ('kept'), a franchise without
-// a row or a soft-deleted one throws.
+// When TMDb gives no answer (5xx, network, time limit), or one that is about
+// something else, is not JSON or cannot be read in full, nothing is written: a
+// live row is returned as it is ('kept'), a franchise without a row or a
+// soft-deleted one throws. With `forceRefresh` no answer throws in any case, and
+// so does a failure to read or write the row. The caller decides: the route
+// answers 502, the lazy fetch in lib/media-item-service.ts logs and moves on, the
+// backfill counts a failure ('kept' as well).
 //
 // Race-safe: the Postgres upsert (ON CONFLICT) makes two concurrent calls for
 // one id converge on one row instead of a UNIQUE violation.
@@ -467,9 +470,9 @@ export async function getCollectionWithRefresh(
       // legitimately cached.
       return { kind: 'not_found', outcome: 'no_row_404' };
     }
-    if (isUnreadableAnswer(err) && existing && !existing.tmdbDeletedAt) {
+    if (existing && !existing.tmdbDeletedAt && (!forceRefresh || isUnreadableAnswer(err))) {
       console.warn(
-        `[movie-collection] TMDb answer for collection ${collectionId} cannot be used (${errorKind(err)}) - keeping the stored franchise and its date`,
+        `[movie-collection] no usable answer of TMDb for collection ${collectionId} (${errorKind(err)}) - keeping the stored franchise and its date`,
       );
       return { kind: 'live', row: existing, outcome: 'kept' };
     }

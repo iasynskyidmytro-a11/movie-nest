@@ -13,7 +13,7 @@ import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-lim
 //
 // A stored list is served for 150 days without a TMDb call, so a title costs one
 // call in that time, not one per first open per Next process. After that it is
-// served only while TMDb's answer cannot be read.
+// served only while TMDb gives no usable answer.
 //
 // Each poster carries a fingerprint (hash, rgb), computed on the title's first
 // open (a second or two for hundreds of posters); the picker hides re-uploads
@@ -22,7 +22,8 @@ import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-lim
 // 404 for an adult title, with a row or without one (`isTitleHidden`).
 //
 // Cache headers: the browser cache absorbs repeat opens for a day on top of
-// the DB cache; `private` because the route sits behind auth.
+// the DB cache; `private` because the route sits behind auth. A list past its
+// 150 days is not kept, or it would outlive the failure of TMDb by a day.
 
 const ALLOWED_TYPES = new Set<MediaTypeKey>(['movie', 'tv']);
 
@@ -48,10 +49,10 @@ export async function GET(_request: Request, { params }: Params) {
     if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, beforeTmdb)) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const posters = await getPostersForMediaItem(tmdbId, mediaType as MediaTypeKey, beforeTmdb);
-    return NextResponse.json({ posters }, {
+    const { images, outOfDate } = await getPostersForMediaItem(tmdbId, mediaType as MediaTypeKey, beforeTmdb);
+    return NextResponse.json({ posters: images }, {
       headers: {
-        'Cache-Control': 'private, max-age=86400, must-revalidate',
+        'Cache-Control': outOfDate ? 'no-store' : 'private, max-age=86400, must-revalidate',
       },
     });
   } catch (err) {

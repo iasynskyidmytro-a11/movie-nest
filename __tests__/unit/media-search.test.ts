@@ -198,7 +198,7 @@ describe('searchWithFallback', () => {
     expect(result.results.find((r) => r.mediaType === 'tv')).toBeDefined();
   });
 
-  it('TMDB throws → fall back to local hits with source=db', async () => {
+  it('TMDB throws → the local hits, marked as incomplete', async () => {
     vi.mocked(prisma.$queryRaw).mockResolvedValue([
       makeLocalRow({ tmdbId: 1, title: 'Local Hit' }),
     ]);
@@ -206,19 +206,18 @@ describe('searchWithFallback', () => {
 
     const result = await searchWithFallback({ query: 'whatever' });
 
-    expect(result.source).toBe('db');
-    expect(result.results).toHaveLength(1);
-    expect(result.results[0].tmdbId).toBe(1);
+    expect(result).toMatchObject({ source: 'db', incomplete: true });
+    expect(result.results.map((r) => r.tmdbId)).toEqual([1]);
   });
 
-  it('TMDB throws + local empty → empty db response (no error)', async () => {
+  it('no local hit, and TMDB throws or answers without a list → incomplete, not "nothing found"', async () => {
     vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
-    vi.mocked(multiSearch).mockRejectedValue(new Error('TMDb request failed: 503'));
+    vi.mocked(multiSearch).mockRejectedValueOnce(new Error('TMDb request failed: 503')).mockResolvedValueOnce({}).mockResolvedValueOnce({ results: [] });
+    const search = () => searchWithFallback({ query: 'whatever' });
 
-    const result = await searchWithFallback({ query: 'whatever' });
-
-    expect(result.source).toBe('db');
-    expect(result.results).toEqual([]);
+    expect(await search()).toEqual({ source: 'db', results: [], incomplete: true });
+    expect(await search()).toEqual({ source: 'db', results: [], incomplete: true });
+    expect(await search()).toEqual({ source: 'tmdb', results: [] });
   });
 
   it('year filter applied to TMDB hits', async () => {

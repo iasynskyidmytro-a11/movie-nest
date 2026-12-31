@@ -4,9 +4,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // MediaItem row: getPostersForMediaItem and getWatchProvidersForMediaItem.
 // Both follow one pattern - serve the stored value while it is younger than
 // the time limit, otherwise ask TMDb and store the answer; a 404 is stored as
-// "nothing", any other failure is thrown on. The cases they share run for both
-// from the LOADERS table; what only one of them does comes after it, and last
-// what the posters and the frames make of an answer that cannot be read.
+// "nothing", and after any other failure the stored value is served with its old
+// date, or the failure is thrown on when nothing is stored. The cases they share
+// run for both from the LOADERS table; what only one of them does comes after it,
+// and last what the posters and the frames make of an answer that cannot be read.
+// What the routes answer then: __tests__/integration/tmdb-unavailable.test.ts.
 
 vi.mock('@/lib/prisma', () => ({
   prisma: { mediaItem: { findUnique: vi.fn(), update: vi.fn() } },
@@ -66,12 +68,14 @@ const TMDB_PROVIDERS = {
   },
 };
 
+const loadPosters = async (tmdbId: number, mediaType: 'movie' | 'tv') => (await getPostersForMediaItem(tmdbId, mediaType)).images;
+
 // One row per loader: where it keeps its value, how long the value lives, and
 // what it makes of a TMDb answer.
 const LOADERS = [
   {
     name:           'getPostersForMediaItem',
-    load:           getPostersForMediaItem,
+    load:           loadPosters,
     askTmdb:        vi.mocked(fetchMediaImages),
     jsonColumn:     'postersJson',
     syncedAtColumn: 'postersSyncedAt',
@@ -190,11 +194,12 @@ describe.each(LOADERS)('$name', ({
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('no answer from TMDb in time: thrown on, a stale row keeps its value and its date', async () => {
+  it('no answer from TMDb in time: a stale row is served, and keeps its value and its date', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     findUnique.mockResolvedValue(rowWith(cached, daysAgo(staleDays)));
     askTmdb.mockRejectedValue(new TmdbTimeoutError(15_000, '/movie/550'));
 
-    await expect(load(550, 'movie')).rejects.toBeInstanceOf(TmdbTimeoutError);
+    expect(await load(550, 'movie')).toEqual(cached);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -264,7 +269,7 @@ describe('getPostersForMediaItem - posters only', () => {
 
     const out = await getPostersForMediaItem(550, 'movie');
 
-    expect(out).toEqual([]);
+    expect(out).toEqual({ images: [], outOfDate: false });
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ postersJson: [] }),
@@ -317,7 +322,7 @@ describe.each([
     findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
     tmdbAnswers(answer);
 
-    expect(await load(550, 'movie')).toEqual(STORED);
+    expect(await load(550, 'movie')).toEqual({ images: STORED, outOfDate: true });
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -325,7 +330,7 @@ describe.each([
     findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
     vi.mocked(fetchMediaImages).mockRejectedValue(new SyntaxError('Unexpected token <'));
 
-    expect(await load(550, 'movie')).toEqual(STORED);
+    expect(await load(550, 'movie')).toEqual({ images: STORED, outOfDate: true });
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -333,7 +338,7 @@ describe.each([
     findUnique.mockResolvedValue(rowWith([], daysAgo(160)));
     tmdbAnswers({ id: 550 });
 
-    expect(await load(550, 'movie')).toEqual([]);
+    expect(await load(550, 'movie')).toEqual({ images: [], outOfDate: true });
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -352,7 +357,7 @@ describe.each([
     findUnique.mockResolvedValue(rowWith(STORED, daysAgo(160)));
     tmdbAnswers({ id: 550, [list]: [] });
 
-    expect(await load(550, 'movie')).toEqual([]);
+    expect(await load(550, 'movie')).toEqual({ images: [], outOfDate: false });
     expect(update.mock.calls[0][0].data).toEqual({ [jsonColumn]: [], [syncedAtColumn]: expect.any(Date) });
   });
 });

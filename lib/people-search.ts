@@ -11,6 +11,7 @@ import { dropAdultTitles, isMarkedAdult, PERSON_IS_VISIBLE, readPersonMarks } fr
 import { isCreditsStale } from '@/lib/person-cache';
 import { prisma } from '@/lib/prisma';
 import { searchPerson } from '@/lib/tmdb';
+import { UnreadableTmdbAnswerError } from '@/lib/tmdb-answer';
 import type { TmdbListItem, TmdbPersonListItem } from '@/types/tmdb';
 
 const MAX_RESULTS = 20;
@@ -58,7 +59,9 @@ export type TmdbPersonHit = TmdbPersonListItem & { id: number; name: string; kno
  */
 export async function searchTmdbPeople(query: string): Promise<TmdbPersonHit[]> {
   const data = await searchPerson(query, { includeAdult: true });
-  const people = (data?.results ?? []).filter(
+  // Without a list the answer does not say that there is nobody.
+  if (!Array.isArray(data?.results)) throw new UnreadableTmdbAnswerError('TMDb answer cannot be read: people search');
+  const people = data.results.filter(
     (p): p is TmdbPersonListItem & { id: number; name: string } =>
       p && typeof p.id === 'number' && typeof p.name === 'string',
   );

@@ -45,6 +45,9 @@ const EMPTY_LIBRARY_STATUS: LibraryStatus = {
 // Stable response shape for the People page, regardless of DB hit / TMDB fallback.
 type PersonResponse = {
   source: 'db' | 'tmdb';
+  // TMDb was needed and could not tell: this is what is stored, and the details
+  // or a part of the works may be missing.
+  incomplete?: true;
   person: {
     tmdbPersonId: number;
     name: string;
@@ -382,7 +385,8 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       // Blocks on a refresh and reads the row again, so the response has fresh
       // details AND credits (written atomically). refreshPersonCache dedups
       // concurrent openings. If it failed (TMDB unavailable), the row keeps
-      // what is stored. At most once in a request.
+      // what is stored. At most once in a request, and TMDb is not asked again
+      // after it: it has just answered, or just failed.
       let row = cached;
       let refreshAwaited = false;
       const awaitRefresh = async () => {
@@ -408,7 +412,8 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         await awaitRefresh();
         hidden = await isPersonHidden(row);
       }
-      if (hidden) {
+      // The date: the refresh above has just heard that there is no such person.
+      if (hidden || row.tmdbDeletedAt) {
         return NextResponse.json({ error: 'Person not found' }, { status: 404 });
       }
 
@@ -421,29 +426,38 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       const creditsKnown = row.creditsSyncedAt != null;
 
       let credits: MarkedCredits;
+      let incomplete = false;
 
-      if (creditsKnown && hasDbCredits) {
+      if (refreshAwaited || (creditsKnown && hasDbCredits)) {
         // Serve cached credits (per spec: aged-but-present → cache + bg refresh).
         credits = fromDbCredits(row.personCredits);
-        if (isCreditsStale(row)) {
+        // A date is missing only when the refresh above has failed.
+        incomplete = !creditsKnown || row.detailsSyncedAt == null;
+        if (!refreshAwaited && isCreditsStale(row)) {
           refreshInBackground();
         }
       } else {
-        // No stored credits: the prefill wrote only Person, or the refresh
-        // above just failed. Fetch live so the first open shows credits. No
-        // background refresh if one was already awaited in this request, so
-        // an upstream that just refused us is not hit again.
+        // The details are stored, the works are not (an import writes none).
+        // Fetch live so the first open shows credits.
         await beforeTmdb();
-        const live = await getPersonCombinedCredits(tmdbPersonId);
-        assertFilmographyIsFor(tmdbPersonId, live);
-        credits = formatCredits(live);
-        if (!refreshAwaited) {
+        try {
+          const live = await getPersonCombinedCredits(tmdbPersonId);
+          assertFilmographyIsFor(tmdbPersonId, live);
+          credits = formatCredits(live);
           refreshInBackground();
+        } catch (err) {
+          // Only a 404 is an answer. After any other failure what is stored is
+          // shown, and TMDb is not asked again.
+          if (err instanceof TmdbHttpError && err.status === 404) throw err;
+          logError(`Works of person ${tmdbPersonId} not loaded`, err);
+          credits = fromDbCredits(row.personCredits);
+          incomplete = true;
         }
       }
 
       const response: PersonResponse = {
         source: 'db',
+        ...(incomplete && { incomplete }),
         person: fromDbRow(row),
         credits: await attachLibraryStatus(credits, userId),
       };
