@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { rateLimitConfig } from "@/lib/env";
 import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 import { UNAVAILABLE_MESSAGE } from "@/lib/retry-after";
 
 /**
@@ -432,7 +433,7 @@ export async function consumeReturnable(key: RateLimitKey, limit: number, window
             // A store that does not answer has said so itself (one line
             // per outage). The request stays counted; nothing is retried.
             if (!(err instanceof RateLimitUnavailableError)) {
-                console.error(`[rate-limit] a request could not be given back (${storeErrorKind(err)}); it stays counted`);
+                logError("[rate-limit] a request could not be given back and stays counted", err);
             }
             return "not_given_back";
         }

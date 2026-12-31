@@ -738,7 +738,7 @@ describe("issueEmailSignIn - the same work for an address with an account and on
 
         await issueEmailSignIn(EMAIL);
 
-        expect(log.mock.calls).toEqual([["[email-signin] stale-row sweep failed:", "PrismaClientValidationError"]]);
+        expect(log.mock.calls).toEqual([["[email-signin] stale-row sweep failed: PrismaClientValidationError - Prisma refuses the arguments of a query; query emailSignIn.deleteMany"]]);
         log.mockRestore();
     });
 });

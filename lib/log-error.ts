@@ -1,38 +1,6 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { errorKind, isError, readField } from "@/lib/error-kind";
+import { errorDetails } from "@/lib/error-details";
+import { readField } from "@/lib/error-kind";
 import { settingErrorText } from "@/lib/setting-error";
-
-const MAX_POSITIONS = 3;
-
-/**
- * Where in the built app the error arose, the nearest place first: the file
- * inside `.next`, the line and the column. A stack is text that anybody can
- * write, and it begins with the message: only what follows the message counts,
- * and only a file that the build really has.
- */
-function positionsOf(err: unknown): string[] {
-    const stack = readField(err, "stack");
-    const message = readField(err, "message");
-    if (typeof stack !== "string" || typeof message !== "string") return [];
-    const start = stack.indexOf(message);
-    if (start < 0) return [];
-
-    const build = path.join(/* turbopackIgnore: true */ process.cwd(), ".next");
-    const found: string[] = [];
-    for (const frame of stack.slice(start + message.length).split("\n")) {
-        const [, file, position] = /^\s+at (?:.*? \()?(.+):(\d{1,7}:\d{1,7})\)?$/.exec(frame) ?? [];
-        if (!file || !path.isAbsolute(file)) continue;
-        const inside = path.relative(build, file);
-        if (inside.startsWith("..") || path.isAbsolute(inside)) continue;
-        // The chunks of the libraries and of the bundler's own runtime.
-        if (/^(?:node_modules_|\[turbopack\])/.test(path.basename(inside))) continue;
-        if (!existsSync(/* turbopackIgnore: true */ file)) continue;
-        found.push(`.next/${inside.split(path.sep).join("/")}:${position}`);
-        if (found.length === MAX_POSITIONS) break;
-    }
-    return found;
-}
 
 /** The code under which Next.js shows an error on the page: a hash, digits only. */
 export function errorDigest(err: unknown): string | null {
@@ -40,12 +8,15 @@ export function errorDigest(err: unknown): string | null {
     return typeof digest === "string" && /^\d{1,10}$/.test(digest) ? digest : null;
 }
 
-/** What kind of error, what kind its cause was, and the places in our build. */
+/** Everything that may be shown of an error, in one line. */
 function describe(err: unknown): string {
-    const cause = readField(err, "cause");
-    const kinds = isError(cause) ? `${errorKind(err)} < ${errorKind(cause)}` : errorKind(err);
-    const positions = positionsOf(err);
-    return positions.length ? `${kinds} (${positions.join(", ")})` : kinds;
+    const { kind, description, query, stack } = errorDetails(err);
+    return [
+        kind,
+        description && ` - ${description}`,
+        query && `; query ${query}`,
+        stack.length > 0 && ` (${stack.join(", ")})`,
+    ].filter(Boolean).join("");
 }
 
 /**

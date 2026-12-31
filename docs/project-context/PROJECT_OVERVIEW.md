@@ -109,6 +109,13 @@ an account may ask TMDb: `API_FLOW.md`, "Asking TMDb". Mail
 (the sign-in code, the account-deletion link) leaves through SMTP in
 `lib/mailer.ts` and never without TLS.
 
+## Errors and the log
+
+For a failure on the server the app writes a line into the log: what kind of error
+it was, what that means and where in our source it arose, without the text of the
+error. The same line has the code that the page of an error showed:
+`docs/MONITORING.md`.
+
 ## The interface
 
 - **Library status** of a title is kept in one client store and

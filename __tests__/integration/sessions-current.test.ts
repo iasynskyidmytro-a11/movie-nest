@@ -84,7 +84,7 @@ describe("DELETE /api/account/sessions/current - it could not be confirmed", () 
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
-        expect(errors.mock.calls).toEqual([["[sessions] the end of the current session could not be confirmed (Error (timed out))"]]);
+        expect(errors.mock.calls).toEqual([["[sessions] the end of the current session could not be confirmed: SessionStoreUnavailableError < Error - timed out: no answer from the database"]]);
     });
 
     it.each(["unavailable", "valid-but-delete-fails"])("%s: the answer does not touch the cookie", async (kind) => {

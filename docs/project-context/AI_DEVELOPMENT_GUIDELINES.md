@@ -223,9 +223,12 @@ Don't hardcode values the project already centralizes:
 **Confirmation required** for new environment variables (must be added
 to `lib/env.ts` with validation + production-required classification).
 The one agreed exception is `NEXT_DIST_DIR`: a technical setting of the
-build, its folder, that `next.config.js` alone reads and only the browser
-tests set. The app never reads it, so it is not in `lib/env.ts`. Where it is
-set, the build and the start of the server need the same value.
+build, its folder, that only the browser tests set, so it is not in
+`lib/env.ts`. `next.config.js` and `server.js` read it, and in the app
+`lib/app-version.ts` alone, for the number of the build. Where it is set, the
+build and the start of the server need the same value, and the folder has to
+lie inside `.next`: `lib/source-position.ts` looks for the code of an error
+there and nowhere else.
 
 **Mention in report** for new dependencies (check if equivalent already
 exists; explain bundle/runtime impact). Don't replace existing

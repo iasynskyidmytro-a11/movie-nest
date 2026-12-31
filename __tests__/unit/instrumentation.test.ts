@@ -9,7 +9,7 @@ import { SettingError } from "@/lib/setting-error";
 // checked (a wrong one makes the hook fail - Next.js then serves nothing), and the periodic cleanup of
 // expired counters is started - once per process.
 
-const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn(), mailDailyLimit: vi.fn(() => 100), LANDING_IMAGES: "", GUIDE_IMAGES: "" }));
+const env = vi.hoisted(() => ({ rateLimitConfig: vi.fn(), mailDailyLimit: vi.fn(() => 100), appCommit: vi.fn((): string | null | undefined => "0123abc"), LANDING_IMAGES: "", GUIDE_IMAGES: "" }));
 vi.mock("@/lib/env", () => env);
 
 const limiter = vi.hoisted(() => ({ startRateLimitCleanup: vi.fn(() => true) }));
@@ -32,9 +32,13 @@ async function register(vars: { NEXT_RUNTIME?: string; NEXT_PHASE?: string; NODE
 const NOT_DEVELOPMENT = [undefined, "test", "production"];
 
 const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+const said = vi.spyOn(console, "log").mockImplementation(() => {});
 
 beforeEach(() => {
     warnings.mockClear();
+    said.mockClear();
+    env.appCommit.mockReset();
+    env.appCommit.mockReturnValue("0123abc");
     env.rateLimitConfig.mockReset();
     env.rateLimitConfig.mockReturnValue({ store: "memory", keySecret: null });
     env.mailDailyLimit.mockReset();
@@ -69,6 +73,22 @@ describe("register() - a server that starts", () => {
             [expect.stringContaining("LANDING_IMAGES has none of them")],
             [expect.stringContaining("GUIDE_IMAGES has none of them")],
         ]);
+        expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
+    });
+
+    it("the version is named once", async () => {
+        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" });
+
+        expect(said.mock.calls).toEqual([["[server] version: commit 0123abc"]]);
+    });
+
+    it("a wrong version is no reason to serve nothing: the log says that it is left out", async () => {
+        env.appCommit.mockReturnValue(null);
+
+        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" });
+
+        expect(warnings.mock.calls.flat().filter((line) => String(line).includes("APP_COMMIT"))).toHaveLength(1);
+        expect(said.mock.calls).toEqual([[expect.stringMatching(/^\[server\] version: (?:build [\w-]+|unknown)$/)]]);
         expect(limiter.startRateLimitCleanup).toHaveBeenCalledTimes(1);
     });
 
@@ -138,7 +158,7 @@ describe("register() - what Next.js is given to print when the start fails", () 
         const thrown = await start(mode);
 
         expect(thrown).toBeInstanceOf(Error);
-        expect(inspect(thrown)).toMatch(/^\[?Error: Error ECONNREFUSED < TypeError\]?$/);
+        expect(inspect(thrown)).toMatch(/^\[?Error: Error ECONNREFUSED < TypeError - the connection was refused\]?$/);
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
     });
 
@@ -159,6 +179,7 @@ describe("register() - where nothing of the limiter may run", () => {
         expect(clientIp.checkClientIpSetup).not.toHaveBeenCalled();
         expect(clientIp.startedThroughServer).not.toHaveBeenCalled();
         expect(warnings).not.toHaveBeenCalled();
+        expect(said).not.toHaveBeenCalled();
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
     });
 
@@ -187,7 +208,7 @@ describe("onRequestError() - an error that our code did not catch", () => {
     }
 
     it.each(NOT_DEVELOPMENT)("NODE_ENV %s, one line: the method, the pattern of the route, the code the page shows and the kind of the error", async (mode) => {
-        expect(await report(FAKE, { vars: { NODE_ENV: mode } })).toEqual([["[request] GET /api/item/[id] failed (route, digest 1234567): PrismaClientKnownRequestError P2010 42P01"]]);
+        expect(await report(FAKE, { vars: { NODE_ENV: mode } })).toEqual([["[request] GET /api/item/[id] failed (route, digest 1234567): PrismaClientKnownRequestError P2010 42P01 - a table is missing: a migration may not have been applied"]]);
     });
 
     it("a digest or a method that is not one is left out", async () => {

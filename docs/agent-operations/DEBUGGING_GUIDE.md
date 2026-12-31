@@ -136,17 +136,17 @@
   point.
 - **Google sign-in ends with "Temporarily unavailable"** - a check of ours
   failed with an error. Look for `[auth] Google sign-in could not be
-  checked (...)` in the server log; the brackets hold the class and code of
-  the error.
+  checked: ...` in the server log; the class and code of the error follow.
 - **Google sign-in ends with "An authentication error occurred"** - a step
   of NextAuth itself failed, its own first question to the database
-  included. Look for `[next-auth][error][...]`: the class and code of the
-  error follow, `(timed out)` when the session registry got no answer, and
-  the OAuth name of a refusal when there is one. After `OAuthCallbackError`
-  the name is Google's answer to the app (`invalid_client`: a wrong client
-  id or secret). After a plain `Error` it comes from the address the browser
-  came back with (`access_denied`: cancelled by the person); anybody can
-  open such an address, so on its own it proves nothing.
+  included. Look for `[next-auth][error][...]`: the OAuth name of a refusal
+  follows when there is one, then the class and code of the error, with
+  `timed out` when the session registry got no answer. Before
+  `OAuthCallbackError` the name is Google's answer to the app
+  (`invalid_client`: a wrong client id or secret). Before a plain `Error` it
+  comes from the address the browser came back with (`access_denied`:
+  cancelled by the person); anybody can open such an address, so on its own
+  it proves nothing.
 - **Google account not linked after the code** - linking is best effort
   (`lib/auth/google-pending.ts → linkPendingGoogleAccount`). It is
   skipped when the pending token is older than 15 minutes, belongs to
@@ -201,7 +201,7 @@
   503 or did not answer. Nothing was cleared on purpose, and whether the
   session ended is not known - the database may carry the request out
   late. Repeating the log out settles it either way. The line `[sessions]
-  the end of ... could not be confirmed (...)` in the server log has the
+  the end of ... could not be confirmed: ...` in the server log has the
   class and code of the error.
 - **"We couldn't confirm whether ... was signed out" in Settings →
   Security** - the request to end a session got a `503` or no answer;
@@ -222,7 +222,7 @@
   entry of a list is named by its number. The same reason is repeated for
   every request. A class and a code in its place, such as `Error
   ECONNREFUSED`, is a failure that is not a setting: start the app in
-  development ("The log has only the class and the code of an error" below).
+  development ("The log does not have the text of an error" below).
 - **`[server] could not start: ...`, and the process ends** - an option of
   the command or `PORT` is wrong. An unknown option is named by its place
   in the command, not repeated. `there is no production build`: run
@@ -232,13 +232,15 @@
   `the interface named by ... is not one of this computer`: correct
   `LISTEN_HOST` or `-H`, or leave it out to listen on all interfaces.
 - **`[request] GET /api/... failed (...): ...` in the log of production** -
-  an error of a route or a page that our code did not catch. The line has
-  the pattern of the route, the class and the code of the error, those of
-  its cause after `<`, and the places in the built files, the nearest
-  first. `digest` is the code that the page showed to the person. The text
-  of the error is left out on purpose, because values of a query can be in
-  it: repeat the request in development ("The log has only the class and the
-  code of an error" below).
+  an error of a route or a page that our code did not catch. `digest` is the
+  code that the page showed to the person. What the parts of the line say and
+  how exact a place is: `docs/MONITORING.md`. The text of the error is left out
+  on purpose, because values of a query can be in it: repeat the request in
+  development ("The log does not have the text of an error" below).
+  - Read the places in the code of the version that runs, which the line
+    `[server] version: ...` at the start of the server names.
+  - `.next/server/...` in place of a file of ours: the source map of that
+    file is missing or cannot be read. Build again, and copy `.next` whole.
 - **`[server] a GET request for a page was answered with 500` and no line before it** -
   the failure came before any code of a route ran, for example a file is
   missing from the build. Build again. After another line about the same
@@ -252,8 +254,8 @@
   `the account is still there`: nothing was deleted. `its transaction has
   no known end`: the account is gone, and PostgreSQL cannot say whether
   this request deleted it. `the database could not be asked`: neither is
-  known. The brackets hold the class and code of the error that the
-  deletion ended with.
+  known. The class and code of the error that the deletion ended with
+  follow.
   - Confirming again shows the outcome only once the database answers
     again; while the failure lasts, it can end the same way.
   - A `401` to that does not prove a deletion on its own: a session that
@@ -291,9 +293,11 @@
 
 Procedures for the local database: `DATABASE_LOCAL.md`.
 
-- **The log has only the class and the code of an error** - that is what
-  `logError` prints unless `NODE_ENV` is exactly `development`, so also in a
-  script run by hand, for which nothing sets `NODE_ENV`. The whole error can
+- **The log does not have the text of an error** - its class and code, what
+  they mean, the query and the places in the source are what `logError` prints
+  unless `NODE_ENV` is exactly `development`, so also in a
+  script run by hand, for which nothing sets `NODE_ENV`. A message that Next.js or
+  a library prints itself is as they wrote it. The whole error can
   hold the address of the database, values of a query and data of people. It
   is printed in a safe local environment only: your own computer, the local
   database, an output that goes nowhere else. Read it before you hand a part

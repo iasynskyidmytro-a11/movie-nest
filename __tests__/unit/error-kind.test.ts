@@ -50,6 +50,7 @@ describe("errorKind", () => {
         ["the code of a failed connection", "x", { name: "PrismaClientInitializationError", errorCode: "P1001" }, "PrismaClientInitializationError P1001"],
         ["the same, when only the text has it", "Can't reach database server at `db.internal.example:5432`", { name: "PrismaClientInitializationError" }, "PrismaClientInitializationError P1001"],
         ["refused credentials", "Authentication failed against database server, the provided database credentials for `app` are not valid.", { name: "PrismaClientInitializationError" }, "PrismaClientInitializationError P1000"],
+        ["a database that is not there", "\nInvalid `prisma.user.count()` invocation:\n\n\nDatabase `FAKE` does not exist", { name: "PrismaClientInitializationError" }, "PrismaClientInitializationError P1003"],
         ["the state of a raw query", "x", { name: "PrismaClientKnownRequestError", code: "P2010", meta: { code: "42P01", message: "person@example.com" } }, "PrismaClientKnownRequestError P2010 42P01"],
         ["the state of any other query", 'QueryError(PostgresError { code: "57014", message: "person@example.com", severity: "ERROR" })', { name: "PrismaClientUnknownRequestError" }, "PrismaClientUnknownRequestError 57014"],
         ["the status of an answer of TMDb", "x", { name: "TmdbHttpError", status: 503 }, "TmdbHttpError 503"],

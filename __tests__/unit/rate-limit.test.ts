@@ -726,7 +726,7 @@ describe("rate limit - a give-back when the store does not answer, or cannot giv
 
         expect(await giveBack!()).toBe("not_given_back");
         const said = log.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
-        expect(said).toBe("[rate-limit] a request could not be given back (TypeError); it stays counted");
+        expect(said).toBe("[rate-limit] a request could not be given back and stays counted: TypeError");
         expect(said).not.toContain("person@example.com");
     });
 

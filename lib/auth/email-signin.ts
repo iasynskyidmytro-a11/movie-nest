@@ -7,7 +7,7 @@ import { readEmailAddress } from "@/lib/email-address";
 import { normalizeEmail } from "@/lib/utils";
 import { reserveEmail, type MailReservation } from "@/lib/mail-budget";
 import { describeMailFailure, type MailFailure } from "@/lib/mailer";
-import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 
 /**
  * Passwordless sign-in by email: a 6-digit code and a link, both delivered
@@ -129,8 +129,7 @@ export async function issueEmailSignIn(rawEmail: string): Promise<IssueResult> {
             where: { expiresAt: { lt: new Date(now.getTime() - STALE_ROW_MS) } },
         });
     } catch (err) {
-        // The kind of the error only: its message can carry the query.
-        console.error("[email-signin] stale-row sweep failed:", errorKind(err));
+        logError("[email-signin] stale-row sweep failed", err);
     }
 
     // Start a new counting window if the old one has run out…

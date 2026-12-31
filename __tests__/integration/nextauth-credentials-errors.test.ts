@@ -356,7 +356,7 @@ describe("the sign-in cannot be checked: refused, and nothing of the inside leav
         await attempt({ email: EMAIL, code: CODE });
 
         const said = logText();
-        expect(said).toContain("[auth] email sign-in could not be checked (PrismaClientInitializationError P1001)");
+        expect(said).toContain("[auth] email sign-in could not be checked: PrismaClientInitializationError P1001");
         for (const inside of ["db.internal.example", "5432", "SELECT", "EmailSignIn", EMAIL, CODE, CLIENT_IP]) {
             expect(said).not.toContain(inside);
         }
@@ -422,8 +422,8 @@ describe("the return from Google, through NextAuth's own handler", () => {
         expect(answer.url).toBe("/login?error=SignInUnavailable");
         expect(sessionCookieSet(answer)).toBe(false);
         expect(createSession).not.toHaveBeenCalled();
-        // The log names the kind of the failure and nothing of its text.
-        expect(logText()).toBe("[auth] Google sign-in could not be checked (PrismaClientInitializationError P1001)");
+        // The log names the kind of the failure and the call, and nothing else of its text.
+        expect(logText()).toBe("[auth] Google sign-in could not be checked: PrismaClientInitializationError P1001 - the database server cannot be reached; query emailSignIn.updateMany");
     });
 
     it("the database is down from the first question on, which NextAuth asks itself: its own fixed name, and only the kind in the log", async () => {
@@ -433,7 +433,7 @@ describe("the return from Google, through NextAuth's own handler", () => {
 
         expect(answer.error).toBe("Callback");
         expectNothingInternal(answer);
-        expect(logText()).toContain("[next-auth][error][adapter_error_getUserByAccount] PrismaClientInitializationError P1001");
+        expect(logText()).toContain("[next-auth][error][adapter_error_getUserByAccount]: PrismaClientInitializationError P1001");
         for (const inside of ["db.internal.example", "5432", "SELECT", "email-signin.ts"]) expect(logText()).not.toContain(inside);
     });
 });

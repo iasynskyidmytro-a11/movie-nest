@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readEmailAddress } from "@/lib/email-address";
 import { emailLimitKey } from "@/lib/email-limit-key";
-import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 import {
     consume,
     consumeReturnable,
@@ -251,8 +251,7 @@ export async function POST(request: Request) {
     } catch (err) {
         // The per-address limit could not be checked: nothing was sent.
         if (err instanceof RateLimitUnavailableError) return unavailable();
-        // The kind of the error only: its message can carry the address.
-        console.error("Email sign-in request error:", errorKind(err));
+        logError("Email sign-in request error", err);
         return NextResponse.json({ error: "Server error. Please try again later." }, { status: 500 });
     }
 }

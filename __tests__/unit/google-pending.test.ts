@@ -150,7 +150,7 @@ describe("linkPendingGoogleAccount", () => {
 
         expect(outcome).toBe("ignored");
         // The kind of the error: its text can name the database's address.
-        expect(error.mock.calls).toEqual([["[google-pending] could not link the Google account:", "Error P1001"]]);
+        expect(error.mock.calls).toEqual([["[google-pending] could not link the Google account: Error P1001 - the database server cannot be reached"]]);
         error.mockRestore();
     });
 });

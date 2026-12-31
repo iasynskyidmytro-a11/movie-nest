@@ -290,7 +290,7 @@ describe("email-code provider - when the sign-in cannot be checked", () => {
         expect(allow).not.toHaveBeenCalled();
         expect(redeemEmailSignInByCode).not.toHaveBeenCalled();
         const said = logged.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n");
-        expect(said).toContain("[auth] email sign-in could not be checked (ClientAddressUnavailableError)");
+        expect(said).toContain("[auth] email sign-in could not be checked: ClientAddressUnavailableError");
     });
 
     it("headers a client can send do not decide whose limit is counted - only the address of the connection does", async () => {
@@ -973,11 +973,11 @@ describe("logger", () => {
         logError("OAUTH_CALLBACK_ERROR", { error: failure("OAuthCallbackError", "state mismatch, expected abc, got def"), providerId: "google" });
 
         expect(error.mock.calls).toEqual([
-            ["[next-auth][error][JWT_SESSION_ERROR]", "JWEDecryptionFailed"],
-            ["[next-auth][error][SIGN_OUT_EVENT_ERROR]", "PrismaClientKnownRequestError P1001"],
-            ["[next-auth][error][OAUTH_CALLBACK_HANDLER_ERROR]", "Error (timed out)"],
-            ["[next-auth][error][OAUTH_CALLBACK_ERROR]", "OAuthCallbackError invalid_client"],
-            ["[next-auth][error][OAUTH_CALLBACK_ERROR]", "OAuthCallbackError"],
+            ["[next-auth][error][JWT_SESSION_ERROR]: JWEDecryptionFailed"],
+            ["[next-auth][error][SIGN_OUT_EVENT_ERROR]: SessionStoreUnavailableError < PrismaClientKnownRequestError P1001 - the database server cannot be reached"],
+            ["[next-auth][error][OAUTH_CALLBACK_HANDLER_ERROR]: SessionStoreUnavailableError < Error - timed out: no answer from the database"],
+            ["[next-auth][error][OAUTH_CALLBACK_ERROR] invalid_client: OAuthCallbackError"],
+            ["[next-auth][error][OAUTH_CALLBACK_ERROR]: OAuthCallbackError"],
         ]);
         error.mockRestore();
     });

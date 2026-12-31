@@ -56,6 +56,18 @@ export const LANDING_IMAGES = process.env.LANDING_IMAGES ?? "";
 // The same for the User Guide: lib/guide-images.ts.
 export const GUIDE_IMAGES = process.env.GUIDE_IMAGES ?? "";
 
+// ── The version that runs (optional, in production too) ────────────────────
+/**
+ * The commit that `APP_COMMIT` names: undefined when it is not set, null when it
+ * is no id of a commit. A wrong one stops nothing: it only says which code runs
+ * (`lib/app-version.ts`), and the log says that it was left out.
+ */
+export function appCommit(env: Record<string, string | undefined> = process.env): string | null | undefined {
+    const raw = env.APP_COMMIT?.trim();
+    if (!raw) return undefined;
+    return /^[0-9a-f]{7,40}$/i.test(raw) ? raw.toLowerCase() : null;
+}
+
 // ── Rate limiter ───────────────────────────────────────────────────────────
 //
 // Read by a function, NOT at import: `next build` loads this file (with

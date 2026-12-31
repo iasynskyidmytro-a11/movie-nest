@@ -44,7 +44,7 @@ import { prisma } from "@/lib/prisma";
 /** Calls whose result is a kind or a code whatever they are given, and the files that declare them. */
 const KINDS: Record<string, string[]> = {
     "errorKind(err)": ["lib/error-kind.ts", "server.js"],
-    "storeErrorKind(err)": ["lib/auth/sessions.ts", "lib/rate-limit.ts"],
+    "storeErrorKind(err)": ["lib/rate-limit.ts"],
     "describeMailFailure(err).text": ["lib/mailer.ts"],
 };
 
@@ -70,11 +70,13 @@ const IN_FILE: Record<string, string[]> = {
     "instrumentation.ts": [
         // Names of images, written in the code.
         "missingImages", "missingInGuide",
+        // The id of a commit or the number of the build, in a closed form: `app-version.test.ts`.
+        "version",
         // One of METHODS, the pattern of the route, its kind, a number.
         "method", "context.routePath", "context.routeType", 'digest ? `, digest ${digest}` : ""', "digest",
     ],
-    // The code of NextAuth, a word of OAUTH_REFUSAL, `storeErrorKind`.
-    "lib/auth.ts": ["code", "refusal ? `${kind} ${refusal}` : kind", "kind", "refusal"],
+    // The code of NextAuth, a word of OAUTH_REFUSAL.
+    "lib/auth.ts": ["code", 'refusal ? ` ${refusal}` : ""', "refusal"],
     "lib/auth/email-signin.ts": [
         // The text of `describeMailFailure`.
         "failure.text",
@@ -372,7 +374,7 @@ describe("the log when something fails", () => {
         const result = await searchWhile(async () => new Response(page));
 
         expect(result).toEqual({ source: "db", results: [], incomplete: true });
-        expect(lines).toEqual(["[searchWithFallback] TMDB fallback failed: SyntaxError"]);
+        expect(lines).toEqual(["[searchWithFallback] TMDB fallback failed: SyntaxError - a text is not JSON"]);
     });
 
     it("TMDb refuses: the lines name the path and the status, not what was searched for", async () => {
@@ -382,14 +384,14 @@ describe("the log when something fails", () => {
             "[tmdbFetch] 503 on /search/multi - retry 1/3 after 1000ms",
             "[tmdbFetch] 503 on /search/multi - retry 2/3 after 2000ms",
             "[tmdbFetch] 503 on /search/multi - retry 3/3 after 4000ms",
-            "[searchWithFallback] TMDB fallback failed: TmdbHttpError 503",
+            "[searchWithFallback] TMDB fallback failed: TmdbHttpError 503 - TMDb has a failure of its own",
         ]);
     });
 
     it("the network fails: the code of the cause, not the address in its text", async () => {
         await searchWhile(async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED FAKE_ADDRESS:443"), { code: "ECONNREFUSED" }) }); });
 
-        expect(lines.at(-1)).toBe("[searchWithFallback] TMDB fallback failed: TypeError < Error ECONNREFUSED");
+        expect(lines.at(-1)).toBe("[searchWithFallback] TMDB fallback failed: TypeError < Error ECONNREFUSED - a request to another server failed: the connection was refused");
     });
 
     it("the token of TMDb is missing: the line names the variable", async () => {
@@ -424,7 +426,7 @@ describe("the log when something fails", () => {
         expect((await ask("12FAKE_SECRET")).status).toBe(502);
         for (const id of ["FAKE_SECRET", "-1", "0", ""]) expect((await ask(id)).status).toBe(400);
 
-        expect(lines).toEqual([`${where}: PrismaClientInitializationError P1001`]);
+        expect(lines).toEqual([`${where}: PrismaClientInitializationError P1001 - the database server cannot be reached`]);
     });
 
     it.each([
@@ -452,12 +454,12 @@ describe("the log when something fails", () => {
         await syncPeopleCreditsForMediaItem({ tmdbId: 12, mediaType, title: "FAKE_TITLE" } as never, details(people) as never);
 
         expect(lines).toEqual([
-            `[syncPeople] person 7 of ${mediaType}/12 not stored: PrismaClientKnownRequestError P2024`,
-            `[syncPeople] credit of person 8 in ${mediaType}/12 not stored: PrismaClientKnownRequestError P2024`,
+            `[syncPeople] person 7 of ${mediaType}/12 not stored: PrismaClientKnownRequestError P2024 - no connection of the pool became free in time`,
+            `[syncPeople] credit of person 8 in ${mediaType}/12 not stored: PrismaClientKnownRequestError P2024 - no connection of the pool became free in time`,
         ]);
     });
 
-    it("a query of a route fails: the class and the codes, not the values of the query; the answer stays what it was", async () => {
+    it("a query of a route fails: the class, the codes and the call, not the values of the query; the answer stays what it was", async () => {
         signedInAs("FAKE_USER");
         vi.mocked(prisma.userMedia.findMany).mockRejectedValue(Object.assign(
             new Error('Invalid `prisma.userMedia.findMany()` invocation: { where: { userId: "FAKE_USER" } } at `FAKE_HOST:5432`'),
@@ -467,6 +469,6 @@ describe("the log when something fails", () => {
         const res = await getLibrary(jsonRequest("GET", "/api/movies?q=FAKE"));
 
         expect([res.status, await res.json()]).toEqual([500, []]);
-        expect(lines).toEqual(["Failed to fetch library: PrismaClientKnownRequestError P2010 57014"]);
+        expect(lines).toEqual(["Failed to fetch library: PrismaClientKnownRequestError P2010 57014 - PostgreSQL cancelled the statement, usually at its time limit; query userMedia.findMany"]);
     });
 });

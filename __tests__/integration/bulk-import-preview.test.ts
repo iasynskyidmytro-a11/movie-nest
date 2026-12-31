@@ -309,9 +309,9 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
   });
 
   it.each([
-    ['the TMDB search', 'TmdbHttpError 503', () =>
+    ['the TMDB search', 'TmdbHttpError 503 - TMDb has a failure of its own', () =>
       vi.mocked(searchMovieByTitle).mockRejectedValueOnce(new TmdbHttpError(503, '/search/movie'))],
-    ['the database', 'PrismaClientInitializationError P1001', () =>
+    ['the database', 'PrismaClientInitializationError P1001 - the database server cannot be reached', () =>
       vi.mocked(findMovieByTitleYear).mockRejectedValueOnce(
         Object.assign(new Error("Can't reach database server at `db.internal.example:5432`"), {
           name: 'PrismaClientInitializationError',
@@ -329,7 +329,7 @@ describe('POST /api/movies/bulk-import/preview — TMDB fallback flow', () => {
     expect(res.status).toBe(200);
     expect(events[0].data).toEqual({ index: 0, status: 'failed', error: 'Could not check this title.' });
     // The reason is for the server's log, by its kind.
-    expect(logged.mock.calls).toEqual([['[bulk-import-preview] title not checked:', kind]]);
+    expect(logged.mock.calls).toEqual([[`[bulk-import-preview] title not checked: ${kind}`]]);
     logged.mockRestore();
     expect(events[events.length - 1]).toMatchObject({
       event: 'done',

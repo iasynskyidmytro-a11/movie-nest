@@ -527,9 +527,9 @@ describe("POST /api/account/delete - the transaction ends in an error", () => {
     const SILENT   = Object.assign(new Error("Can't reach database server at db.internal.example"), { name: "PrismaClientInitializationError" });
     const FAILED   = { status: 500, body: { error: "Deletion failed" } };
     const NO_ONE   = { status: 401, body: { error: "Unauthorized" } };
-    const there     = (kind: string) => [`[account/delete] a deletion is not confirmed: the account is still there (${kind})`];
-    const noEnd     = ["[account/delete] a deletion is not confirmed: its transaction has no known end (PrismaClientUnknownRequestError)"];
-    const notAsked  = ["[account/delete] a deletion is not confirmed: the database could not be asked (PrismaClientUnknownRequestError)"];
+    const there     = (kind: string) => [`[account/delete] a deletion is not confirmed: the account is still there: ${kind}`];
+    const noEnd     = ["[account/delete] a deletion is not confirmed: its transaction has no known end: PrismaClientUnknownRequestError"];
+    const notAsked  = ["[account/delete] a deletion is not confirmed: the database could not be asked: PrismaClientUnknownRequestError"];
 
     // How far the app's own transaction came before the error.
     const deletedAndLost = () => transactionDeletes(() => Promise.resolve({ id: USER_ID }), LOST);
@@ -563,7 +563,7 @@ describe("POST /api/account/delete - the transaction ends in an error", () => {
         ["the delete was rolled back, another request deleted",            deletedAndLost, "gone",  "aborted",     NO_ONE, [ACCOUNT, TRANSACTION], []],
         // The account is there: nothing was deleted, whoever asks.
         ["the delete was rolled back, the account is there",               deletedAndLost, "there", undefined,     FAILED, [ACCOUNT], there("PrismaClientUnknownRequestError")],
-        ["the transaction never started, the account is there",            neverStarted,   "there", undefined,     FAILED, [ACCOUNT], there("PrismaClientInitializationError P1001")],
+        ["the transaction never started, the account is there",            neverStarted,   "there", undefined,     FAILED, [ACCOUNT], there("PrismaClientInitializationError P1001 - the database server cannot be reached")],
         // Nobody can say who deleted, or whether anything was: never a success.
         ["the account is gone, the transaction is too old to be known",    deletedAndLost, "gone",  null,          FAILED, [ACCOUNT, TRANSACTION], noEnd],
         ["the account is gone, the transaction is said to be in progress", deletedAndLost, "gone",  "in progress", FAILED, [ACCOUNT, TRANSACTION], noEnd],
