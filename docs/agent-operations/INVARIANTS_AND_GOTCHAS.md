@@ -78,17 +78,17 @@
 - **An error is logged by its kind, not by its text, unless `NODE_ENV` is
   `development`** - `logError(where, err)` prints fields that are on a list
   or have a closed form: a new class of error is added to that list, or the
-  log calls it "Error". `where` holds fixed words and values that are safe to
+  log calls it "Error". What the error means is said in a phrase of ours: a text
+  that is read to choose one is never handed on. `where` holds fixed words and values that are safe to
   print, such as the type and the TMDb number of a title or the pattern of a
   route. A value that a line did not have before is added to the list of the
   guard test, under the file it is in and with the reason why it is safe there.
-  Prisma prints no error itself outside development (`createPrismaClient`), and
-  in production Next.js prints nothing of a failed request of a route or a page:
-  `quiet` in `server.js` with `onRequestError` in `instrumentation.ts`.
-  → `lib/error-kind.ts`, `lib/log-error.ts`,
-  `__tests__/integration/server-log-safety.test.ts`;
-  `docs/ARCHITECTURE_DECISIONS.md`, "The log has the kind of an error, not its
-  text"
+  This holds for our own lines, not for what Next.js or a library prints itself.
+  Prisma is set to print no error outside development (`createPrismaClient`), and
+  in production `quiet` in `server.js` keeps Next.js from printing an error of a
+  route or a page that it hands to `onRequestError` in `instrumentation.ts`.
+  → `lib/error-kind.ts`, `lib/error-details.ts`, `lib/log-error.ts`,
+  `__tests__/integration/server-log-safety.test.ts`; `docs/MONITORING.md`
 - **A wrong setting is a `SettingError`, and its text never repeats the value
   that was found** - it is the one error whose text goes into the log, and a
   secret can stand in the wrong variable. It names the variable, the allowed
@@ -269,7 +269,7 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   throws. `authorize` throws `SignInRefusal` with a known name; the
   `signIn` callback throws nothing. → `lib/auth.ts`,
   `__tests__/integration/nextauth-credentials-errors.test.ts`
-- **What NextAuth reports is logged by its kind, never by its text** -
+- **What NextAuth reports is logged without its text outside development** -
   it builds errors out of the query string, so the text can be the
   caller's. `POST /api/auth/_log` is answered and dropped for the same
   reason. → `logger` in `lib/auth.ts`
@@ -289,7 +289,7 @@ sessions"); the public explanation: `docs/authentication-explained.md`.
   link, but a deletion that has happened stands. → `lib/mail-budget.ts`
 - **A mail error is never logged as it is** - the server's answer names
   the recipient. Log `describeMailFailure(err).text`; elsewhere in code
-  that handles addresses, `errorKind(err)`. → `mail-log-safety.test.ts`
+  that handles addresses, `logError(where, err)` with no address in `where`. → `mail-log-safety.test.ts`
 - **Mail never leaves without TLS** - no `ignoreTLS`, no
   `opportunisticTLS`, no `rejectUnauthorized: false`, no variable that
   allows plain text. `allowPlaintextToLoopbackForTests()` is for tests

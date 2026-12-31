@@ -145,7 +145,7 @@ describe("GET /api/account/sessions", () => {
 
         expect(res.status).toBe(503);
         expect(await res.json()).toEqual({ error: "Service temporarily unavailable" });
-        expect(errors.mock.calls).toEqual([["[sessions] the sessions of an account could not be listed (PrismaClientInitializationError P1001)"]]);
+        expect(errors.mock.calls).toEqual([["[sessions] the sessions of an account could not be listed: SessionStoreUnavailableError < PrismaClientInitializationError P1001 - the database server cannot be reached"]]);
     });
 
     it("no answer of this route touches the cookie", async () => {
@@ -253,7 +253,7 @@ describe("DELETE /api/account/sessions/[id]", () => {
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
-        expect(errors.mock.calls).toEqual([["[sessions] the end of a chosen session could not be confirmed (PrismaClientInitializationError P1001)"]]);
+        expect(errors.mock.calls).toEqual([["[sessions] the end of a chosen session could not be confirmed: SessionStoreUnavailableError < PrismaClientInitializationError P1001 - the database server cannot be reached"]]);
     });
 
     it("the route can only DELETE: no GET that would show a session by its id", () => {
@@ -321,7 +321,7 @@ describe("DELETE /api/account/sessions - sign out from all devices", () => {
 
         expect(res.status).toBe(503);
         expect((await res.json()).ok).toBeUndefined();
-        expect(errors.mock.calls).toEqual([["[sessions] the end of all sessions of an account could not be confirmed (PrismaClientInitializationError P1001)"]]);
+        expect(errors.mock.calls).toEqual([["[sessions] the end of all sessions of an account could not be confirmed: SessionStoreUnavailableError < PrismaClientInitializationError P1001 - the database server cannot be reached"]]);
     });
 
     it("the collection can be read and emptied, nothing else", () => {

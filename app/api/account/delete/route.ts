@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { reserveEmail } from "@/lib/mail-budget";
 import { describeMailFailure } from "@/lib/mailer";
 import { RateLimitUnavailableError } from "@/lib/rate-limit";
-import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 import { verifyDeleteToken, type DeleteTokenFailure } from "@/lib/auth/delete-token";
 import { clearSessionCookies } from "@/lib/auth/session-cookie";
 import { readSessionState } from "@/lib/auth/session-state";
@@ -136,7 +136,7 @@ export const POST = noStore(async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
         if (deletion !== "done") {
-            console.error(`[account/delete] a deletion is not confirmed: ${deletion} (${errorKind(err)})`);
+            logError(`[account/delete] a deletion is not confirmed: ${deletion}`, err);
             return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
         }
     }

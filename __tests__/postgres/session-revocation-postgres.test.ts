@@ -189,7 +189,7 @@ describe("a session that has ended, at the library routes, on PostgreSQL (TEST_D
         // Refused because the registry gave no answer in time - it never said that the session had ended.
         const reported = errors.mock.calls.map(([line]) => String(line));
         expect(reported).toHaveLength(2);
-        for (const line of reported) expect(line).toMatch(/could not check a session - access refused .*timed out/);
+        for (const line of reported) expect(line).toMatch(/could not check a session - access refused: .*timed out/);
         expect(await libraryOf(ann)).toEqual(before);
         expect(await sessionsOf(ann)).toBe(1);
         expect(await read(browser.cookie)).toMatchObject(LET_IN);

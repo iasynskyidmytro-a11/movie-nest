@@ -11,7 +11,7 @@ import {
 } from '@/lib/media-item-service';
 import { prisma } from '@/lib/prisma';
 import { noStore } from '@/lib/no-store';
-import { errorKind } from '@/lib/error-kind';
+import { logError } from '@/lib/log-error';
 
 // ─── POST /api/movies/bulk-import/preview ─────────────────────────────────────
 // Read-only dry run for the bulk-import folder flow. The dialog calls it on
@@ -162,9 +162,7 @@ export const POST = noStore(async function POST(request: Request) {
               tally(summary, result);
               send(null, result);
             } catch (err) {
-              // The text of an error stays inside: it can name the
-              // database's address or a query.
-              console.error('[bulk-import-preview] title not checked:', errorKind(err));
+              logError('[bulk-import-preview] title not checked', err);
               summary.failed++;
               send(null, {
                 index,

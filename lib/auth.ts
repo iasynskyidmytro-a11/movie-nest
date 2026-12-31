@@ -5,7 +5,7 @@ import GoogleProvider from "next-auth/providers/google";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 import { normalizeEmail } from "@/lib/utils";
 import { checkNickname } from "@/lib/nickname";
 import { allow } from "@/lib/rate-limit";
@@ -17,7 +17,6 @@ import {
     cleanupExpiredSessionsIfDue,
     createSession,
     revokeSession,
-    storeErrorKind,
 } from "@/lib/auth/sessions";
 import {
     redeemEmailSignInByCode,
@@ -176,8 +175,8 @@ export const authOptions: AuthOptions = {
                     if (err instanceof SignInRefusal) throw err;
                     // Anything else must not reach NextAuth as it is: its
                     // message would be sent to the browser. One fixed name
-                    // goes out; what happened is logged by class and code.
-                    console.error(`[auth] email sign-in could not be checked (${errorKind(err)})`);
+                    // goes out; what happened stands in the log.
+                    logError("[auth] email sign-in could not be checked", err);
                     throw new SignInRefusal(SIGN_IN_UNAVAILABLE);
                 }
             },
@@ -307,7 +306,7 @@ export const authOptions: AuthOptions = {
                 // address it sends the browser to. One fixed name goes out
                 // instead; nobody is signed in, and trying again is safe: the
                 // link is stored in one transaction or not at all.
-                console.error(`[auth] Google sign-in could not be checked (${errorKind(err)})`);
+                logError("[auth] Google sign-in could not be checked", err);
                 return `/login?error=${SIGN_IN_UNAVAILABLE}`;
             }
         },
@@ -413,11 +412,10 @@ export const authOptions: AuthOptions = {
             // fault — keep it out of the error log.
             const err = metadata instanceof Error ? metadata : (metadata as { error?: unknown })?.error;
             if (code === 'JWT_SESSION_ERROR' && err instanceof SessionRevokedError) return;
-            // Never the text: it can be the database's words, or the
-            // caller's - NextAuth builds errors out of the query string.
+            // The name of a refusal is told apart: outside development `logError`
+            // leaves the text out, as NextAuth builds errors out of the query string.
             const refusal = err instanceof Error ? OAUTH_REFUSAL.exec(err.message)?.[0] : undefined;
-            const kind = storeErrorKind(err);
-            console.error(`[next-auth][error][${code}]`, refusal ? `${kind} ${refusal}` : kind);
+            logError(`[next-auth][error][${code}]${refusal ? ` ${refusal}` : ""}`, err);
         },
     },
 

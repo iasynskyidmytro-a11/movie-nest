@@ -18,10 +18,10 @@ const FILES = [
 // The files are read without their comments (`code`): the comments explain
 // exactly what is not done.
 
-/** Every `console.x( ... )` of a file, with its arguments. */
+/** Every `console.x( ... )` and every `logError( ... )` of a file, with its arguments. */
 function consoleCalls(source: string): string[] {
     const calls: string[] = [];
-    const start = /console\.(log|info|warn|error|debug|trace)\(/g;
+    const start = /(?:console\.(?:log|info|warn|error|debug|trace)|\blogError)\(/g;
     for (let match = start.exec(source); match; match = start.exec(source)) {
         let depth = 1, i = start.lastIndex;
         let quote: string | null = null;
@@ -45,7 +45,7 @@ function consoleCalls(source: string): string[] {
  */
 function values(call: string): string {
     return call
-        .replace(/^console\.\w+\(/, "")
+        .replace(/^(?:console\.\w+|logError)\(/, "")
         .replace(/`([^`]*)`/g, (_all, inside: string) => (inside.match(/\$\{[^}]*\}/g) ?? []).join(" "))
         .replace(/"[^"]*"|'[^']*'/g, "");
 }
@@ -58,12 +58,12 @@ describe("the mail code and the console", () => {
             'lib/mailer.ts: console.log("Email sent:", sent.messageId)',
             "lib/mail-budget.ts: console.warn(`[mail-budget] ${count} of ${limit} emails are used; the window ends at ${windowEndsAt.toISOString()}`)",
             "lib/mail-budget.ts: console.error(`[mail-budget] all ${limit} emails are used; the window ends at ${new Date(usedUpQuietUntil).toISOString()}`)",
-            'lib/auth/email-signin.ts: console.error("[email-signin] stale-row sweep failed:", errorKind(err))',
+            'lib/auth/email-signin.ts: logError("[email-signin] stale-row sweep failed", err)',
             "lib/auth/email-signin.ts: console.log(`[email-signin] DEV ONLY - code for ${issued.email}: ${issued.code}`)",
             "lib/auth/email-signin.ts: console.error(`[email-signin] Failed to send the sign-in email: ${failure.text}`)",
-            'app/api/email-signin/request/route.ts: console.error("Email sign-in request error:", errorKind(err))',
+            'app/api/email-signin/request/route.ts: logError("Email sign-in request error", err)',
             "app/api/account/delete/request/route.ts: console.error(`[account/delete/request] Failed to send confirmation email: ${failure.text}`)",
-            "app/api/account/delete/route.ts: console.error(`[account/delete] a deletion is not confirmed: ${deletion} (${errorKind(err)})`)",
+            "app/api/account/delete/route.ts: logError(`[account/delete] a deletion is not confirmed: ${deletion}`, err)",
             'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the site sends no more emails for now")',
             'app/api/account/delete/route.ts: console.error("[account/delete] Deletion email not sent: the limit on emails could not be checked")',
             "app/api/account/delete/route.ts: console.error(`[account/delete] Failed to send deletion email: ${describeMailFailure(err).text}`)",
@@ -73,9 +73,10 @@ describe("the mail code and the console", () => {
     it("an error reaches the console only through a function that keeps its kind and drops its text", () => {
         for (const { file, call } of all) {
             // The two allowed ways, taken out; what is left must not mention an error.
+            // `logError` drops the text outside development: `log-error.test.ts`.
             const rest = values(call)
                 .replace(/describeMailFailure\(err\)\.text/g, "")
-                .replace(/errorKind\(err\)/g, "")
+                .replace(/^(.*), err\)$/, (all, where: string) => (call.startsWith("logError(") ? where : all))
                 .replace(/failure\.text/g, "");
             expect(rest, `${file}: ${call}`).not.toMatch(/\berr\b|\berror\b|\.message\b|\.stack\b|\.response\b|\.rejected\b|\.cause\b/);
         }

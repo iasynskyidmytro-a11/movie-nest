@@ -76,6 +76,8 @@ const CONNECTION_PHRASES = [
     ["Can't reach database server", "P1001"],
     ["Authentication failed against database server", "P1000"],
     ["Server has closed the connection", "P1017"],
+    // "Database `name` does not exist"
+    ["` does not exist", "P1003"],
 ] as const;
 
 /** An SQLSTATE: one of the classes of PostgreSQL, then three characters. */
@@ -103,10 +105,12 @@ export const isKnownCode = (value: unknown): value is string =>
 
 export const isMailWord = (value: unknown): value is string => typeof value === "string" && MAIL_WORDS.has(value);
 
-export function errorKind(err: unknown): string {
-    if (!isError(err)) return "unknown error";
-    const setting = settingErrorText(err);
-    if (setting !== null) return `SettingError: ${setting}`;
+/** The parts of a kind: each is on a list above or has a closed form. */
+export type ErrorParts = { name: string; code?: string; state?: string; status?: number };
+
+/** What an error is, part by part; null for what is no error. */
+export function errorParts(err: unknown): ErrorParts | null {
+    if (!isError(err)) return null;
     const given = readField(err, "name");
     const name = typeof given === "string" && CLASSES.has(given) ? given : "Error";
     const message = readField(err, "message");
@@ -123,8 +127,16 @@ export function errorKind(err: unknown): string {
     }
     const state = typeof detail === "string" && SQL_STATE.test(detail) ? detail : undefined;
 
-    const status = name === "TmdbHttpError" ? readField(err, "status") : undefined;
-    const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+    const http = name === "TmdbHttpError" ? readField(err, "status") : undefined;
+    const status = typeof http === "number" && Number.isInteger(http) && http >= 100 && http <= 599 ? http : undefined;
 
-    return [name, code, state, http].filter((part) => part !== undefined).join(" ");
+    return { name, code, state, status };
+}
+
+export function errorKind(err: unknown): string {
+    const parts = errorParts(err);
+    if (parts === null) return "unknown error";
+    const setting = settingErrorText(err);
+    if (setting !== null) return `SettingError: ${setting}`;
+    return [parts.name, parts.code, parts.state, parts.status].filter((part) => part !== undefined).join(" ");
 }

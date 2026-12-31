@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOrigin, forbiddenResponse } from "@/lib/request-security";
 import { readSessionState } from "@/lib/auth/session-state";
-import { listActiveSessions, revokeAllSessions, storeErrorKind } from "@/lib/auth/sessions";
+import { listActiveSessions, revokeAllSessions } from "@/lib/auth/sessions";
 import { sessionUnauthorized, sessionUnavailable } from "@/lib/auth/session-responses";
+import { logError } from "@/lib/log-error";
 import { noStore } from "@/lib/no-store";
 
 /**
@@ -31,7 +32,7 @@ export const GET = noStore(async function GET(request: NextRequest) {
     try {
         sessions = await listActiveSessions(state.userId, state.sessionId);
     } catch (err) {
-        console.error(`[sessions] the sessions of an account could not be listed (${storeErrorKind(err)})`);
+        logError("[sessions] the sessions of an account could not be listed", err);
         return sessionUnavailable();
     }
 
@@ -74,7 +75,7 @@ export const DELETE = noStore(async function DELETE(request: NextRequest) {
     try {
         await revokeAllSessions(state.userId);
     } catch (err) {
-        console.error(`[sessions] the end of all sessions of an account could not be confirmed (${storeErrorKind(err)})`);
+        logError("[sessions] the end of all sessions of an account could not be confirmed", err);
         return sessionUnavailable();
     }
     return NextResponse.json({ ok: true });

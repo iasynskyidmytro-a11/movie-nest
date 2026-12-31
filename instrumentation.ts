@@ -62,6 +62,16 @@ export async function register() {
         const missingInGuide = missingGuideImages(env.GUIDE_IMAGES);
         if (missingInGuide) console.warn(missingInGuide);
 
+        // In development neither a commit nor the build says what runs.
+        if (process.env.NODE_ENV !== "development") {
+            if (env.appCommit() === null) {
+                console.warn("[env] APP_COMMIT is not the id of a commit (7 to 40 hexadecimal digits) and is left out");
+            }
+            const { appVersion } = await import("./lib/app-version");
+            const version = appVersion();
+            console.log(`[server] version: ${version}`);
+        }
+
         // Expired counters of the request limits are removed by a timer in this
         // process - one per process, however often this is reached.
         const { startRateLimitCleanup } = await import("./lib/rate-limit");

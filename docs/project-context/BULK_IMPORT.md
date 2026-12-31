@@ -442,9 +442,8 @@ In the import `friendlyErrorMessage` turns it into one of a few short
 sentences ("Database error while saving the row. ...", "TMDB lookup
 failed. ...", "TMDB did not answer in time. ...", "Network error
 reaching TMDB.", "Unexpected error during import."). A failed row of the
-preview always says "Could not check this title.". For both the server log
-gets the class and code of the error, and the HTTP status of a refusal by
-TMDb.
+preview always says "Could not check this title.". What the server log gets
+for both: `docs/MONITORING.md`, "A line of the log".
 
 **When the client goes away.** No further group of 5 is started. Items
 already started run to their end and what they wrote stays; nothing

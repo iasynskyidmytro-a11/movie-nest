@@ -259,6 +259,7 @@ proxy.ts      route protection (Next.js 16's name for middleware)
 | Database | [`docs/project-context/DATABASE.md`](docs/project-context/DATABASE.md) |
 | API | [`docs/project-context/API_FLOW.md`](docs/project-context/API_FLOW.md) |
 | Features | [`docs/project-context/FEATURES.md`](docs/project-context/FEATURES.md) |
+| Errors and the log of the server | [`docs/MONITORING.md`](docs/MONITORING.md) |
 | Architecture decisions | [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) |
 
 ## How it is built

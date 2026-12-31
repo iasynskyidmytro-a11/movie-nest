@@ -615,12 +615,14 @@ three values (`CLIENT_IP_TRUST`: `none`, `proxy-address`,
 
 ## The log has the kind of an error, not its text
 
-**Decision.** The server writes down what kind an error was: its class, its
-code, the state that PostgreSQL gave or the HTTP status of TMDb, and the places
-in the built files. The text, the other fields and the stack are printed in
-development only. This is a small module of our own, `lib/log-error.ts`, with
-the lists of what may be printed in `lib/error-kind.ts`. One text is let
-through, that of a `SettingError`, which is written for the log.
+**Decision.** The app writes down what kind an error was, what that means, the
+query that failed and the places in our own source that the error came through.
+In development alone its lines hold the text of an error, its other fields and
+its stack; the one exception is a `SettingError`, whose text is written for the
+log. This is a small module of our own, `lib/log-error.ts`, and the decision is
+about what the app writes itself: a message that Next.js or a library prints on
+its own does not pass through it. The build of the server stays minified. What a
+line holds, how it is made and where its limits are: `docs/MONITORING.md`.
 
 **Why.**
 
@@ -634,11 +636,16 @@ through, that of a `SettingError`, which is written for the log.
 and hides fields that are named in advance. What is confidential here stands in
 the middle of a free text and has no name to hide it by. The part that decides
 what may be printed would be our own with a library as well, and the library one
-more dependency beside it. The module is small and holds no state, and its
-callers know one function, `logError`: a library that is needed for another
-reason, such as sending the log elsewhere, can be put behind it.
+more dependency beside it. The module is small, all it keeps between two errors
+are the places in the source that it has found, and its callers know one
+function, `logError`: a library that is needed for another reason, such as
+sending the log elsewhere, can be put behind it.
 
-**What an update of Next.js or Prisma has to check.** Three things rest on how
+**Why not `node --enable-source-maps`.** It changes the stack of every error of
+the process, and keeps the maps in memory. Here a map is read when an error is
+logged, and only the place that was found is kept.
+
+**What an update of Next.js or Prisma has to check.** Five things rest on how
 the installed version behaves, and its documentation does not fix them:
 
 - which request Next.js takes for a call of a Server Action:
@@ -647,7 +654,11 @@ the installed version behaves, and its documentation does not fix them:
   it gives to `onRequestError` in `instrumentation.ts`;
 - the words by which a failed connection and a state of PostgreSQL are
   recognised in an error of Prisma without a code. With other words the line
-  loses the code; the text does not get into it.
+  loses the code; the text does not get into it;
+- the words by which Prisma names the failed query, "Invalid
+  `prisma.user.findMany()` invocation": without them the line loses the query;
+- the source maps of the server's files: each beside its file as `<file>.map`,
+  with paths that begin at that file. Without them a place is one in `.next/`.
 
 The tests run the real client of Prisma against a database that is not there.
 None reads what a production build of Next.js prints when its requests fail. So
@@ -655,7 +666,8 @@ after an update of either the log is looked through by hand: `npm run build`,
 then `npm start` with a throwaway database and made-up secrets. Let a route, a
 page, a query and the connection to the database fail, let TMDb refuse and
 answer with something unreadable, call a Server Action, and start with a wrong
-setting. Ask `/_next/image` for a made-up address as well: it has to answer
+setting. The lines have to name the files and the lines of the source. Ask
+`/_next/image` for a made-up address as well: it has to answer
 `404`. Neither stream may show one of the secrets, a value of a request, an
 address, a stack or a path of the server outside `.next/`.
 
@@ -663,8 +675,8 @@ address, a stack or a path of the server outside `.next/`.
 
 - The log can tell less apart: an unknown class is "Error", and an answer of
   TMDb that cannot be read is named without the reason. The rest is found by
-  repeating the failure in development (`DEBUGGING_GUIDE.md`, "The log has only
-  the class and the code of an error").
+  repeating the failure in development (`DEBUGGING_GUIDE.md`, "The log does not
+  have the text of an error").
 - The rules for a new line: `INVARIANTS_AND_GOTCHAS.md`, "Runtime assumptions".
 
 ## Hosting: Railway over Vercel

@@ -84,8 +84,8 @@
 
 `{ "error": "<short message>" }`. Don't introduce a new shape. Don't
 surface internals (stack traces, raw upstream payloads, DB error
-messages); the server log gets the kind of the error (`logError`), not
-its text either. A failed item of an import
+messages); our line in the server log (`logError`) has the kind of the
+error, not its text either (`docs/MONITORING.md`). A failed item of an import
 carries a short fixed sentence, never the raw database or TMDb message.
 
 Two answers add fields, and clients rely on them:

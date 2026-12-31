@@ -1,4 +1,4 @@
-import { errorKind } from "@/lib/error-kind";
+import { logError } from "@/lib/log-error";
 import { prisma } from "@/lib/prisma";
 import { deviceLabel } from "@/lib/auth/device-label";
 
@@ -95,16 +95,6 @@ async function ask<T>(operation: string, work: () => PromiseLike<T>): Promise<T>
     }
 }
 
-/**
- * `errorKind` for the log lines that a failure of the registry can reach:
- * `SessionStoreUnavailableError` says only that it failed, its cause says why.
- */
-export function storeErrorKind(err: unknown): string {
-    const cause = err instanceof SessionStoreUnavailableError ? err.cause : err;
-    const timedOut = cause instanceof Error && cause.message.startsWith("no answer from the database");
-    return timedOut ? `${errorKind(cause)} (timed out)` : errorKind(cause);
-}
-
 // ── what "still good" means, in one place ────────────────────────────────────
 
 const idleEdge = (now: Date) => new Date(now.getTime() - SESSION_IDLE_MS);
@@ -169,7 +159,7 @@ export async function checkSession(
             }),
         );
     } catch (err) {
-        console.error(`[sessions] could not check a session - access refused (${storeErrorKind(err)})`);
+        logError("[sessions] could not check a session - access refused", err);
         return { status: "unavailable" };
     }
 
@@ -212,7 +202,7 @@ async function recordActivity(sessionId: string, userId: string, now: Date): Pro
             }),
         );
     } catch (err) {
-        console.error(`[sessions] activity not recorded (${storeErrorKind(err)})`);
+        logError("[sessions] activity not recorded", err);
     }
 }
 
@@ -290,7 +280,7 @@ export function cleanupExpiredSessionsIfDue(now: Date = new Date()): Promise<voi
         })
         .catch((err: unknown) => {
             nextCleanupAt = now.getTime() + CLEANUP_RETRY_MS;
-            console.error(`[sessions] cleanup of ended sessions failed (${storeErrorKind(err)})`);
+            logError("[sessions] cleanup of ended sessions failed", err);
         })
         .finally(() => {
             cleanupInFlight = null;

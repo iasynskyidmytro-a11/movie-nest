@@ -62,7 +62,7 @@ describe("logError in production", () => {
 
         logError("[posters] failed", errorAt("FAKE", [`load (${built()}:1:95)`], { name: "SessionStoreUnavailableError", cause }));
 
-        expect(line()).toBe(`[posters] failed: SessionStoreUnavailableError < PrismaClientInitializationError P1001 (.next/${CHUNK}:1:95)`);
+        expect(line()).toBe(`[posters] failed: SessionStoreUnavailableError < PrismaClientInitializationError P1001 - the database server cannot be reached (.next/${CHUNK}:1:95)`);
     });
 
     it("no field of the error, of its cause or of its stack gets out by itself", () => {
@@ -89,12 +89,27 @@ describe("logError in production", () => {
         expect(line()).toBe("[x] failed: Error");
     });
 
-    it("three positions at most, the nearest first, in any form of a frame", () => {
+    it("the nearest position first, in any form of a frame, also one that waits for a function without a name", () => {
         const page = built("server/app/(group)/page.js");
 
-        logError("[x] failed", errorAt("FAKE", [`async FAKE (${page}:1:1)`, "Promise.all (index 0)", `${built()}:2:2`, `new FAKE (${built()}:3:3)`, `f (${built()}:4:4)`]));
+        logError("[x] failed", errorAt("FAKE", [`async FAKE (${page}:1:1)`, "async Promise.all (index 0)", `${built()}:2:2`, `async ${built()}:3:3`, `new FAKE (${built()}:4:4)`]));
 
-        expect(line()).toBe(`[x] failed: Error (.next/server/app/(group)/page.js:1:1, .next/${CHUNK}:2:2, .next/${CHUNK}:3:3)`);
+        expect(line()).toBe(`[x] failed: Error (.next/server/app/(group)/page.js:1:1, .next/${CHUNK}:2:2, .next/${CHUNK}:3:3, .next/${CHUNK}:4:4)`);
+    });
+
+    it("fifteen positions at most, of a stack that was written by hand: Node.js records fewer", () => {
+        logError("[x] failed", errorAt("FAKE", Array.from({ length: 40 }, (_, i) => `f (${built()}:1:${i + 1})`)));
+
+        expect(line().match(/:1:\d+/g)).toEqual(Array.from({ length: 15 }, (_, i) => `:1:${i + 1}`));
+    });
+
+    it("a stack made to be slow does not hold the server", () => {
+        const started = performance.now();
+
+        logError("[x] failed", errorAt("FAKE", [...Array.from({ length: 98 }, () => " (".repeat(20_000)), `f (${built()}:1:1)`]));
+
+        expect(performance.now() - started).toBeLessThan(1000);
+        expect(line()).toBe(`[x] failed: Error (.next/${CHUNK}:1:1)`);
     });
 
     it("lines of the message that look like frames are not positions", () => {
@@ -126,7 +141,7 @@ describe("logError in production", () => {
 
         expect(() => logError("[x] failed", err)).not.toThrow();
 
-        expect(line()).toBe(field === "code" ? "[x] failed: Error" : "[x] failed: Error ECONNREFUSED");
+        expect(line()).toBe(field === "code" ? "[x] failed: Error" : "[x] failed: Error ECONNREFUSED - the connection was refused");
     });
 });
 
@@ -166,7 +181,7 @@ describe("printableError - for a place where somebody else prints the error whol
         const cause = Object.assign(new Error("FAKE_CAUSE"), { code: "ECONNREFUSED" });
         const text = printedByNext(errorAt("FAKE_MESSAGE", [`FAKE (${built()}:1:95)`, `f (${path.join(root, "FAKE_OUTSIDE.js")}:1:1)`], { code: "FAKE_CODE", secret: "FAKE", cause }));
 
-        expect(text).toContain(`Error < Error ECONNREFUSED (.next/${CHUNK}:1:95)`);
+        expect(text).toContain(`Error < Error ECONNREFUSED - the connection was refused (.next/${CHUNK}:1:95)`);
         expect(text).not.toContain("FAKE");
         expect(text).not.toContain(root);
         expect(text).not.toContain("\n");

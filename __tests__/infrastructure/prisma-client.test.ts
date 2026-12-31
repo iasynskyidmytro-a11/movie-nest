@@ -95,10 +95,10 @@ describe.concurrent("the log of the app's client", () => {
         expect(out).toBe("");
         expect(err.trim().split(/\r?\n/)).toEqual([
             "[prisma] user.findUnique failed",
-            "[test] failed: PrismaClientInitializationError P1001",
+            "[test] failed: PrismaClientInitializationError P1001 - the database server cannot be reached; query user.findUnique",
             "[prisma] $queryRaw failed",
-            "[test] failed: PrismaClientInitializationError P1001",
-            "[test] failed: PrismaClientValidationError",
+            "[test] failed: PrismaClientInitializationError P1001 - the database server cannot be reached; query $queryRaw",
+            "[test] failed: PrismaClientValidationError - Prisma refuses the arguments of a query; query user.update",
         ]);
         expect(code).toBe(0);
     }, 60_000);
