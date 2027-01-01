@@ -258,11 +258,14 @@ sends one message and says whether Telegram took it.
 ## Reading it
 
 `npm run monitoring` prints a summary: the open incidents, the counters of the last day
-and the last week, the use of stored data, the days. `npm run monitoring INC-...`, or
-the code that an error page showed in place of the id, prints one incident with its
-stacks, the counters around its beginning and the incidents near it. It is Markdown,
-says itself what its numbers leave open, and only reads. The database is that of
-`DATABASE_URL`.
+and the last week, the hours of that week with errors of the database, TMDb or the mail,
+the use of stored data, the days. The errors of these three make no incident, so that
+table is where their time is read. It proves neither that a service was down in an hour it
+names nor that nothing failed in one it does not: the summary says why.
+`npm run monitoring INC-...`, or the code that an error page showed in place of the id,
+prints one incident with its stacks, the counters around its beginning and the incidents
+near it. It is Markdown, says itself what its numbers leave open, and only reads. The
+database is that of `DATABASE_URL`.
 
 ## When the database or the monitoring fails
 
