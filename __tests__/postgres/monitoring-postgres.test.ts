@@ -744,6 +744,31 @@ describe("the report", () => {
         expect(await db.raw.monitoringCounter.count()).toBe(before);
     });
 
+    it("the hours in which the database, TMDb or the mail failed: what each of them brought, of all processes, the last one first", async () => {
+        const hoursAgo = (hours: number) => daysAgo(0) - hours * HOUR;
+        await store.writeTotals([
+            // A total from before the 7 days, that stands still in its last hour.
+            hour("errors.database", 1, daysAgo(7), 100), hour("errors.database", 1, hoursAgo(30), 115), hour("errors.database", 1, hoursAgo(29), 115),
+            hour("errors.database", 2, hoursAgo(30), 5),
+            // What was stored went to the visitor: no error, but calls that failed.
+            hour("tmdb.ended.server_error", 1, hoursAgo(20), 3), hour("tmdb.ended.no_answer", 1, hoursAgo(20), 1),
+            hour("errors.tmdb", 1, hoursAgo(10), 9), hour("tmdb.ended.token_refused", 1, hoursAgo(10), 9),
+            hour("mail.failed", 1, hoursAgo(0), 1),
+            // No failure of one of the three.
+            hour("errors.app", 1, hoursAgo(5), 4), hour("tmdb.ended.ok", 1, hoursAgo(5), 4), hour("tmdb.ended.not_found", 1, hoursAgo(5), 4), hour("mail.sent", 1, hoursAgo(5), 4),
+        ]);
+
+        const [, hours] = (await report()).split(/^## Hours .*$/m);
+
+        const at = (ago: number) => `${new Date(hoursAgo(ago)).toISOString().slice(0, 13).replace("T", " ")}:00 UTC`;
+        expect(hours.split("\n## ")[0].match(/^\| \d.*$/gm)).toEqual([
+            `| ${at(0)} | 0 | 0 | 0 | 1 |`,
+            `| ${at(10)} | 0 | 9 | 9 | 0 |`,
+            `| ${at(20)} | 0 | 0 | 4 | 0 |`,
+            `| ${at(30)} | 20 | 0 | 0 | 0 |`,
+        ]);
+    });
+
     it("an incident by its id and by the code of a page, with its stacks and what the data does not say", async () => {
         const stack = ["lib/x.ts:4:22", ".next/server/chunks/x.js:1:95"];
         await store.create([wanted("AAAAAAAA", { codes: ["1234567890"], codesDropped: true, variants: [{ ...variant("a", stack), query: "user.findMany" }] })]);
@@ -780,5 +805,6 @@ describe("the report", () => {
         expect(await report("INC-BBBBBBBB")).toContain("Nothing is stored for `INC-BBBBBBBB`");
         expect(await report("42")).toContain("Nothing is stored for `42`");
         expect(await report()).toContain("## Open incidents: 0\n\nNone.");
+        expect(await report()).toMatch(/^## Hours .*\n\nNone\.$/m);
     });
 });

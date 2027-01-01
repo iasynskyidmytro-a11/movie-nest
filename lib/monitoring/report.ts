@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { CACHE_KINDS, SUBSYSTEMS, type CounterName } from "@/lib/monitoring/counter-names";
+import { CACHE_KINDS, COUNTER_NAMES, SUBSYSTEMS, type CounterName } from "@/lib/monitoring/counter-names";
 import type { StoredVariant } from "@/lib/monitoring/incidents";
 import { HOURLY_INCREMENTS, HOURS_KEPT_DAYS } from "@/lib/monitoring/store";
 
@@ -92,6 +92,34 @@ const NUMBERS: ReadonlyArray<readonly [what: string, name: CounterName]> = [
     ["Minutes the processes were up", "process.minutes"],
 ];
 
+/**
+ * The errors that are counted for each service. TMDb needs both: an answer that turns out
+ * to be unusable is an error of a call that ended well, and a call that failed is no
+ * error when what was stored went to the visitor. A mail that fails is counted where
+ * it is sent and not reported as an error: `errors.mail` does not have it.
+ */
+const FAILURES: ReadonlyArray<readonly [what: string, names: readonly CounterName[]]> = [
+    ["Errors of the database", ["errors.database"]],
+    ["Errors of TMDb", ["errors.tmdb"]],
+    ["Calls of TMDb that failed", COUNTER_NAMES.filter((name) => name.startsWith("tmdb.ended.") && name !== "tmdb.ended.ok" && name !== "tmdb.ended.not_found")],
+    ["Mails that failed", ["mail.failed"]],
+];
+
+/** The hours that have one of these, the last one first. */
+async function failedHours(tx: Reader, from: Date, to: Date): Promise<string> {
+    const rows = await tx.$queryRaw<Array<{ startsAt: Date; name: CounterName; sum: number }>>`
+        SELECT "startsAt", "name", sum("increment")::float8 AS "sum" FROM (${HOURLY_INCREMENTS}) h
+        WHERE "startsAt" >= ${from} AND "startsAt" < ${to} AND "name" = ANY(${FAILURES.flatMap(([, names]) => names)}::text[])
+        GROUP BY "startsAt", "name" HAVING sum("increment") > 0 ORDER BY "startsAt" DESC`;
+    if (rows.length === 0) return "None.";
+    return table(
+        ["Hour that begins", ...FAILURES.map(([what]) => what)],
+        [...Map.groupBy(rows, ({ startsAt }) => time(startsAt))].map(([hour, counts]) => [
+            hour, ...FAILURES.map(([, names]) => counts.reduce((all, { name, sum }) => (names.includes(name) ? all + sum : all), 0)),
+        ]),
+    );
+}
+
 function cacheRow(kind: (typeof CACHE_KINDS)[number], counts: Counts): Array<string | number> {
     const [stored, expired, missing, old] = (["stored", "expired", "missing", "old_served"] as const).map((result) => counts(`cache.${kind}.${result}`));
     const reads = stored + expired + missing;
@@ -107,7 +135,8 @@ async function summary(tx: Reader): Promise<string> {
     const now = new Date();
     const nextHour = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS + HOUR_MS);
     const lastDay = await countsBetween(tx, new Date(nextHour.getTime() - DAY_MS), nextHour);
-    const lastWeek = await countsBetween(tx, new Date(nextHour.getTime() - 7 * DAY_MS), nextHour);
+    const weekAgo = new Date(nextHour.getTime() - 7 * DAY_MS);
+    const lastWeek = await countsBetween(tx, weekAgo, nextHour);
     const openCount = await tx.incident.count({ where: { openKey: { not: null } } });
     const open = await tx.incident.findMany({ where: { openKey: { not: null } }, orderBy: { lastSeenAt: "desc" }, take: INCIDENTS_SHOWN });
     const errors = await errorCounts(tx, open.map(({ id }) => id));
@@ -129,6 +158,10 @@ async function summary(tx: Reader): Promise<string> {
         "",
         table(["", "24 hours", "7 days"], NUMBERS.map(([what, name]) => [what, lastDay(name), lastWeek(name)])),
         "",
+        "## Hours with errors of the database, TMDb or the mail, 7 days",
+        "",
+        await failedHours(tx, weekAgo, nextHour),
+        "",
         "## Stored data of TMDb, 7 days",
         "",
         table(["Data", "Reads", "Served as stored", "Out of date", "Not there", "Old data served, TMDb failed or was not asked"], CACHE_KINDS.map((kind) => cacheRow(kind, lastWeek))),
@@ -142,6 +175,8 @@ async function summary(tx: Reader): Promise<string> {
         "- They are written once a minute: the last minute can be missing. An end of the process that was not in order loses up to a minute more.",
         "- A process that cannot reach the database keeps its numbers, for 48 hours by the hour. What is older counts for the oldest of them: the sum is right, the hour is not.",
         "- The current hour is in both columns, so \"24 hours\" is 23 full ones and what there is of this one.",
+        "- An hour that is not in the table of the hours can have had a failure all the same. Perhaps nobody asked the service. And some failures stand in the log alone: of the database, when only the limits of the requests, `/api/health` or the writing of the monitoring met them; of TMDb, when its answer could not be used and stored data was served.",
+        "- An hour that is in that table does not say that the service was down. A call that TMDb refused because of what was asked (\"refused otherwise\") counts as well, and so does a mail to an address that the mail server refused. Mails over the limit of the day are not in the table.",
         "- Minutes up are those of all processes together. Fewer than 1,440 a day mean that none was running for a time, or that its last numbers are lost.",
         "- Active users are counted once a day by the sessions that are left then: somebody whose sessions have all been ended, by signing out for instance, can be missing.",
         "- Errors in a browser, errors of the build and those before the start are not collected. Requests of the scripts to TMDb are not counted, nor is the page for the transfer of a library.",
