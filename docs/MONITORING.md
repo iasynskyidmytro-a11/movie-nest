@@ -1,7 +1,7 @@
-# Monitoring: the log, the counters and the incidents
+# Monitoring: the log, the counters, the incidents and the notices
 
-> What the server writes about a failure, what it counts and stores, and how both
-> are read. The reasons, and what an update of Next.js or Prisma has to check:
+> What the server writes about a failure, what it counts and stores, how both are
+> read, and what the owner is told. The reasons, and what an update of Next.js or Prisma has to check:
 > `ARCHITECTURE_DECISIONS.md`, "The log has the kind of an error, not its text" and
 > "Errors and counters are kept in PostgreSQL". What to do about a certain line:
 > `agent-operations/DEBUGGING_GUIDE.md`.
@@ -17,6 +17,8 @@
 | How often things happen: errors, answers with `500`, requests to TMDb, the use of stored data, refusals with `429`, mails | Counters, written into the database every minute | `lib/monitoring/counters.ts`, their names: `counter-names.ts` |
 | An error of the app's own code, with its places in the source and how often it came | An incident in the database | `lib/monitoring/incidents.ts` |
 | All of that, read | `npm run monitoring` | `scripts/monitoring.ts` |
+| A new incident, and a failure of PostgreSQL, of TMDb or of the mail | A message to the owner in Telegram ("The notices") | `lib/monitoring/notices.ts` |
+| A server that stands still, and a Telegram that takes nothing | Healthchecks.io misses a signal and writes a mail | `lib/monitoring/channels.ts` |
 | The code of an error for the person | The pages of an error show it as "Error code"; the line in the log has the same one when the error arose on the server | `app/(app)/error.tsx`, `app/(public)/error.tsx`, `app/global-error.tsx` |
 | Whether this instance reaches its database | `GET /api/health`: `project-context/API_FLOW.md`, "Health check" | `app/api/health/route.ts` |
 
@@ -25,8 +27,9 @@ check and of the request limits, and the warnings of the catalogue services abou
 step that the app can do without. A mail error has a form of its own,
 `describeMailFailure` in `lib/mailer.ts`.
 
-All of it stays in the output of the process and in the app's own database: no
-outside service gets it. An error that arises in the browser is written to the
+The log stays in the output of the process, and the counters and incidents in the app's own
+database. Two services outside get something, each only when its settings are there: Telegram
+the messages, Healthchecks.io two signals without any content. An error that arises in the browser is written to the
 console of that browser alone.
 
 ## A line of the log
@@ -187,7 +190,70 @@ place that met it.
   place again after an hour.
 - **The number of errors stays right** also when something is put together or left out:
   limits cost details and not the count.
-- Nothing closes an incident: it stays open.
+- **It is closed 24 hours after its last error,** by a look at the database once an hour. That
+  proves no correction, so nobody is told. A closed incident takes nothing more and is never
+  opened again: the same error makes a new one, with an id and a notice of its own.
+
+## The notices
+
+| What | 🔴 It begins | 🟢 It is over |
+|---|---|---|
+| An incident | It is new | Not told |
+| PostgreSQL | The writing of the monitoring failed in two minutes, one after the other, whatever the reason | The first writing that succeeds |
+| TMDb | Its calls have only failed, three at the least, and 5 minutes lie between the first and the last: no answer, out of time, `429`, `5xx`, a token that is refused or missing, an answer that cannot be read | The first call with an answer, a `404` included |
+| The mail | The first mail that fails, or the emails of the day are used up | The first mail that the server accepts |
+
+- **Not told:** the repetition of an error, a `404`, a refusal of ours with `429`, any other
+  `4xx` of TMDb, a mail server that refuses the address of the recipient, and mail that
+  `MAIL_DAILY_LIMIT=0` has switched off.
+- **One message a minute at the most,** and never while a request or the writing of the
+  counters waits for it. One new thing is told with its details, several are one message with a
+  line for each, ten of them and the number of the others.
+- **A reminder** 🟠 names everything that is open, once a day at the most: when something of it
+  was in no message for 24 hours. An incident without an error in the last 24 hours is no
+  reason for one and is not named.
+- **There is no queue.** An incident waits in the database (`noticeSentAt` is empty) until
+  Telegram has confirmed a message about it, also when it was closed meanwhile. Of a service the
+  memory holds how it is and what was told last. What Telegram did not take is tried again every
+  minute, in the words that are true then.
+- **A new incident** is told within about two minutes. It can take longer while new ones keep
+  coming, or right after a start: writing and the work of the day go first.
+- **What a message may hold** follows the rules of the log ("What may be printed"): fixed words,
+  the pattern of a route, the kind of an error with our phrase, one place in the source, the
+  version. `server-log-safety.test.ts` has the list of the values. The token and the addresses
+  are in no line of the log: of a failed request it has the status or the kind of the error.
+
+**The two signals** go to Healthchecks.io every 5 minutes, the first after 5 minutes of the
+process, so a server that falls over again and again gives none.
+
+- *Heartbeat*: the process is there. When it is missing, Healthchecks.io writes the mail.
+- *Telegram delivery*: in order as long as no attempt has failed since Telegram took a message
+  last, also with nothing to tell; a failure once the first attempt that failed since then is 15
+  minutes old. Between the two nothing is sent. Only a message that was taken ends the failure.
+  When nothing waits any more of what Telegram did not take, a short 🟢 "Telegram delivery" is
+  tried every minute for that.
+
+Only `{"ok":true}` of Telegram and `OK` of Healthchecks.io count as taken; every request has 10
+seconds.
+
+**The settings:** `TELEGRAM_BOT_TOKEN` with `TELEGRAM_CHAT_ID`, `HEALTHCHECKS_HEARTBEAT_URL`,
+`HEALTHCHECKS_TELEGRAM_URL`. Without one, or with one in a wrong form, its channel is off, the
+server starts, and a warning names the variable and not its value. `npm run monitoring test`
+sends one message and says whether Telegram took it.
+
+**Limits**
+
+- After a restart a service that still fails is told of once more, and one that has recovered
+  meanwhile is not. A failure of Telegram is forgotten too: its check is in order until the next
+  message is not taken. A message can come twice when the answer of Telegram was lost, or the process
+  ended before the mark was written.
+- A service that failed and recovered while Telegram took nothing is not told of. One that fails
+  and works by turns brings a message for each, one a minute at the most.
+- TMDb that fails now and then is not told of: every answer in between ends the count.
+- The end of a failure of TMDb or of the mail needs a call or a mail; until then it stays in the
+  reminder.
+- An error that suddenly comes far more often brings no message of its own.
+- One process is assumed. Two at the same time can send a message twice.
 
 ## Reading it
 
@@ -225,8 +291,13 @@ says itself what its numbers leave open, and only reads. The database is that of
   came since then as well.
 - **The tables are missing:** the app works, and the log has the same one line.
 - **What it may use:** one query at a time, not more than 15 statements in a minute, each
-  with 2 seconds and up to 1,000 rows. The last write of a process that ends has up to 15
+  with 2 seconds and up to 1,000 rows, those for the notices among them. The last write of a process that ends has up to 15
   more.
+- **Telegram or Healthchecks.io fails:** the other one works as before, and the writing goes on.
+  One line says that it begins and one that it is over, at most one of each in 10 minutes. The
+  closing and the reading of incidents for the notices have such lines as well.
+- After the stop signal nothing is sent any more. What was not told of an incident is told by the
+  next process.
 - An error of the monitoring itself is a line in the log and never an incident. It changes
   no answer, limit or mail, and a line of the log that it was asked about is written.
 

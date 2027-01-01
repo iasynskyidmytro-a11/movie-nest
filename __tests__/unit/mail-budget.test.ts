@@ -112,12 +112,27 @@ describe("what is counted", () => {
         expect(monitoring.counted("mail.")).toEqual({ "mail.sent": 1, "mail.failed": 2, "mail.over_limit": 4 });
     });
 
+    it("the owner is told of a failure of our mail and of a place that was refused, not of an address that the mail server refuses, nor of the last place taken", async () => {
+        await start(2);
+        sendEmail.mockRejectedValueOnce(new mailer.MailSendError("not_accepted", "EENVELOPE 550 at RCPT TO", false, true));
+        await (await reserveEmail())!.send(MAIL).catch(() => {});
+        expect(monitoring.mailProblems).toEqual([]);
+
+        sendEmail.mockRejectedValueOnce(new mailer.MailSendError("not_accepted", "EAUTH 535 at AUTH PLAIN"));
+        await (await reserveEmail())!.send(MAIL).catch(() => {});
+        expect(monitoring.mailProblems).toEqual(["EAUTH 535 at AUTH PLAIN (not accepted by the mail server)"]);
+
+        await take(1);
+        expect(monitoring.mailProblems.slice(1)).toEqual(["all emails of the day are used (MAIL_DAILY_LIMIT)"]);
+    });
+
     it("all mail stopped by the setting: what was asked for is counted as over the limit", async () => {
         await start(0);
 
         await take(2);
 
         expect(monitoring.counted("mail.")).toEqual({ "mail.over_limit": 2 });
+        expect(monitoring.mailProblems).toEqual([]);
     });
 
     it("a monitoring that throws changes nothing: an email that left is no failure, the places are counted, a failure stays the mail server's", async () => {

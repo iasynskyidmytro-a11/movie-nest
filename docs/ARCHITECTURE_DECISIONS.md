@@ -429,7 +429,12 @@ NOT safe across multiple instances or a serverless fan-out:
 - which lines of the log are repetitions, and the time spent on source maps
   (`lib/monitoring/repetitions.ts`, `lib/source-position.ts`): each instance
   counts its own. The counters and the incidents of the monitoring are not part
-  of this, they are made for several writers.
+  of this, they are made for several writers;
+- the notices of the monitoring (`lib/monitoring/notices.ts`): how PostgreSQL,
+  TMDb and the mail are, what was told of them last, since when Telegram takes
+  nothing, and which incidents are still to be marked as told. Two instances tell
+  the owner the same thing twice, so before a second one that stays, one of them
+  has to take the right to send.
 
 **Why.** The TMDb budget is shared by everything the process does, and
 one semaphore is the simplest correct throttle. Sharing a fetch and
@@ -719,6 +724,25 @@ app works on. Nothing of the app reads these tables.
 **How it can be taken out.** Without the start in `instrumentation.ts` every call of
 `lib/monitoring.ts` does nothing and every line of the log is written. The tables have no
 relation to any other. A service can be put behind the same interface.
+
+**The notices.** The app itself tells the owner, over HTTP, with `fetch`: one call to Telegram and
+one to Healthchecks.io (`lib/monitoring/channels.ts`).
+
+- *Why no library:* each is a single request. A client of the Telegram API brings a bot that
+  receives messages, a queue and dependencies for it; the one thing that matters here, when and
+  in which words something is told, would be ours with it too.
+- *Why two services:* an app that stands still cannot say so, and a channel that is broken cannot
+  tell of itself. Healthchecks.io notices the missing signal and writes a mail that does not go
+  through our mail provider. So each failure, that of the provider too, has a way that does not
+  depend on what has failed.
+- *Why no queue:* the database already knows which incident nobody was told of, and a service is
+  told of as it is now. A list of waiting messages would need a limit, an order and a way
+  to throw away what is no longer true. The price: what a service did while nobody could be told
+  is not told later.
+- *How it is replaced:* another service for the messages is another function in `channels.ts` that
+  takes a text and says whether it was taken. An update of Node.js or Next.js is tried with
+  `npm run monitoring test`; what both services have to answer stands in
+  `monitoring-channels.test.ts`.
 
 **Why running totals and not increments.** The outcome of a write is sometimes not known:
 the answer is lost, or the statement arrives late. An increment that is sent again would

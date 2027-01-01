@@ -416,9 +416,9 @@ set**:
 - `__tests__/postgres/monitoring-postgres.test.ts` - what the monitoring
   writes: totals that are repeated or arrive late, several real processes at once,
   the limit on new incidents for eight clients at the same moment, the details of an
-  incident that two processes or versions write, in whatever order, one that is closed and
-  opened again, the last write of a process, the days, also with writes that arrive weeks late or while the days are
-  worked out, the active users, what is deleted and what has to stay, a counter that has not moved and a process that could not write
+  incident that two processes or versions write, in whatever order, one that was closed
+  meanwhile, the last write of a process, the days, also with writes that arrive weeks late or while the days are
+  worked out, the active users, what is closed and what the notices read, what is deleted and what has to stay, a counter that has not moved and a process that could not write
   for over 90 days, a database without the tables, the report. Run it when
   `lib/monitoring/`, `lib/create-prisma-client.ts` or the models `MonitoringCounter` and `Incident` change.
 
@@ -676,6 +676,8 @@ a stand-in again:
 | `media-fixtures.ts` | a card of the Top lists, a part of a collection, the three library statuses |
 | `fetch-replies.ts` | scripted answers of `fetch` and the list of requests that were sent |
 | `mail-stand.ts`, `smtp-stub.ts`, `smtp-tls-stub.ts`, `send-one-email.ts` | the mail servers made for a test ("Browser checks" above); the browser tests use `smtp-tls-stub.ts` |
+| `counted-events.ts` | a monitoring that only remembers what it is told, for the tests that ask what the app counts and reports |
+| `monitoring-memory.ts`, `source-maps-memory.ts`, `monitoring-process.ts` | not imported but run as processes of their own: the monitoring with all of its limits reached, and the reading of large source maps with a small heap, which both print what memory they took; and a process that meets errors, writes them into the test database and ends |
 | `ask-unreachable-database.ts` | not imported but run as a process of its own: the app's client asks a database that is not there, and the test reads what is printed of it under each `NODE_ENV` |
 | `test-database.ts`, `signed-in-request.ts` | the guarded start of a PostgreSQL test and a route called with a real session ("Tests against a real PostgreSQL" above) |
 

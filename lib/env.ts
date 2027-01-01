@@ -188,6 +188,37 @@ export function mailDailyLimit(): number {
     return (mailDailyLimitRead ??= readMailDailyLimit());
 }
 
+// ── Notices of the monitoring (lib/monitoring/channels.ts) ─────────────────
+//
+// Optional, in production too: a missing or wrong one switches its channel off
+// and stops nothing, and the log names it when the server starts.
+//
+//  - TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID - the bot that tells of a failure, and
+//      the chat it writes to.
+//  - HEALTHCHECKS_HEARTBEAT_URL, HEALTHCHECKS_TELEGRAM_URL - the addresses of the
+//      two checks at Healthchecks.io.
+//
+// All are handled as secrets: with the token one can write as the bot, and with an
+// address give the signal that all is well.
+
+const CHECK_URL = /^https:\/\/[\w.-]+(?:\/[\w-]+)+$/;
+const NOTICE_SETTINGS = {
+    TELEGRAM_BOT_TOKEN:         /^\d+:[\w-]+$/,
+    TELEGRAM_CHAT_ID:           /^(?:-?\d+|@\w+)$/,
+    HEALTHCHECKS_HEARTBEAT_URL: CHECK_URL,
+    HEALTHCHECKS_TELEGRAM_URL:  CHECK_URL,
+};
+
+/** null: not set, or not in the form of one. */
+export type NoticeSettings = Record<keyof typeof NOTICE_SETTINGS, string | null>;
+
+export function readNoticeSettings(env: Record<string, string | undefined> = process.env): NoticeSettings {
+    return Object.fromEntries(Object.entries(NOTICE_SETTINGS).map(([name, form]) => {
+        const value = env[name]?.trim() ?? "";
+        return [name, form.test(value) ? value : null];
+    })) as NoticeSettings;
+}
+
 // ── Client address (lib/client-ip.ts) ──────────────────────────────────────
 //
 // Whose word about the caller's network address is believed. Read by a

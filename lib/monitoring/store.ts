@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { TotalRow } from "@/lib/monitoring/counters";
 import { CODES_KEPT, COMMON, VARIANTS, type IncidentDetails, type WantedIncident } from "@/lib/monitoring/incidents";
+import type { IncidentToTell } from "@/lib/monitoring/notices";
 
 /**
  * What the monitoring writes into PostgreSQL. Rules for whoever changes this file:
@@ -178,6 +179,31 @@ export class MonitoringStore {
         return new Set(rows.map(({ id }) => id));
     }
 
+    /** Closes what has brought no error for 24 hours. That proves no correction, so nobody is told of it. */
+    async closeSilent(): Promise<void> {
+        await this.db.$executeRaw`
+            UPDATE "Incident" SET "closedAt" = now(), "closedBecause" = 'no error for 24 hours', "openKey" = NULL
+            WHERE "openKey" IS NOT NULL AND "lastSeenAt" < now() - interval '24 hours'`;
+    }
+
+    /** What is open, and what nobody has been told of, closed or not. Those with the most errors first. */
+    async findToTell(): Promise<IncidentToTell[]> {
+        return this.db.$queryRaw<IncidentToTell[]>`
+            SELECT i."id", i."operation", i."kind", i."openedAt", i."lastSeenAt", i."noticeSentAt" AS "toldAt", i."openKey" IS NOT NULL AS "isOpen",
+                   COALESCE((SELECT sum(c."value") FROM "MonitoringCounter" c WHERE c."period" = 'total' AND c."name" = i."id"), 0)::float8 AS "errors",
+                   i."variants"->0->>'version' AS "version", i."variants"->0->>'description' AS "description",
+                   (SELECT place FROM jsonb_array_elements_text(i."variants"->0->'stack') place WHERE place NOT LIKE '.next/%' LIMIT 1) AS "place"
+            FROM "Incident" i
+            WHERE i."openKey" IS NOT NULL OR i."noticeSentAt" IS NULL
+            ORDER BY "errors" DESC, i."openedAt"
+            LIMIT ${BATCH_ROWS}`;
+    }
+
+    /** Notes that a message told of them. */
+    async markTold(ids: readonly string[]): Promise<void> {
+        await this.db.$executeRaw`UPDATE "Incident" SET "noticeSentAt" = now() WHERE "id" = ANY(${ids}::text[])`;
+    }
+
     /**
      * Works out what each finished day brought, from the hours. The days since this
      * was done last, and the `LATE_DAYS` before them once more. False when another
@@ -271,7 +297,7 @@ export class MonitoringStore {
         return deleted < BATCH_ROWS;
     }
 
-    /** Deletes the counts of the incidents that were closed for the last time 180 days ago, a batch at a time. True when none is left. */
+    /** Deletes the counts of the incidents that were closed 180 days ago, a batch at a time. True when none is left. */
     async deleteOldTotals(): Promise<boolean> {
         const deleted = await this.db.$executeRaw`
             DELETE FROM "MonitoringCounter" WHERE ("period", "name", "series", "startsAt") IN (

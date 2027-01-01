@@ -168,22 +168,22 @@ model MonitoringCounter {
 
 // Errors of one kind in one place of the code, from the first until the incident
 // is closed. How often it came is not a field: it is the sum of the "total" rows
-// in MonitoringCounter, one for each process that met it.
+// in MonitoringCounter, one for each count (`series`). A process can have several:
+// an error that comes back after an hour of silence begins a new one.
 //
 //  - `openKey`: subsystem, operation and kind while the incident is open, NULL
 //    after. Unique, so that two processes cannot open the same one twice.
-//  - `openedAt` / `closedAt`: the present period; the ones before it are in
-//    `earlierPeriods`. An incident that opens again keeps its id and its count.
+//  - `closedAt`: 24 hours after the last error at the earliest. A closed incident is
+//    never opened again: the same error makes a new one.
 //  - `variants`: up to 5 different stacks, each with the version it was seen in.
 //  - `codes`: the last 50 codes that a page showed for it; `codesDropped` says
 //    that there were more.
-//  - `aliases`: ids under which the same failure was told of before it was joined
-//    with this one.
+//  - `noticeSentAt`: when a message that Telegram confirmed told of it last. NULL:
+//    nobody has been told of it yet.
 //
 // No text of an error is stored, and nothing about a person
-// (docs/MONITORING.md). `closedAt`, `closedBecause`, `earlierPeriods`,
-// `aliases` and the three `notice` fields belong to the closing of an incident
-// and to telling of it. Nothing writes them: an incident stays open.
+// (docs/MONITORING.md). Nothing writes `earlierPeriods`, `aliases`, `noticeDue`
+// and `noticeClaimedAt`: they stay empty.
 model Incident {
   id              String    @id
   openKey         String?   @unique

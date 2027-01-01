@@ -106,6 +106,12 @@ const IN_FILE: Record<string, string[]> = {
         // What `printableError` made of an error; `problem`: that, or fixed words with a number. A step of the daily work, in fixed words.
         "reason", "problem", "step", "CHORE_TRIES",
     ],
+    "lib/monitoring/notices.ts": [
+        // Fixed words, or a `step` of the collector. What a channel says of its failure, or `reasonOf`: "what is told outside" below.
+        "what", "problem",
+    ],
+    // The name of a variable, fixed words.
+    "lib/monitoring/start.ts": ["name", "WITHOUT[name]"],
     "lib/movie-collection-service.ts": ["collectionId"],
     "lib/person-cache.ts": ["tmdbPersonId", "keptTotal", "originalTotal"],
     "lib/ranking-service.ts": ["mediaType", "tmdbId"],
@@ -371,6 +377,61 @@ describe("the source: what a line of the server's log is made of", () => {
         const { settings } = read("lib/made-up.ts", "throw new SettingError(`[env] ${name} is wrong`);");
 
         expect(settings.filter(({ file, value }) => !IN_SETTINGS[file]?.includes(value))).toHaveLength(1);
+    });
+});
+
+/**
+ * A message of the monitoring leaves the app. What it is made of: the same rule as for
+ * the log, and the addresses and the token stay in the one file that asks the services.
+ */
+describe("the source: what is told outside", () => {
+    /** Values in the words of `lib/monitoring/notices.ts`. What the database has of an incident holds no text of an error (docs/MONITORING.md). */
+    const IN_MESSAGE = [
+        // An incident.
+        "id", "operation", "kind", "isOne && description !== null ? `${kind} - ${description}` : kind", "description", "isOne ? place && fileAndLine(place) : null", "errors",
+        "version && shortVersion(version)", "stamp(openedAt)",
+        // A service: its name and its problem, in fixed words or as "of a service" below says.
+        "name", "service.name", "problem", "stamp(since)", "stamp(service.since)", "duration(lasted)", "shortVersion(version)",
+        // Parts of a time, counts.
+        "day", "month", "year", "time", "minutes", "Math.floor(minutes / 60)", "minutes % 60", "others", "count", "services.length + incidents.length",
+        // One of the above with its name; a line that is too long, cut.
+        "value", "line.slice(0, LONGEST_LINE - 1)",
+        // Lines of the log, which are checked above.
+        "what",
+    ];
+
+    it("only values that are on the list", () => {
+        const file = "lib/monitoring/notices.ts";
+        const source = ts.createSourceFile(file, readSource(file), ts.ScriptTarget.Latest, true);
+        const values = new Set<string>();
+        const visit = (node: ts.Node): void => {
+            if (ts.isTemplateExpression(node)) for (const value of valuesOf(node, source)) values.add(value);
+            // [name, value] of `fields`.
+            if (ts.isArrayLiteralExpression(node) && node.elements.length === 2 && ts.isStringLiteral(node.elements[0])) for (const value of valuesOf(node.elements[1], source)) values.add(value);
+            ts.forEachChild(node, visit);
+        };
+        visit(source);
+
+        expect([...values].filter((value) => !IN_MESSAGE.includes(value))).toEqual([]);
+        expect(IN_MESSAGE.filter((value) => !values.has(value))).toEqual([]);
+    });
+
+    it("of a service: fixed words, the kind of an error, or what the log says of a mail that failed", () => {
+        const problems = serverFiles.flatMap((file) => firstArguments(file, ["reportMailProblem"])).map((argument) => (ts.isStringLiteral(argument) ? "fixed words" : argument.getText()));
+        expect(problems.sort()).toEqual(["failure.text", "fixed words"]);
+
+        const notices = codeOf("lib/monitoring/notices.ts");
+        expect([...notices.matchAll(/\.fails\((.*)\);/g)].map(([, problem]) => problem)).toEqual(["problem", "problem", "reasonOf(err)"]);
+        expect(codeOf("lib/monitoring/collector.ts")).toMatch(/mailFailed\(problem: string\): void \{\s*this\.notices\.mailFailed\(problem\);/);
+    });
+
+    it("the settings are read where the monitoring starts, and what fails in a channel is said in fixed words, a status or a kind", () => {
+        expect(serverFiles.filter((file) => /\breadNoticeSettings\b/.test(codeOf(file))).sort()).toEqual(["lib/env.ts", "lib/monitoring/start.ts"]);
+        expect(serverFiles.filter((file) => /\bopenChannels\b/.test(codeOf(file))).sort()).toEqual(["lib/monitoring/channels.ts", "lib/monitoring/start.ts"]);
+        const channels = codeOf("lib/monitoring/channels.ts");
+        expect([...channels.matchAll(/^\s*(?:if .*)?\breturn (.*);$/gm)].map(([, value]) => value)).toEqual([
+            "`HTTP ${answer.status}`", 'confirms(text) ? null : "an answer that does not confirm it"', "reasonOf(err)",
+        ]);
     });
 });
 

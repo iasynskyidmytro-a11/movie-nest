@@ -306,8 +306,9 @@ must not duplicate `PersonCredit` or `Account`, must not corrupt
   - The emailed confirmation token before account deletion
     (`lib/auth/delete-token.ts`)
 - **Never expose secrets** — `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_SECRET`,
-  `SMTP_PASS`, `DATABASE_URL`, `TMDB_API_TOKEN`, `RATE_LIMIT_KEY_SECRET` — in
-  logs, error messages, responses, or test fixtures.
+  `SMTP_PASS`, `DATABASE_URL`, `TMDB_API_TOKEN`, `RATE_LIMIT_KEY_SECRET`,
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `HEALTHCHECKS_HEARTBEAT_URL`,
+  `HEALTHCHECKS_TELEGRAM_URL` — in logs, error messages, responses, or test fixtures.
 - **Don't log sign-in codes or tokens**, even hashed. Don't echo
   request bodies that may contain them.
 - **`emailNormalized`** is the canonical auth lookup. Don't build

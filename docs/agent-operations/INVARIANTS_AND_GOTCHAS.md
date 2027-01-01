@@ -106,6 +106,10 @@
   `server.js` has to, catches its errors itself.
   → `docs/MONITORING.md`; `docs/ARCHITECTURE_DECISIONS.md` ("Errors and counters are
   kept in PostgreSQL")
+- **What a notice says leaves the app** - it goes to Telegram. A new value in
+  `lib/monitoring/notices.ts`, or a new caller of `reportMailProblem`, has to be on the list of
+  `server-log-safety.test.ts` with the reason why it may be read outside. → `docs/MONITORING.md`,
+  "The notices"
 - **`proxy.ts`, not `middleware.ts`** - the Next.js 16 name; it runs on
   the Node.js runtime. → `docs/authentication-explained.md` § 12
 - **`request.url` / `request.nextUrl.origin` is the server's own

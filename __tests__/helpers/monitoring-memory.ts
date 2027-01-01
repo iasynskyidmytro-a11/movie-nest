@@ -9,12 +9,14 @@ import { MONITOR, type Monitor } from "@/lib/monitoring";
 import { Collector } from "@/lib/monitoring/collector";
 import { COUNTER_NAMES } from "@/lib/monitoring/counter-names";
 import type { IncidentDetails, WantedIncident } from "@/lib/monitoring/incidents";
-import type { MonitoringStore } from "@/lib/monitoring/store";
+import type { IncidentToTell } from "@/lib/monitoring/notices";
+import { BATCH_ROWS, type MonitoringStore } from "@/lib/monitoring/store";
 
 // A process of its own, started by `__tests__/infrastructure/monitoring-memory.test.ts`:
 // it fills everything the monitoring keeps past its limits, again and again, and
 // prints what the heap has more than before, in bytes. The database gives an incident
-// to every group and takes nothing after that, so that nothing can be let go.
+// to every group and takes nothing after that, so that nothing can be let go. Telegram
+// takes nothing either, with as many incidents to tell of as are read at once.
 
 const HOUR = 60 * 60 * 1000;
 const FILES = 60, PLACES = 20;
@@ -53,11 +55,21 @@ async function main() {
     const give = (wanted: readonly WantedIncident[]) => Promise.resolve(new Map(wanted.map(({ key, id }) => [key, id])));
     let takesDetails = true;
     const take = (details: readonly IncidentDetails[]) => (takesDetails ? Promise.resolve(new Set(details.map(({ id }) => id))) : refuse());
-    const store = { findOpen: () => Promise.resolve(new Map()), create: give, writeTotals: refuse, writeDetails: take };
+    let read = 0;
+    /** Texts of their own, as the client of the database makes them. */
+    const findToTell = (): Promise<IncidentToTell[]> => Promise.resolve(JSON.parse(JSON.stringify(Array.from({ length: BATCH_ROWS }, (_, i) => ({
+        id: `INC-${String(read * BATCH_ROWS + i).padStart(8, "0")}`, operation: `[request] GET /api/some/long/route/[number]/${i} failed (route)`, kind: `PrismaClientKnownRequestError P${2000 + i}`,
+        openedAt: now, lastSeenAt: now, toldAt: null, isOpen: true, errors: i, version: `commit ${String(i).padStart(40, "0")}`,
+        description: `${i}: a column is missing: a migration may not have been applied`, place: `lib/some-folder/some-module-${i}.ts:100:20`,
+    })))) as IncidentToTell[]).finally(() => { read++; });
+    const done = () => Promise.resolve();
+    const store = { findOpen: () => Promise.resolve(new Map()), create: give, writeTotals: refuse, writeDetails: take, closeSilent: done, findToTell, markTold: done };
+    const channels = { telegram: () => Promise.resolve("FAKE"), heartbeat: null, telegramCheck: null };
     const shared = globalThis as unknown as Record<symbol, Monitor | undefined>;
     let collector!: Collector;
-    const start = () => { shared[MONITOR] = collector = new Collector(store as unknown as MonitoringStore, "commit 0123456789abcdef0123456789abcdef01234567"); };
-    const minute = () => (collector as unknown as { minute(): Promise<void> }).minute();
+    const start = () => { shared[MONITOR] = collector = new Collector(store as unknown as MonitoringStore, "commit 0123456789abcdef0123456789abcdef01234567", channels); };
+    const inside = () => collector as unknown as { minute(): Promise<void>; lookAtIncidents(): Promise<void> };
+    const minute = () => inside().minute();
 
     let made = 0;
     /** An error with a text of 20 kB that no other has: one that is kept whole somewhere is seen in the result. */
@@ -75,6 +87,9 @@ async function main() {
         takesDetails = false;
         for (let group = 0; group < 240; group++) for (let i = 0; i < 60; i++) fail(operation(group), group * 7 + (i % 7));
         await minute();
+        // The writing fails, and a minute does not come so far then.
+        now += 2 * 60_000;
+        await inside().lookAtIncidents();
         for (let hour = 0; hour < 60; hour++) {
             now += HOUR;
             for (const counter of COUNTER_NAMES) collector.count(counter);
@@ -93,6 +108,7 @@ async function main() {
         await round(name);
         grown.push(heap() - before);
     }
+    if (read < 5) throw new Error("the incidents to tell of were not read in every round");
     console.log(JSON.stringify(grown));
     process.chdir(os.tmpdir());
     fs.rmSync(root, { recursive: true, force: true });

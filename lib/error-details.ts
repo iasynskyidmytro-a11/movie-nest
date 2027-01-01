@@ -31,6 +31,12 @@ export function errorDetails(err: unknown): ErrorDetails {
     };
 }
 
+/** The kind and what it means, in one line: what may be said of an error where its places are of no use. */
+export function reasonOf(err: unknown): string {
+    const { kind, description } = errorDetails(err);
+    return description === null ? kind : `${kind} - ${description}`;
+}
+
 // ── what it means ────────────────────────────────────────────────────────────
 
 /** The states of PostgreSQL. One says more than the code of Prisma beside it. */

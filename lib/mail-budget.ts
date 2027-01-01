@@ -1,6 +1,6 @@
 import { mailDailyLimit } from "@/lib/env";
 import { sendEmail, describeMailFailure, type MailOptions } from "@/lib/mailer";
-import { countEvent } from "@/lib/monitoring";
+import { countEvent, reportMailProblem } from "@/lib/monitoring";
 import { consumeReturnable } from "@/lib/rate-limit";
 
 /**
@@ -46,6 +46,7 @@ export async function reserveEmail(): Promise<MailReservation | null> {
     const { verdict, count, windowEndsAt, giveBack } = await consumeReturnable(SITE, limit, WINDOW_MS);
     if (!verdict.allowed) {
         countEvent("mail.over_limit");
+        reportMailProblem("all emails of the day are used (MAIL_DAILY_LIMIT)");
         sayUsedUp(limit, verdict.retryAfterMs ?? WINDOW_MS);
         return null;
     }
@@ -61,7 +62,9 @@ export async function reserveEmail(): Promise<MailReservation | null> {
                 countEvent("mail.sent");
             } catch (err) {
                 countEvent("mail.failed");
-                if (describeMailFailure(err).recipientNeverSent) await giveBack?.();
+                const failure = describeMailFailure(err);
+                if (!failure.recipientRefused) reportMailProblem(failure.text);
+                if (failure.recipientNeverSent) await giveBack?.();
                 throw err;
             }
         },

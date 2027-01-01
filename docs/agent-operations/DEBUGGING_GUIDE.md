@@ -271,9 +271,24 @@
   not reached or did not answer in time. It is tried again every minute, and a line
   says when it works.
 - **`[monitoring] the daily work is put off until the next day`** - the counters are written
-  as usual; the step that the line names failed three times in a row: the days, or the deletion of
-  what is too old. Until the next day (UTC) `npm run monitoring` can lack the last days, and
-  nothing old is deleted. `the daily work is done again` says that all of it has been done.
+  as usual; the step that the line names failed three times in a row. The steps before it are done:
+  the days, the state of the database, the deletion of old hours, days, counts and incidents, in
+  this order. It and those after it are left until the next day (UTC). `the daily work is done
+  again` says that all of it has been done.
+- **`[monitoring] the sending to Telegram fails and is tried again`** - nobody is told of a failure
+  until it works; a message is tried every minute, and `works again` says that one was taken. `HTTP 401` or `404`: the token is
+  wrong or withdrawn. `400`: the chat is not known. `403`: the bot was blocked, or nobody has
+  written to it yet. `429`: too many messages. Otherwise Telegram was not reached. After a
+  correction: `npm run monitoring test`.
+- **`[monitoring] the signal "..." to Healthchecks.io fails`** - the messages go on; a mail of
+  Healthchecks.io can be a false one. `an answer that does not confirm it`: the address belongs to
+  no check, or too many signals came.
+- **`[monitoring] the closing of incidents fails`**, **`the reading of incidents for the
+  notices`**, **`the mark on incidents that were told of`** - one statement of the notices
+  failed while the counters were written. Incidents stay open, are not told, or can be told again
+  after a restart. It is tried again every minute.
+- **`[env] TELEGRAM_... is not set or not in the form of one`** (and `HEALTHCHECKS_...`) - that
+  channel is off; the app works. The forms: `.env.example`.
 - **`[monitoring] the last write before the end was not completed`** - the process ended
   before all was written; the reason follows. What was collected since the write before can be
   missing in the counters and the incidents; the log up to there has the errors themselves.
