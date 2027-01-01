@@ -1,16 +1,15 @@
 import { NextResponse } from 'next/server';
-import { VISIBLE_TITLE } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
-import { parseLibraryId } from '@/lib/library-id';
+import { buildLibraryId, parseLibraryId } from '@/lib/library-id';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
 import { noStore } from '@/lib/no-store';
 
 // ─── POST /api/movies/watchlist/sync ──────────────────────────────────────────
 // Applies a Watchlist diff for the multi-select edit mode: the ids to add and
-// the ids to remove, in one Prisma transaction, so a partial failure cannot
-// leave a half-applied state.
+// the ids to remove, in one statement, so a partial failure cannot leave a
+// half-applied state.
 //
 // Body: { inWishList: boolean, add: string[], remove: string[] }
 //   - inWishList: scope - false = Nest, true = Wishlist. It still scopes the
@@ -23,9 +22,8 @@ import { noStore } from '@/lib/no-store';
 //
 // Response: { added, removed } - the actual flips, not the request size.
 
-// Generous defensive bound — covers any realistic personal catalog. The
-// underlying SQL splits ids by mediaType into two IN-list lookups, so the
-// query plan stays index-friendly well past this number.
+// Covers any realistic library. The ids go to PostgreSQL as arrays, each of them
+// one value of the statement: a list of single values ends at 32,767.
 const MAX_TOTAL = 50000;
 
 function isStringArray(value: unknown): value is string[] {
@@ -61,91 +59,53 @@ export const POST = noStore(async function POST(request: Request) {
             );
         }
 
-        const overlap = add.find(id => remove.includes(id));
-        if (overlap) {
+        // A Set: with as many ids as the limit above allows, comparing each with
+        // every other one stops the whole server for more than a second.
+        const removeIds = new Set(remove);
+        if (add.some(id => removeIds.has(id))) {
             return NextResponse.json(
                 { error: 'add and remove must be disjoint sets' },
                 { status: 400 },
             );
         }
 
-        if (add.length === 0 && remove.length === 0) {
-            return NextResponse.json({ added: 0, removed: 0 });
-        }
-
-        // Library ids -> UserMedia row ids through the MediaItem (tmdbId,
-        // mediaType) key. Malformed ids are dropped, and so are rows of the
-        // other bucket (the `inWishList` filter) and of hidden titles.
-        const parsed: Array<{ libId: string; tmdbId: number; mediaType: 'movie' | 'tv' }> = [];
-        for (const libId of [...add, ...remove]) {
-            const p = parseLibraryId(libId);
-            if (p) parsed.push({ libId, tmdbId: p.tmdbId, mediaType: p.mediaType });
-        }
-
-        // Split by mediaType so each branch becomes a single tmdbId IN (...)
-        // lookup against the (tmdbId, mediaType) composite unique on MediaItem.
-        // A flat OR over 500 relation predicates causes Postgres to plan poorly
-        // — splitting drops a 500-id sync from ~5s to sub-second.
-        const movieTmdbIds = parsed.filter(p => p.mediaType === 'movie').map(p => p.tmdbId);
-        const tvTmdbIds    = parsed.filter(p => p.mediaType === 'tv'   ).map(p => p.tmdbId);
-
-        const mediaItemOr: Array<{ mediaType: 'movie' | 'tv'; tmdbId: { in: number[] } }> = [];
-        if (movieTmdbIds.length > 0) mediaItemOr.push({ mediaType: 'movie', tmdbId: { in: movieTmdbIds } });
-        if (tvTmdbIds.length    > 0) mediaItemOr.push({ mediaType: 'tv',    tmdbId: { in: tvTmdbIds    } });
-
-        const userMediaRows = mediaItemOr.length === 0 ? [] : await prisma.userMedia.findMany({
-            where: {
-                userId,
-                inWishList: body.inWishList,
-                mediaItem:  { ...VISIBLE_TITLE, ...(mediaItemOr.length === 1 ? mediaItemOr[0] : { OR: mediaItemOr }) },
-            },
-            select: {
-                id:        true,
-                mediaItem: { select: { tmdbId: true, mediaType: true } },
-            },
+        // An id counts only as the app writes it: with a zero before the number the two
+        // lists could name one title, and the check above would not see it.
+        const named = [...add.map((id) => ({ id, mark: true })), ...remove.map((id) => ({ id, mark: false }))].flatMap(({ id, mark }) => {
+            const title = parseLibraryId(id);
+            return title && buildLibraryId(title.tmdbId, title.mediaType) === id ? [{ ...title, mark }] : [];
         });
-
-        // Library id -> UserMedia row id. Ids missing here do not exist for
-        // this user or sit in the other bucket; they are skipped.
-        const libIdToUmId = new Map<string, string>();
-        for (const row of userMediaRows) {
-            libIdToUmId.set(`tmdb-${row.mediaItem.mediaType}-${row.mediaItem.tmdbId}`, row.id);
-        }
-
-        const addUmIds:    string[] = [];
-        const removeUmIds: string[] = [];
-        for (const libId of add)    { const um = libIdToUmId.get(libId); if (um) addUmIds.push(um); }
-        for (const libId of remove) { const um = libIdToUmId.get(libId); if (um) removeUmIds.push(um); }
-
-        if (addUmIds.length === 0 && removeUmIds.length === 0) {
+        if (named.length === 0) {
             return NextResponse.json({ added: 0, removed: 0 });
         }
 
-        const ops = [];
-        if (addUmIds.length > 0) {
-            ops.push(prisma.userMedia.updateMany({
-                where: {
-                    id:          { in: addUmIds },
-                    inWatchList: false,
-                },
-                data: { inWatchList: true },
-            }));
-        }
-        if (removeUmIds.length > 0) {
-            ops.push(prisma.userMedia.updateMany({
-                where: {
-                    id:          { in: removeUmIds },
-                    inWatchList: true,
-                },
-                data: { inWatchList: false },
-            }));
-        }
+        // One statement for both lists, without reading the library into the memory of
+        // the server. Why the rows are locked first, in this order, and why the time
+        // names its zone: /api/movies/move/bulk. Ids that name nothing of this user's,
+        // rows of the other bucket and hidden titles are passed over.
+        const [changed] = await prisma.$queryRaw<Array<{ added: number; removed: number }>>`
+            WITH locked AS (
+                SELECT own.id, named.mark
+                FROM unnest(${named.map((id) => id.mediaType)}::text[], ${named.map((id) => id.tmdbId)}::int[], ${named.map((id) => id.mark)}::boolean[])
+                    AS named("mediaType", "tmdbId", mark)
+                JOIN "MediaItem" m ON m."mediaType" = named."mediaType" AND m."tmdbId" = named."tmdbId"
+                JOIN "UserMedia" own ON own."mediaItemId" = m.id
+                WHERE own."userId" = ${userId} AND own."inWishList" = ${body.inWishList}
+                  AND own."inWatchList" <> named.mark AND m.adult = false
+                ORDER BY own.id
+                FOR UPDATE OF own
+            ), changed AS (
+                UPDATE "UserMedia" um
+                SET "inWatchList" = locked.mark, "updatedAt" = ${new Date()}::timestamptz AT TIME ZONE 'UTC'
+                FROM locked
+                WHERE um.id = locked.id
+                RETURNING um."inWatchList"
+            )
+            SELECT count(*) FILTER (WHERE "inWatchList")::int AS added, count(*) FILTER (WHERE NOT "inWatchList")::int AS removed
+            FROM changed
+        `;
 
-        const results = await prisma.$transaction(ops);
-        const added   = addUmIds.length    > 0 ? results[0].count                              : 0;
-        const removed = removeUmIds.length > 0 ? results[addUmIds.length > 0 ? 1 : 0].count    : 0;
-
-        return NextResponse.json({ added, removed });
+        return NextResponse.json({ added: changed.added, removed: changed.removed });
     } catch (error) {
         logError('Failed to sync watchlist diff', error);
         return NextResponse.json({ error: 'Failed to update' }, { status: 500 });

@@ -23,6 +23,11 @@
 - **Shared catalog, per-user state** - no per-user fact on a catalog
   row; only the service layer writes the catalog. → `DATABASE.md`
   ("Write authority")
+- **Several rows of a library are locked in the order of their ids** - a
+  statement that changes many `UserMedia` rows takes them by `ORDER BY id FOR
+  UPDATE` first. One that takes them in another order and one of the others can
+  each hold what the other waits for, and PostgreSQL ends one of the two.
+  → `app/api/movies/move/bulk/route.ts`
 - **Write-side mappers throw on upstream drift; read-side tolerate.**
   → `lib/media-item-service.ts` (`pickCollection` vs `parseCollectionJson`)
 - **BigInt revenue / budget** become Number only at the JSON boundary.

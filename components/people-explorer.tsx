@@ -10,6 +10,7 @@ import { useMediaStatusStore } from '@/contexts/media-status-context';
 // Type-only import — no runtime dependency on the server-side helper.
 import type { TopPerson, Role as LeaderboardRole } from '@/lib/people-leaderboard';
 import { readApiError } from '@/lib/api-error';
+import { PEOPLE_QUERY_MAX } from '@/lib/people-query';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import type {
   SearchResult,
@@ -351,6 +352,7 @@ export function PeopleExplorer() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search people"
+              maxLength={PEOPLE_QUERY_MAX}
             />
             {searched && searchSource === 'tmdb' && results.length > 0 && (
               <div className="mt-2 flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">

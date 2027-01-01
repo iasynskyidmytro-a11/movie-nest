@@ -289,24 +289,27 @@ Every surface that adds or moves a title goes through
   there for any route of the library: not in the lists, `404` for one id,
   passed over and not counted by the bulk routes. Adding an adult title is
   `404 Title is not available`.
-- **`GET /api/movies` has two modes.** Without a query: the full library
-  with the clickable people, fetched in one batch. With `?summary=1`:
-  only `{ id, inWishList }[]`, without the catalog join - for marking
-  search results. Anything that needs more uses the default mode.
+- **`GET /api/movies` answers `?summary=1` alone**: the whole library as
+  `{ id, inWishList }[]`, for marking search results. Any other query is
+  `400`, and the library is not read. A library has no limit of size, and
+  one answer with every field of all its titles can take more memory than
+  the server has. The fields of one title: `GET /api/movies/[id]`.
 
 ## Bulk operations
 
 | Route | What it does | Limit |
 |---|---|---|
 | `PATCH /api/movies/watchlist` | Sets the watchlist flag on ALL rows of one page (Nest or Wishlist) in one statement; answers the number of rows really changed | - |
-| `POST /api/movies/watchlist/sync` | Applies a diff (`add`, `remove`) of the multi-select mode in ONE transaction, so a half-applied state is impossible; the two sets must be disjoint; answers the real counts | `add` + `remove` ≤ 50 000 ids |
+| `POST /api/movies/watchlist/sync` | Applies a diff (`add`, `remove`) of the multi-select mode in ONE statement, so a half-applied state is impossible; the two sets must be disjoint; answers the real counts | `add` + `remove` ≤ 50 000 ids |
 | `POST /api/movies/move/bulk` | Moves rows between Nest and Wishlist; the direction is implied by `fromWishList` | 1..50 000 ids |
 | `POST /api/movies/bulk-import/preview` | **Closed, answers `404`.** Dry run of the folder import: writes no `MediaItem` and no `UserMedia` | 500 items; 3 / minute / user |
 | `POST /api/movies/bulk-import` | **Closed, answers `404`.** Adds movies to the library | 500 items; 1 / minute / user |
 
-- The bulk routes take library ids, group them by media type and resolve
-  each group with one `tmdbId IN (...)` lookup on the composite key - not
-  one predicate per id.
+- The first three are one SQL statement each, and no row of the library is read
+  into the memory of the server. The ids go to it as arrays and meet the titles by
+  the composite key. The rows are locked in one order
+  (`INVARIANTS_AND_GOTCHAS.md`, "Several rows of a library are locked in the
+  order of their ids").
 - The two imports, while they are open, answer a stream of events, 5
   items at a time, and are movie-only. An ambiguous title without a
   chosen match fails - it is never guessed; a title already in the
@@ -397,6 +400,8 @@ account (`lib/tmdb-request-limit.ts`):
   when no work of theirs is stored. An answer
   about somebody else, or without an id, is such a failure, for the details and
   for the filmography alike.
+- **A search for people** takes at most 200 characters (`lib/people-query.ts`);
+  a longer one is `400`, and nobody is asked.
 - **The people search at TMDb** (`POST /api/people/search` when the catalog has
   nobody, `POST /api/people/search-tmdb`) asks with `include_adult=true` and
   filters by itself: TMDb would also leave out flagged people who play in

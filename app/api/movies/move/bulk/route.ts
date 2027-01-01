@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { VISIBLE_TITLE } from '@/lib/adult-content';
+import { Prisma } from '@prisma/client';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
@@ -21,9 +21,8 @@ import { noStore } from '@/lib/no-store';
 // Response: { moved: number } - the rows actually flipped, not the request
 // size. Rows outside the scope (e.g. already in the destination) are skipped.
 
-// Generous defensive bound — covers any realistic personal catalog. The
-// underlying SQL splits ids by mediaType into two IN-list lookups, so the
-// query plan stays index-friendly well past this number.
+// Covers any realistic library. The ids go to PostgreSQL as arrays, each of them
+// one value of the statement: a list of single values ends at 32,767.
 const MAX_IDS = 50000;
 
 function isStringArray(value: unknown): value is string[] {
@@ -53,59 +52,41 @@ export const POST = noStore(async function POST(request: Request) {
 
         const ids = body.ids;
 
-        // Library ids -> UserMedia row ids, as in /api/movies/watchlist/sync.
-        // Malformed ids are dropped, and so are rows of the other bucket (the
-        // `inWishList` filter), so a stale tab cannot cross over, and rows of
-        // hidden titles.
-        const parsed: Array<{ libId: string; tmdbId: number; mediaType: 'movie' | 'tv' }> = [];
-        for (const libId of ids) {
-            const p = parseLibraryId(libId);
-            if (p) parsed.push({ libId, tmdbId: p.tmdbId, mediaType: p.mediaType });
-        }
-
-        if (parsed.length === 0) {
+        const named = ids.map(parseLibraryId).filter((id) => id !== null);
+        if (named.length === 0) {
             return NextResponse.json({ moved: 0 });
         }
 
-        // Split by mediaType so each branch becomes a single tmdbId IN (...)
-        // lookup against the (tmdbId, mediaType) composite unique on MediaItem.
-        // A flat OR over 500 relation predicates causes Postgres to plan poorly.
-        const movieTmdbIds = parsed.filter(p => p.mediaType === 'movie').map(p => p.tmdbId);
-        const tvTmdbIds    = parsed.filter(p => p.mediaType === 'tv'   ).map(p => p.tmdbId);
+        // One statement: no row of the library is read into the memory of the server,
+        // and the move is made as a whole or not at all. Ids that name nothing of this
+        // user's, rows of the other bucket (a stale tab cannot cross over) and hidden
+        // titles are passed over. Every row that is left flips, so each gets a new
+        // `bucketEnteredAt`; inWatchList is a separate marker and stays as it is.
+        //
+        // The rows are locked in the order of their ids, here and in the two routes
+        // under /api/movies/watchlist. Two requests that lock the same rows in different
+        // orders wait for each other, and PostgreSQL ends one of them. A row that
+        // changed during the wait is looked at again.
+        //
+        // The columns hold UTC without a zone: a bare time would be stored in the time
+        // zone that the database server is set to.
+        const now = Prisma.sql`${new Date()}::timestamptz AT TIME ZONE 'UTC'`;
+        const moved = await prisma.$executeRaw`
+            UPDATE "UserMedia" um
+            SET "inWishList" = ${!body.fromWishList}, "bucketEnteredAt" = ${now}, "updatedAt" = ${now}
+            FROM (
+                SELECT own.id
+                FROM unnest(${named.map((id) => id.mediaType)}::text[], ${named.map((id) => id.tmdbId)}::int[]) AS named("mediaType", "tmdbId")
+                JOIN "MediaItem" m ON m."mediaType" = named."mediaType" AND m."tmdbId" = named."tmdbId"
+                JOIN "UserMedia" own ON own."mediaItemId" = m.id
+                WHERE own."userId" = ${userId} AND own."inWishList" = ${body.fromWishList} AND m.adult = false
+                ORDER BY own.id
+                FOR UPDATE OF own
+            ) AS locked
+            WHERE um.id = locked.id
+        `;
 
-        const mediaItemOr: Array<{ mediaType: 'movie' | 'tv'; tmdbId: { in: number[] } }> = [];
-        if (movieTmdbIds.length > 0) mediaItemOr.push({ mediaType: 'movie', tmdbId: { in: movieTmdbIds } });
-        if (tvTmdbIds.length    > 0) mediaItemOr.push({ mediaType: 'tv',    tmdbId: { in: tvTmdbIds    } });
-
-        const userMediaRows = await prisma.userMedia.findMany({
-            where: {
-                userId,
-                inWishList: body.fromWishList,
-                mediaItem:  { ...VISIBLE_TITLE, ...(mediaItemOr.length === 1 ? mediaItemOr[0] : { OR: mediaItemOr }) },
-            },
-            select: { id: true },
-        });
-
-        if (userMediaRows.length === 0) {
-            return NextResponse.json({ moved: 0 });
-        }
-
-        // The `where` matches only rows whose `inWishList` equals
-        // `fromWishList`, so every matched row flips and an unconditional
-        // `bucketEnteredAt: new Date()` needs no per-row read. inWatchList is
-        // a separate marker; a move leaves it as the user set it.
-        const result = await prisma.userMedia.updateMany({
-            where: {
-                id:         { in: userMediaRows.map(r => r.id) },
-                inWishList: body.fromWishList,
-            },
-            data: {
-                inWishList:      !body.fromWishList,
-                bucketEnteredAt: new Date(),
-            },
-        });
-
-        return NextResponse.json({ moved: result.count });
+        return NextResponse.json({ moved });
     } catch (error) {
         logError('Failed to bulk move', error);
         return NextResponse.json({ error: 'Failed to move' }, { status: 500 });

@@ -71,7 +71,7 @@ describe("a session that has ended, at the library routes, on PostgreSQL (TEST_D
     }
 
     // What a browser can ask of the library with its cookie: read it, add to it, move a title to Planned, delete it.
-    const read   = (cookie: string) => answer(send("GET", "/api/movies", cookie, library.GET));
+    const read   = (cookie: string) => answer(send("GET", "/api/movies?summary=1", cookie, library.GET));
     const add    = (cookie: string) => answer(send("POST", "/api/movies", cookie, library.POST, { id: NOT_YET }));
     const change = (cookie: string) => answer(send("PATCH", `/api/movies/${OWNED}`, cookie, (request) => oneTitle.PATCH(request, at(OWNED)), { inWishList: true }));
     const remove = (cookie: string) => answer(send("DELETE", `/api/movies/${OWNED}`, cookie, (request) => oneTitle.DELETE(request, at(OWNED))));

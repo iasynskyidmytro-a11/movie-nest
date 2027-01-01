@@ -27,6 +27,9 @@ const ALICE_ROW = {
 
 /** What the tests read of a query: whose rows it is about. */
 type OwnerQuery = { where: { userId?: string; id?: string | { in: string[] }; mediaItem?: { tmdbId?: number } } };
+type RawStatement = [text: TemplateStringsArray, ...values: unknown[]];
+/** The value that a raw statement compares "userId" with. */
+const ownerOf = ([text, ...values]: RawStatement) => values[text.findIndex((part) => part.endsWith('"userId" = '))];
 
 const { readSessionState, db } = vi.hoisted(() => ({
     readSessionState: vi.fn(),
@@ -38,14 +41,14 @@ const { readSessionState, db } = vi.hoisted(() => ({
         user:      { update: vi.fn<(args: Prisma.UserUpdateArgs) => Promise<unknown>>() },
         userMedia: {
             findFirst:  vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
-            findMany:   vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
             update:     vi.fn<(query: OwnerQuery) => Promise<unknown>>(),
-            updateMany: vi.fn<(query: OwnerQuery) => Promise<{ count: number }>>(),
             delete:     vi.fn(),
         },
         userMovieCollection: { upsert: vi.fn<(args: Prisma.UserMovieCollectionUpsertArgs) => Promise<unknown>>(), deleteMany: vi.fn() },
         movieCollection:     { findUnique: vi.fn() },
         mediaItem:           { findMany: vi.fn(async () => []) },
+        $queryRaw:           vi.fn<(...statement: RawStatement) => Promise<unknown>>(),
+        $executeRaw:         vi.fn<(...statement: RawStatement) => Promise<number>>(),
         $transaction:        vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
     },
 }));
@@ -81,10 +84,9 @@ beforeEach(() => {
     // The database: a library row is found only through its real owner.
     db.userMedia.findFirst.mockImplementation(async ({ where }: OwnerQuery) =>
         where?.userId === ALICE && where?.mediaItem?.tmdbId === 603 ? ALICE_ROW : null);
-    db.userMedia.findMany.mockImplementation(async ({ where }: OwnerQuery) =>
-        where?.userId === ALICE ? [{ id: ALICE_ROW.id, mediaItem: { tmdbId: 603, mediaType: "movie" } }] : []);
+    db.$executeRaw.mockImplementation(async (...statement) => ownerOf(statement) === ALICE ? 1 : 0);
+    db.$queryRaw.mockImplementation(async (...statement) => [{ added: ownerOf(statement) === ALICE ? 1 : 0, removed: 0 }]);
     db.userMedia.update.mockResolvedValue(ALICE_ROW);
-    db.userMedia.updateMany.mockResolvedValue({ count: 0 });
     db.userMedia.delete.mockResolvedValue(ALICE_ROW);
     db.user.update.mockResolvedValue({});
     db.movieCollection.findUnique.mockResolvedValue({ posterPath: "/default.jpg", partsJson: [{ tmdbId: 603 }], tmdbDeletedAt: null });
@@ -172,8 +174,10 @@ describe("another user's library in bulk operations", () => {
         const res = await watchlistPatch(jsonRequest("PATCH", "/api/movies/watchlist", { inWatchList: false, inWishList: false, userId: ALICE }));
 
         expect(res.status).toBe(200);
-        expect(db.userMedia.updateMany).toHaveBeenCalledTimes(1);
-        expect(db.userMedia.updateMany.mock.calls[0][0].where.userId).toBe(MALLORY);
+        expect(await res.json()).toEqual({ count: 0 });
+        expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+        expect(ownerOf(db.$executeRaw.mock.calls[0])).toBe(MALLORY);
+        expect(db.$executeRaw.mock.calls[0]).not.toContain(ALICE);
     });
 
     it("move between lists (/api/movies/move/bulk): someone else's ids move nothing", async () => {
@@ -183,8 +187,9 @@ describe("another user's library in bulk operations", () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ moved: 0 });
-        expect(db.userMedia.findMany.mock.calls[0][0].where.userId).toBe(MALLORY);
-        expect(db.userMedia.updateMany).not.toHaveBeenCalled();
+        expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+        expect(ownerOf(db.$executeRaw.mock.calls[0])).toBe(MALLORY);
+        expect(db.$executeRaw.mock.calls[0]).not.toContain(ALICE);
     });
 
     it("sync watched flags (/api/movies/watchlist/sync): someone else's ids change nothing", async () => {
@@ -195,21 +200,20 @@ describe("another user's library in bulk operations", () => {
         }));
 
         expect(res.status).toBe(200);
-        expect(db.userMedia.findMany.mock.calls[0][0].where.userId).toBe(MALLORY);
-        // No row of Mallory's matched, so there is no id to update.
-        for (const [args] of db.userMedia.updateMany.mock.calls) {
-            expect(args.where.id).toEqual({ in: [] });
-        }
+        expect(await res.json()).toEqual({ added: 0, removed: 0 });
+        expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(ownerOf(db.$queryRaw.mock.calls[0])).toBe(MALLORY);
+        expect(db.$queryRaw.mock.calls[0]).not.toContain(ALICE);
     });
 
-    it("control: the owner's own ids are found and moved", async () => {
+    it("control: the owner's own ids are found, moved and marked", async () => {
         signedInAs(ALICE);
-        db.userMedia.updateMany.mockResolvedValue({ count: 1 });
 
-        const res = await moveBulk(jsonRequest("POST", "/api/movies/move/bulk", { fromWishList: false, ids: ["tmdb-movie-603"] }));
+        const moved = await moveBulk(jsonRequest("POST", "/api/movies/move/bulk", { fromWishList: false, ids: ["tmdb-movie-603"] }));
+        const marked = await watchlistSync(jsonRequest("POST", "/api/movies/watchlist/sync", { inWishList: false, add: ["tmdb-movie-603"], remove: [] }));
 
-        expect(await res.json()).toEqual({ moved: 1 });
-        expect(db.userMedia.updateMany.mock.calls[0][0].where.id).toEqual({ in: [ALICE_ROW.id] });
+        expect(await moved.json()).toEqual({ moved: 1 });
+        expect(await marked.json()).toEqual({ added: 1, removed: 0 });
     });
 });
 

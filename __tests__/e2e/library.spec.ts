@@ -60,7 +60,8 @@ test("a title is found, added to Nest, moved to Planned and back with Undo, move
     await row(page).click();
     await saved(page, "PATCH", () => page.getByRole("button", { name: "Move to Planned" }).click());
     await page.reload();
-    await expect(page.getByText("60 in Nest")).toBeVisible();
+    // For a moment the list can be there twice, once hidden: the server sends it after the rest of the page.
+    await expect(page.getByText("60 in Nest").filter({ visible: true })).toBeVisible();
     await expect(row(page)).toHaveCount(0);
 
     await page.goto("/wishlist");

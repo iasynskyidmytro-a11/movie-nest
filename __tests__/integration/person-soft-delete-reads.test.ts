@@ -36,10 +36,7 @@ import {
     getPersonCombinedCredits,
     TmdbHttpError,
 } from '@/lib/tmdb';
-import {
-    fetchPeopleForMedia,
-    fetchPeopleForMediaBatch,
-} from '@/lib/media-item-service';
+import { fetchPeopleForMedia } from '@/lib/media-item-service';
 import { GET as getPersonRoute } from '@/app/api/people/[id]/route';
 import { POST as importPersonRoute } from '@/app/api/people/import/route';
 
@@ -193,7 +190,7 @@ describe('POST /api/people/import — symmetric undelete', () => {
     });
 });
 
-// ── lib/media-item-service.ts → fetchPeopleForMedia[Batch] ──────────────────
+// ── lib/media-item-service.ts → fetchPeopleForMedia ─────────────────────────
 
 describe('fetchPeopleForMedia — filters soft-deleted persons from cast/crew', () => {
 
@@ -210,24 +207,6 @@ describe('fetchPeopleForMedia — filters soft-deleted persons from cast/crew', 
             person:    { tmdbDeletedAt: null },
         });
         // Existing ordering preserved — tuple stability check.
-        expect(arg?.orderBy).toEqual({ createdAt: 'asc' });
-    });
-});
-
-describe('fetchPeopleForMediaBatch — filters soft-deleted persons', () => {
-
-    it('passes person: { tmdbDeletedAt: null } in the batched query', async () => {
-        vi.mocked(prisma.personCredit.findMany).mockResolvedValue([]);
-
-        await fetchPeopleForMediaBatch([
-            { tmdbId: 550, mediaType: 'movie' },
-            { tmdbId: 1399, mediaType: 'tv' },
-        ]);
-
-        const arg = vi.mocked(prisma.personCredit.findMany).mock.calls[0][0];
-        expect(arg?.where?.person).toEqual({ tmdbDeletedAt: null });
-        expect(arg?.where?.mediaId).toEqual({ in: [550, 1399] });
-        expect(arg?.where?.mediaType).toEqual({ in: ['movie', 'tv'] });
         expect(arg?.orderBy).toEqual({ createdAt: 'asc' });
     });
 });

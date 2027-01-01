@@ -16,9 +16,10 @@ import { startBrowserRequests, signIn, send, answer, at } from "../helpers/signe
  *
  * Then the library through its API, on rows: the list a person gets, a
  * delete, a title that only another person has, what "Undo" sends after a
- * move or an add, and a bulk move. Whose rows a request reaches is decided by
- * the queries themselves, so it is read off the rows afterwards - a pretend
- * database would only repeat what the test told it.
+ * move or an add, a bulk move and the two changes of marks, also with the
+ * longest lists and while another request holds a row. Whose rows a request
+ * reaches is decided by the queries themselves, so it is read off the rows
+ * afterwards - a pretend database would only repeat what the test told it.
  *
  * Last a title that TMDb marks as adult: the library, the tops and the people
  * leaderboard leave it out, its rows stay, and it is back with the mark gone.
@@ -140,11 +141,13 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
 
     // What the pages send.
     const add      = (who: Person, id: string, more: object = {}) => answer(send("POST", "/api/movies", who.cookie, addToLibrary, { id, ...more }));
-    const list     = (who: Person, query = "") => answer<Array<{ id: string }>>(send("GET", `/api/movies${query}`, who.cookie, readLibrary));
+    const list     = (who: Person) => answer<Array<{ id: string }>>(send("GET", "/api/movies?summary=1", who.cookie, readLibrary));
     const read     = (who: Person, id: string) => answer(send("GET", `/api/movies/${id}`, who.cookie, (request) => readTitle(request, at(id))));
     const change   = (who: Person, id: string, body: object) => answer(send("PATCH", `/api/movies/${id}`, who.cookie, (request) => changeTitle(request, at(id)), body));
     const remove   = (who: Person, id: string) => answer(send("DELETE", `/api/movies/${id}`, who.cookie, (request) => removeTitle(request, at(id))));
     const moveMany = (who: Person, body: object) => answer(send("POST", "/api/movies/move/bulk", who.cookie, moveTitles, body));
+    const markMany = (who: Person, body: object) => answer(send("POST", "/api/movies/watchlist/sync", who.cookie, markSome, body));
+    const markPage = (who: Person, body: object) => answer(send("PATCH", "/api/movies/watchlist", who.cookie, markAll, body));
 
     // What the database holds.
     const libraryOf = (who: { id: string }) => db.raw.userMedia.count({ where: { userId: who.id } });
@@ -160,7 +163,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
      * A library row written straight into the database (its title: `db.newTitle`), for a test that is not about TMDb
      * or about the add. In Nest, marked as watched and with no time - unless `row` says otherwise.
      */
-    const has = (who: { id: string }, title: { id: string }, row: Partial<Pick<UserMedia, "inWatchList" | "inWishList" | "bucketEnteredAt">> = {}) =>
+    const has = (who: { id: string }, title: { id: string }, row: Partial<Pick<UserMedia, "id" | "inWatchList" | "inWishList" | "bucketEnteredAt">> = {}) =>
         db.raw.userMedia.create({ data: { userId: who.id, mediaItemId: title.id, ...row } });
 
     /**
@@ -351,7 +354,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
 
     // ── GET /api/movies ──────────────────────────────────────────────────────
 
-    it("the library a person gets: their own titles of both lists with what the page shows - and nothing of another person's", async () => {
+    it("the library a person gets: the ids of their own titles of both lists, and of each what the page shows - and nothing of another person's", async () => {
         const ann = await signedIn("list-ann");
         const bob = await signedIn("list-bob");
         const newcomer = await signedIn("list-newcomer");
@@ -363,9 +366,12 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         const anns = await list(ann);
         const bobs = await list(bob);
 
-        expect(anns.status).toBe(200);
+        expect([anns.status, bobs.status]).toEqual([200, 200]);
+        expect(byId(anns.body)).toEqual([{ id: FILM, inWishList: false }, { id: SERIES, inWishList: true }]);
+        expect(byId(bobs.body)).toEqual([{ id: FILM, inWishList: true }, { id: OTHER_FILM, inWishList: false }]);
+        expect(await list(newcomer)).toEqual({ status: 200, body: [] });
         // The people of the film and of the series with the same number are not mixed either.
-        expect(byId(anns.body)).toMatchObject([
+        expect([(await read(ann, FILM)).body, (await read(ann, SERIES)).body]).toMatchObject([
             {
                 id: FILM, title: "Few Options", type: "movie", year: "2011", tmdbRating: 5.6, poster: expect.stringMatching(/\/few-options\.jpg$/),
                 inWishList: false, inWatchList: true, bucketEnteredAt: expect.any(String),
@@ -377,15 +383,11 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
                 people: { directors: [], cast: [{ name: "Sam Second", character: "Valery" }], creators: [{ name: "Chris Creator" }] },
             },
         ]);
-        expect(bobs.status).toBe(200);
-        expect(byId(bobs.body)).toMatchObject([
+        expect([(await read(bob, FILM)).body, (await read(bob, OTHER_FILM)).body]).toMatchObject([
             { id: FILM, title: "Few Options", inWishList: true },
             { id: OTHER_FILM, title: "Only Theirs", inWishList: false },
         ]);
-        // The short list behind the "in your library" marks: the same rows of the same person.
-        expect(byId((await list(ann, "?summary=1")).body)).toEqual([{ id: FILM, inWishList: false }, { id: SERIES, inWishList: true }]);
-        expect(byId((await list(bob, "?summary=1")).body)).toEqual([{ id: FILM, inWishList: true }, { id: OTHER_FILM, inWishList: false }]);
-        expect(await list(newcomer)).toEqual({ status: 200, body: [] });
+        expect(await read(ann, OTHER_FILM)).toEqual(NOT_THERE);
         expect(errors).not.toHaveBeenCalled();
     });
 
@@ -427,16 +429,13 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         await markFilm(true);
 
         expect((await list(ann)).body.map(({ id }) => id)).toEqual([SERIES]);
-        expect((await list(ann, "?summary=1")).body.map(({ id }) => id)).toEqual([SERIES]);
         expect(await read(ann, FILM)).toEqual(NOT_THERE);
         expect(await change(ann, FILM, { inWishList: true })).toEqual(NOT_THERE);
         expect(await remove(ann, FILM)).toEqual(NOT_THERE);
         expect(await moveMany(ann, { fromWishList: false, ids: [FILM] })).toEqual({ status: 200, body: { moved: 0 } });
         expect(await add(ann, FILM)).toEqual({ status: 404, body: { error: "Title is not available" } });
-        expect(await answer(send("POST", "/api/movies/watchlist/sync", ann.cookie, markSome, { inWishList: false, add: [], remove: [FILM] })))
-            .toEqual({ status: 200, body: { added: 0, removed: 0 } });
-        expect(await answer(send("PATCH", "/api/movies/watchlist", ann.cookie, markAll, { inWishList: false, inWatchList: false })))
-            .toEqual({ status: 200, body: { count: 1 } });
+        expect(await markMany(ann, { inWishList: false, add: [], remove: [FILM] })).toEqual({ status: 200, body: { added: 0, removed: 0 } });
+        expect(await markPage(ann, { inWishList: false, inWatchList: false })).toEqual({ status: 200, body: { count: 1 } });
         expect((await rowsOf(ann))[FILM]).toEqual(before[FILM]);
 
         await markFilm(false);
@@ -503,6 +502,7 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
             expect(await change(mallory, id, wanted), id).toEqual(NOT_THERE);
             expect(await remove(mallory, id), id).toEqual(NOT_THERE);
             expect(await moveMany(mallory, { fromWishList: false, ids: [id], userId: ann.id }), id).toEqual({ status: 200, body: { moved: 0 } });
+            expect(await markMany(mallory, { inWishList: false, add: [], remove: [id], userId: ann.id }), id).toEqual({ status: 200, body: { added: 0, removed: 0 } });
         }
 
         expect(await rowsOf(ann)).toEqual(before);
@@ -656,6 +656,116 @@ describe("the catalogue and an add to a library on PostgreSQL (TEST_DATABASE_URL
         // The same request once more, as from a tab that still shows them in Nest: nothing is left to move.
         expect(await moveMany(ann, named)).toEqual({ status: 200, body: { moved: 0 } });
         expect(await rowsOf(ann)).toEqual(anns);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── POST /api/movies/watchlist/sync ──────────────────────────────────────
+
+    it("a change of marks takes exactly the titles named and counts the marks that changed: not the film or the series with the same TMDb number, not a title in the other list, not another person's row", async () => {
+        const catalogue = [
+            await db.newTitle(ID, "movie", "Few Options"),
+            await db.newTitle(ID, "tv", "Chernobyl"),
+            await db.newTitle(OTHER_ID, "movie", "Another Film"),
+            await db.newTitle(OTHER_ID, "tv", "Another Series"),
+        ];
+        const ann = await signedIn("marks-ann");
+        const bob = await signedIn("marks-bob");
+        for (const [i, title] of catalogue.entries()) {
+            await has(ann, title, { inWatchList: i > 1, bucketEnteredAt: LONG_AGO });
+            await has(bob, title, { inWatchList: i > 1, bucketEnteredAt: LONG_AGO });
+        }
+        const annsBefore = await rowsOf(ann);
+        const bobsBefore = await rowsOf(bob);
+        // Named twice, nobody's, no id at all, and a number that is not written as the app writes it: one mark to set, one to take.
+        const named = { add: [FILM, FILM, NOBODYS, "not-an-id", `tmdb-tv-0${ID}`], remove: [OTHER_SERIES] };
+        const started = Date.now();
+
+        expect(await markMany(ann, { ...named, inWishList: true })).toEqual({ status: 200, body: { added: 0, removed: 0 } });
+        expect(await rowsOf(ann)).toEqual(annsBefore);
+        expect(await markMany(ann, { ...named, inWishList: false })).toEqual({ status: 200, body: { added: 1, removed: 1 } });
+
+        const anns = await rowsOf(ann);
+        for (const [id, inWatchList] of [[FILM, true], [OTHER_SERIES, false]] as const) {
+            expect(anns[id], id).toEqual({ ...annsBefore[id], inWatchList, updatedAt: anns[id].updatedAt });
+            expect(anns[id].updatedAt.getTime(), id).toBeGreaterThanOrEqual(started);
+        }
+        for (const id of [SERIES, OTHER_FILM]) expect(anns[id], id).toEqual(annsBefore[id]);
+        expect(await rowsOf(bob)).toEqual(bobsBefore);
+
+        // The same request once more: every mark is there already, and no row is written.
+        expect(await markMany(ann, { ...named, inWishList: false })).toEqual({ status: 200, body: { added: 0, removed: 0 } });
+        expect(await rowsOf(ann)).toEqual(anns);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── PATCH /api/movies/watchlist ──────────────────────────────────────────
+
+    it("the mark for a whole page changes the rows of that list that have the other mark, and nothing else of them - not the other list, not another person's row", async () => {
+        const catalogue = [
+            await db.newTitle(ID, "movie", "Few Options"),
+            await db.newTitle(ID, "tv", "Chernobyl"),
+            await db.newTitle(OTHER_ID, "movie", "Another Film"),
+        ];
+        const ann = await signedIn("page-ann");
+        const bob = await signedIn("page-bob");
+        for (const [i, title] of catalogue.entries()) {
+            for (const who of [ann, bob]) await has(who, title, { inWatchList: i === 1, inWishList: i === 2, bucketEnteredAt: LONG_AGO });
+        }
+        const before = await rowsOf(ann);
+        const bobsBefore = await rowsOf(bob);
+        const started = Date.now();
+
+        expect(await markPage(ann, { inWishList: false, inWatchList: true, userId: bob.id })).toEqual({ status: 200, body: { count: 1 } });
+
+        const after = await rowsOf(ann);
+        expect(after).toEqual({ ...before, [FILM]: { ...before[FILM], inWatchList: true, updatedAt: after[FILM].updatedAt } });
+        expect(after[FILM].updatedAt.getTime()).toBeGreaterThanOrEqual(started);
+        expect(await rowsOf(bob)).toEqual(bobsBefore);
+        expect(await markPage(ann, { inWishList: false, inWatchList: true })).toEqual({ status: 200, body: { count: 0 } });
+        expect(await rowsOf(ann)).toEqual(after);
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // ── long lists, and several requests at the same moment ──────────────────
+
+    it("a list of 50,000 ids, as long as the routes allow, is carried out", async () => {
+        const ann = await signedIn("long-lists");
+        await has(ann, await db.newTitle(ID, "movie", "Few Options"), { bucketEnteredAt: LONG_AGO });
+        const nobodys = Array.from({ length: 49_999 }, (_, i) => `tmdb-${i % 2 ? "movie" : "tv"}-${1_000_000 + i}`);
+
+        expect(await markMany(ann, { inWishList: false, add: nobodys, remove: [FILM] })).toEqual({ status: 200, body: { added: 0, removed: 1 } });
+        expect(await moveMany(ann, { fromWishList: false, ids: [...nobodys, FILM] })).toEqual({ status: 200, body: { moved: 1 } });
+
+        expect((await rowsOf(ann))[FILM]).toMatchObject({ inWatchList: false, inWishList: true });
+        expect(errors).not.toHaveBeenCalled();
+    });
+
+    // Of two requests that each hold a row the other waits for, PostgreSQL ends one. So the three routes take
+    // the rows in one order, by their id, whatever the order of the titles, of the lists or of the table.
+    it.each([
+        ["a bulk move",             { fromWishList: false, ids: [OTHER_SERIES, OTHER_FILM, SERIES, FILM] },         { moved: 3 }],
+        ["a change of marks",       { inWishList: false, add: [OTHER_SERIES, OTHER_FILM], remove: [SERIES, FILM] }, { added: 2, removed: 1 }],
+        ["the mark for a page",     { inWishList: false, inWatchList: false },                                      { count: 1 }],
+    ])("%s holds no row while it waits for the first one, and leaves that row as the other request made it", async (what, body, done) => {
+        const ann = await signedIn("lock-order");
+        // The table has them the other way round: the last id first.
+        for (const [id, number, type] of [["d", OTHER_ID, "tv"], ["c", OTHER_ID, "movie"], ["b", ID, "tv"], ["a", ID, "movie"]] as const) {
+            await has(ann, await db.newTitle(number, type, id), { id: `${ann.id}-${id}`, inWatchList: number === ID, bucketEnteredAt: LONG_AGO });
+        }
+        const before = await rowsOf(ann);
+
+        let sent!: ReturnType<typeof moveMany>;
+        await db.inTransaction(async (other) => {
+            await other.$executeRaw`UPDATE "UserMedia" SET "inWishList" = true WHERE id = ${before[FILM].id}`;
+            sent = { "a bulk move": moveMany, "a change of marks": markMany, "the mark for a page": markPage }[what]!(ann, body);
+            sent.catch(() => {});
+            expect(await eventually(async () => (await waitingForALock(other)) === 1)).toBe(true);
+            expect(await other.$queryRaw`SELECT id FROM "UserMedia" WHERE "userId" = ${ann.id} AND id <> ${before[FILM].id} FOR UPDATE SKIP LOCKED`).toHaveLength(3);
+        });
+
+        // It is in the other list by now: not moved again, not dated again, its mark not taken, and not counted.
+        expect(await sent).toEqual({ status: 200, body: done });
+        expect((await rowsOf(ann))[FILM]).toEqual({ ...before[FILM], inWishList: true });
         expect(errors).not.toHaveBeenCalled();
     });
 });

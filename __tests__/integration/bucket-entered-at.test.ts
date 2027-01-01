@@ -20,11 +20,12 @@ vi.mock('@/lib/prisma', () => ({
       findMany:   vi.fn(),
       create:     vi.fn(),
       update:     vi.fn(),
-      updateMany: vi.fn(),
     },
+    $executeRaw: vi.fn(),
   },
 }));
 
+import { Prisma }             from '@prisma/client';
 import { POST as POST_ADD }  from '@/app/api/movies/route';
 import { PATCH }              from '@/app/api/movies/[id]/route';
 import { POST as POST_BULK_MOVE } from '@/app/api/movies/move/bulk/route';
@@ -201,11 +202,8 @@ describe('PATCH /api/movies/[id] — bucketEnteredAt flip detection', () => {
 });
 
 describe('POST /api/movies/move/bulk — bucketEnteredAt unconditional', () => {
-  it('passes bucketEnteredAt: Date in the updateMany data block', async () => {
-    vi.mocked(prisma.userMedia.findMany).mockResolvedValue(
-      [{ id: 'um_a' }, { id: 'um_b' }] as never,
-    );
-    vi.mocked(prisma.userMedia.updateMany).mockResolvedValue({ count: 2 } as never);
+  it('writes bucketEnteredAt: now, and not the marker', async () => {
+    vi.mocked(prisma.$executeRaw).mockResolvedValue(2);
 
     const before = Date.now();
     const res = await POST_BULK_MOVE(jsonRequest('POST', '/api/movies/move/bulk', {
@@ -214,26 +212,29 @@ describe('POST /api/movies/move/bulk — bucketEnteredAt unconditional', () => {
     }));
     const after = Date.now();
 
-    expect(res.status).toBe(200);
-    expect(prisma.userMedia.updateMany).toHaveBeenCalledTimes(1);
-    const call = vi.mocked(prisma.userMedia.updateMany).mock.calls[0][0];
-    expect(call.data.inWishList).toBe(false);
-    // A move changes ONLY the bucket — inWatchList is the orthogonal marker
-    // and must be preserved, so the updateMany must NOT write it.
-    expect(call.data.inWatchList).toBeUndefined();
-    expect(call.data.bucketEnteredAt).toBeInstanceOf(Date);
-    const stamp = (call.data.bucketEnteredAt as Date).getTime();
-    expect(stamp).toBeGreaterThanOrEqual(before);
-    expect(stamp).toBeLessThanOrEqual(after);
+    expect([res.status, await res.json()]).toEqual([200, { moved: 2 }]);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const statement = Prisma.sql(...vi.mocked(prisma.$executeRaw).mock.calls[0] as Parameters<typeof Prisma.sql>);
+    // What the statement sets: a move changes ONLY the bucket — inWatchList is the
+    // orthogonal marker and must be preserved, so it must NOT be written.
+    const written = /\bSET\b([^]*?)\bFROM\b/.exec(statement.sql)![1];
+    expect(written.match(/"\w+"(?= = )/g)).toEqual(['"inWishList"', '"bucketEnteredAt"', '"updatedAt"']);
+    const [inWishList, stamp] = statement.values;
+    expect(inWishList).toBe(false);
+    expect(stamp).toBeInstanceOf(Date);
+    expect((stamp as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect((stamp as Date).getTime()).toBeLessThanOrEqual(after);
   });
 
-  it('returns 0 without touching updateMany when there are no matching rows', async () => {
-    vi.mocked(prisma.userMedia.findMany).mockResolvedValue([] as never);
+  it('returns 0 when there are no matching rows, and asks nothing when no id names a title', async () => {
+    vi.mocked(prisma.$executeRaw).mockResolvedValue(0);
+    const move = (ids: string[]) => POST_BULK_MOVE(jsonRequest('POST', '/api/movies/move/bulk', { fromWishList: true, ids }));
 
-    const res = await POST_BULK_MOVE(jsonRequest('POST', '/api/movies/move/bulk', { fromWishList: true, ids: ['tmdb-movie-999'] }));
+    for (const ids of [['tmdb-movie-999'], ['not-an-id']]) {
+      const res = await move(ids);
+      expect([res.status, await res.json()]).toEqual([200, { moved: 0 }]);
+    }
 
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ moved: 0 });
-    expect(prisma.userMedia.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 });

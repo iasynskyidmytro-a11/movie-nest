@@ -284,7 +284,7 @@ Read-side rules for `MediaItem.tmdbDeletedAt`:
 Read-side rules for `Person.tmdbDeletedAt`:
 
 - **Discovery surfaces** (`/people/search`, `/people/top`) MUST filter.
-- **Cast and crew of a title** (`fetchPeopleForMedia[Batch]`) filter via
+- **Cast and crew of a title** (`fetchPeopleForMedia`) filter via
   the relation predicate `person: { tmdbDeletedAt: null }` - a click on a
   soft-deleted credit would land on a 404 page.
 - **`/people/[id]`** answers 404 for a soft-deleted person AND starts a
@@ -309,8 +309,9 @@ titles, people or parts of a franchise take their condition from there. Some wri
 the same condition themselves, and a change of the rule has to reach them too: the
 local search (`lib/media-search.ts`), the top people (`lib/people-leaderboard.ts`,
 both queries), the filmography on the page of a person
-(`app/api/people/[id]/route.ts`) and the checks of a single title
-(`getOrCreateMediaItem`, `isTitleHidden`).
+(`app/api/people/[id]/route.ts`), the marks of a library and its three bulk changes
+(`app/api/movies/route.ts`, `move/bulk`, `watchlist` and `watchlist/sync` beside it)
+and the checks of a single title (`getOrCreateMediaItem`, `isTitleHidden`).
 
 | Column | Says |
 |---|---|
