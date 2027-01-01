@@ -7,7 +7,7 @@
     --shot-ground: linear-gradient(#3d4c9f, #7079c8);
     --shot-glow: radial-gradient(ellipse at 50% 30%, #7c83d8, #3d4c9f 75%);
     --shot-shade: radial-gradient(ellipse 75% 60% at 50% 50%, rgb(30 34 100 / .74), rgb(30 34 100 / .3) 75%, rgb(30 34 100 / .34));
-    --shot-shadow: rgb(30 27 90 / .6);
+    --shot-outline: #1e1b5a;
     --shot-bar: #dbe4ff;
     --shot-light: #22d3ee;
     --shot-light-near: rgb(165 243 252 / .9);
@@ -24,7 +24,7 @@
     --shot-ground: #09090b;
     --shot-glow: radial-gradient(ellipse at 50% 30%, #312e81, #09090b 75%);
     --shot-shade: radial-gradient(ellipse 75% 60% at 50% 50%, rgb(0 0 0 / .55), rgb(0 0 0 / .2) 70%, rgb(0 0 0 / .45));
-    --shot-shadow: rgb(0 0 0 / .55);
+    --shot-outline: #09090b;
     --shot-bar: #000;
     --shot-light: #fcd34d;
     --shot-light-near: rgb(255 251 235 / .75);
@@ -90,7 +90,11 @@
 
 .opening-shot-white {
     color: #fff;
-    text-shadow: 0 2px 18px var(--shot-shadow);
+    /* Half of the stroke lies under the letter. No shadow, also not that of the title of
+       the page: it would come up with the light and look like a dark strip behind it. */
+    -webkit-text-stroke: .1em var(--shot-outline);
+    paint-order: stroke fill;
+    filter: none;
     mask-repeat: no-repeat;
 }
 
