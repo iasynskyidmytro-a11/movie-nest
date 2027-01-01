@@ -19,7 +19,7 @@ app/         pages (server components)  and  API routes (app/api/*)
    │
 lib/         services: catalog, sign-in and sessions, request limits, mail
    │
-PostgreSQL (Prisma)      TMDb API      SMTP server
+PostgreSQL (Prisma)   TMDb API   SMTP server   Telegram and Healthchecks.io (notices)
    ▲
 scripts/     offline jobs: ranking snapshots, catalog refresh, backfills
 ```

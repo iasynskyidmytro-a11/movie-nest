@@ -87,7 +87,7 @@ describe("a recipient that is not one plain address", () => {
         const err = await sendEmail({ ...MESSAGE, to }).then(() => null, (e: unknown) => e as MailSendError);
 
         expect(err).toBeInstanceOf(MailSendError);
-        expect(err).toMatchObject({ outcome: "not_accepted", kind: "EENVELOPE at API", recipientNeverSent: false });
+        expect(err).toMatchObject({ outcome: "not_accepted", kind: "EENVELOPE at API", recipientNeverSent: false, recipientRefused: true });
         expect(everything(err)).not.toContain("mail-test.example");
         expect(stub.connections).toBe(0);
     });
@@ -120,7 +120,18 @@ describe("the mail server did not take the message - for sure", () => {
         expect(err).toBeInstanceOf(MailSendError);
         expect(err!.outcome).toBe("not_accepted");
         expect(err!.kind).toBe(kind);
+        expect(err!.recipientRefused).toBe(kind.endsWith("RCPT TO"));
         expect(stub.connections).toBe(1);                     // no second try
+    });
+
+    it("the address of the sender is none: a failure of our mail, with the same code as a wrong recipient", async () => {
+        const stub = await startSmtp();
+        process.env.FROM_EMAIL = "no address";
+
+        const { err } = await failure(stub.port);
+
+        expect(err).toMatchObject({ outcome: "not_accepted", recipientRefused: false });
+        expect(err!.kind).toMatch(/^EENVELOPE/);
     });
 
     it("the server accepts the connection and never greets: given up after the greeting limit, not after the library's 30 s", async () => {
@@ -384,6 +395,7 @@ describe("PIPELINING - sender, recipient and DATA leave in one packet", () => {
 
         expect(err).toBeInstanceOf(MailSendError);
         expect(err!.recipientNeverSent).toBe(false);
+        expect(err!.recipientRefused).toBe("rcpt" in script);
         expect(stub.commands).toContain("RCPT");
     });
 
@@ -490,8 +502,8 @@ describe("what an error of a failed send carries", () => {
 
         const printed = everything(err);
         for (const secret of PRIVATE) expect(printed).not.toContain(secret);
-        // Nothing on it but its own four words.
-        expect(Object.keys(err!).sort()).toEqual(["kind", "name", "outcome", "recipientNeverSent"]);
+        // Nothing on it but its own five words.
+        expect(Object.keys(err!).sort()).toEqual(["kind", "name", "outcome", "recipientNeverSent", "recipientRefused"]);
         expect((err as { cause?: unknown }).cause).toBeUndefined();
         expect(describeMailFailure(err).text).toBe(
             `${err!.kind} (${err!.outcome === "not_accepted" ? "not accepted by the mail server" : "result unknown - the email may still arrive"})`,

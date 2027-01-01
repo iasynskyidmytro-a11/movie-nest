@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { ReportedError } from "@/lib/monitoring";
+import type { Channels } from "@/lib/monitoring/channels";
 import { Collector } from "@/lib/monitoring/collector";
 import { COUNTER_NAMES } from "@/lib/monitoring/counter-names";
 import type { TotalRow } from "@/lib/monitoring/counters";
 import type { IncidentDetails, StoredVariant, WantedIncident } from "@/lib/monitoring/incidents";
+import type { IncidentToTell } from "@/lib/monitoring/notices";
 import { STATEMENTS, type MonitoringStore } from "@/lib/monitoring/store";
 
 /**
@@ -19,7 +21,7 @@ const [SECOND, MINUTE, HOUR, DAY] = [1000, 60_000, 3_600_000, 86_400_000];
 const START = Date.UTC(2030, 0, 1, 12);
 const COMMON = "app\nmany different errors\nvarious";
 
-type Row = { id: string; key: string; openKey: string | null; createdAt: number; variants: StoredVariant[]; codes: string[]; codesDropped: boolean; lastSeenAt: string };
+type Row = { id: string; key: string; openKey: string | null; createdAt: number; variants: StoredVariant[]; codes: string[]; codesDropped: boolean; lastSeenAt: string; toldAt: Date | null };
 /** How a statement ends: carried out, refused, carried out with a lost answer, carried out later, or never answered. */
 type Outcome = "done" | "refused" | "unanswered" | "late" | "silent";
 
@@ -57,7 +59,7 @@ class Database {
     open = (key: string) => this.incidents.find(({ openKey }) => openKey === key);
     store = (): MonitoringStore => this as unknown as MonitoringStore;
     /** An incident that another process has opened. */
-    openElsewhere = (key: string) => this.incidents.push({ id: `OTHER ${key}`, key, openKey: key, createdAt: Date.now(), variants: [], codes: ["other"], codesDropped: false, lastSeenAt: new Date().toISOString() });
+    openElsewhere = (key: string) => this.incidents.push({ id: `OTHER ${key}`, key, openKey: key, createdAt: Date.now(), variants: [], codes: ["other"], codesDropped: false, lastSeenAt: new Date().toISOString(), toldAt: null });
 
     writeTotals = (rows: readonly TotalRow[]) => this.run("totals", STATEMENTS.single, () => {
         for (const row of rows) {
@@ -76,7 +78,7 @@ class Database {
         let places = 50 - this.incidents.filter(({ key, createdAt }) => key !== COMMON && createdAt > Date.now() - DAY).length;
         for (const { id, key, variants, codes, codesDropped, lastSeenAt, needsPlace } of wanted) {
             if (this.open(key) || (needsPlace && places-- <= 0)) continue;
-            this.incidents.push({ id, key, openKey: key, createdAt: Date.now(), variants, codes, codesDropped, lastSeenAt });
+            this.incidents.push({ id, key, openKey: key, createdAt: Date.now(), variants, codes, codesDropped, lastSeenAt, toldAt: null });
         }
         return this.idsOf(wanted.map(({ key }) => key));
     });
@@ -91,6 +93,17 @@ class Database {
         if (incident.lastSeenAt < lastSeenAt) incident.lastSeenAt = lastSeenAt;
         return [id];
     })));
+
+    closeSilent = () => this.run("close", STATEMENTS.single, () => {
+        for (const incident of this.incidents) if (Date.parse(incident.lastSeenAt) < Date.now() - DAY) incident.openKey = null;
+    });
+    findToTell = () => this.run("to tell", STATEMENTS.single, () => this.incidents.filter(({ openKey, toldAt }) => openKey !== null || toldAt === null).map((one): IncidentToTell => ({
+        id: one.id, operation: one.key.split("\n")[1], kind: one.key.split("\n")[2], openedAt: new Date(one.createdAt), lastSeenAt: new Date(one.lastSeenAt),
+        toldAt: one.toldAt, isOpen: one.openKey !== null, errors: this.sum(one.id), version: one.variants[0]?.version ?? null, description: null, place: one.variants[0]?.stack[0] ?? null,
+    })));
+    markTold = (ids: readonly string[]) => this.run("told", STATEMENTS.single, () => {
+        for (const incident of this.incidents) if (ids.includes(incident.id)) incident.toldAt = new Date();
+    });
 
     writeDays = () => this.run("days", STATEMENTS.single, () => true);
     deleteOldHours = () => this.run("old hours", STATEMENTS.single, () => true);
@@ -111,8 +124,8 @@ async function pass(ms: number, step = SECOND): Promise<void> {
     }
 }
 
-function started(on = database): Collector {
-    const one = new Collector(on.store(), "abc1234");
+function started(on = database, channels?: Channels): Collector {
+    const one = new Collector(on.store(), "abc1234", channels);
     one.start();
     return one;
 }
@@ -303,7 +316,7 @@ describe("when it is written", () => {
     it("the work of the day is done once a day, the days and their mark before the deletion of the hours", async () => {
         await pass(DAY, MINUTE);
 
-        const chores = database.asked.map(({ what }) => what).filter((what) => !["totals", "find", "create", "details"].includes(what));
+        const chores = database.asked.map(({ what }) => what).filter((what) => !["totals", "find", "create", "details", "close"].includes(what));
         const day = ["days", "state", "old hours", "old days", "old totals", "old incidents"];
         expect(chores).toEqual([...day, ...day]);
     });
@@ -490,12 +503,15 @@ describe("the database fails", () => {
         expect(database.sum()).toBe(20);
     });
 
-    it("one that fails every other minute gives not more than two lines in ten minutes", async () => {
+    it("one that fails every other minute gives not more than two lines about the same thing in ten minutes", async () => {
         let asked = 0;
         database.outcome = () => (Math.floor(asked++ / 3) % 2 === 0 ? "refused" : "done");
         await pass(HOUR);
 
-        expect(lines.filter((line) => OWN.test(line)).length).toBeLessThanOrEqual(12);
+        const about = (what: string) => ownLines().filter((line) => line.startsWith(`[monitoring] ${what}`)).length;
+        expect(about("what was collected")).toBeLessThanOrEqual(12);
+        expect(about("the closing of incidents")).toBeLessThanOrEqual(12);
+        expect(about("what was collected") + about("the closing of incidents")).toBe(ownLines().length);
     });
 
     it("one that does not answer is not asked again before the first query has ended", async () => {
@@ -559,6 +575,161 @@ describe("the database fails", () => {
             expect([seed, database.sum()]).toEqual([seed, reported]);
         }
     }, 60_000);
+});
+
+describe("what the owner is told", () => {
+    let messages: string[];
+    let answer: () => Promise<string | null>;
+    const channels: Channels = { telegram: (text) => { messages.push(text); return answer(); }, heartbeat: null, telegramCheck: null };
+    const asked = (...names: string[]) => database.asked.filter(({ what }) => names.includes(what)).map(({ what }) => what);
+    const titles = () => messages.splice(0).map((text) => text.split("\n")[2]);
+
+    beforeEach(async () => {
+        messages = [];
+        answer = async () => null;
+        collector.beginStop();
+        database = new Database();
+        collector = started(database, channels);
+        // The work of the day comes first.
+        await pass(5 * MINUTE);
+    });
+
+    // The minute in which an incident is written has no statement left to read it.
+    it("a new incident within two minutes, marked at once; a minute without a reason asks nothing for it", async () => {
+        expect(asked("close", "to tell", "told")).toEqual(["close", "to tell"]);
+
+        fail("a failed");
+        await pass(2 * MINUTE);
+        expect(messages).toEqual([expect.stringContaining(`Incident: ${database.incidents[0].id}\nService: Application\nWhere: a failed\nError: TypeError\n`)]);
+        expect(asked("close", "to tell", "told")).toEqual(["close", "to tell", "to tell", "told"]);
+
+        failTimes(50, "a failed");
+        await pass(50 * MINUTE);
+        expect(asked("close", "to tell", "told")).toHaveLength(4);
+        expect(messages).toHaveLength(1);
+    });
+
+    it("an error that goes on stays one incident; 24 hours without one close it, and the next one is new and told of", async () => {
+        fail("a failed");
+        for (let hour = 0; hour < 5; hour++) {
+            await pass(23 * HOUR, MINUTE);
+            fail("a failed");
+            await pass(MINUTE);
+        }
+        expect(database.incidents).toHaveLength(1);
+        expect(titles().filter((title) => title === "🔴 New incident")).toHaveLength(1);
+
+        await pass(26 * HOUR, MINUTE);
+        expect(database.incidents[0].openKey).toBeNull();
+        titles();
+        fail("a failed");
+        await pass(2 * MINUTE);
+        expect(database.incidents.map(({ openKey }) => openKey)).toEqual([null, keyOf("a failed")]);
+        expect(titles()).toEqual(["🔴 New incident"]);
+        expect(database.sum(database.incidents[1].id)).toBe(1);
+    });
+
+    it("without Telegram incidents are closed all the same, and nothing is read for it", async () => {
+        collector.beginStop();
+        database = new Database();
+        collector = started();
+        fail("a failed");
+        await pass(26 * HOUR, MINUTE);
+
+        expect(database.incidents[0].openKey).toBeNull();
+        expect(asked("to tell", "told")).toEqual([]);
+    });
+
+    it("the database is down: that is told out of the memory, and its recovery; what Telegram took meanwhile is marked after it", async () => {
+        fail("a failed");
+        let take: () => void = () => {};
+        answer = () => new Promise((resolve) => { take = () => resolve(null); });
+        await pass(2 * MINUTE);
+        database.outcome = () => "refused";
+        await pass(MINUTE);
+        take();
+        answer = async () => null;
+        await pass(5 * MINUTE);
+        expect(titles()).toEqual(["🔴 New incident", "🔴 A service fails"]);
+        expect(asked("told")).toEqual([]);
+
+        database.outcome = () => "done";
+        await pass(2 * MINUTE);
+        expect(titles()).toEqual(["🟢 A service works again"]);
+        expect(asked("told")).toEqual(["told"]);
+    });
+
+    it("a statement that is put off because the minute has none left is no failure of the database", async () => {
+        for (let i = 0; i < 1000; i++) {
+            fail(`${i} failed`);
+            if (i % 5 === 0) await pass(SECOND);
+        }
+        await pass(5 * MINUTE);
+
+        expect(mostInAMinute()).toBeLessThanOrEqual(15);
+        expect(database.sum()).toBe(1000);
+        expect(messages.join("\n")).not.toContain("PostgreSQL");
+        expect(database.incidents.every(({ toldAt }) => toldAt !== null)).toBe(true);
+    });
+
+    it("TMDb and the mail, as the app tells of them", async () => {
+        for (let i = 0; i < 7; i++) { collector.count("tmdb.ended.timeout"); await pass(MINUTE); }
+        collector.mailFailed("FAKE KIND");
+        await pass(MINUTE);
+        collector.count("tmdb.ended.ok");
+        collector.count("mail.sent");
+        await pass(MINUTE);
+
+        expect(titles()).toEqual(["🔴 A service fails", "🔴 A service fails", "News: 2"]);
+    });
+
+    it("Telegram that is slow or does not answer holds nothing up", async () => {
+        answer = () => new Promise(() => {});
+        fail("a failed");
+        await pass(2 * MINUTE);
+        const before = database.asked.length;
+        failTimes(5, "b failed");
+        await pass(10 * MINUTE);
+
+        expect(messages).toHaveLength(1);
+        expect(database.asked.length - before).toBeGreaterThanOrEqual(10);
+        expect(database.sum()).toBe(6);
+    });
+
+    it("incidents that cannot be closed are told of, and the numbers are written", async () => {
+        database.outcome = (what) => (what === "close" ? "refused" : "done");
+        await pass(HOUR);
+        fail("a failed");
+        await pass(5 * MINUTE);
+
+        expect(titles()).toEqual(["🔴 New incident"]);
+        expect(database.sum()).toBe(1);
+        expect(ownLines()).toEqual(["[monitoring] the closing of incidents fails and is tried again: Error"]);
+    });
+
+    it("a restart tells what nobody was told, and not again what was", async () => {
+        fail("a failed");
+        await pass(2 * MINUTE);
+        answer = async () => "HTTP 500";
+        fail("b failed");
+        await pass(2 * MINUTE);
+        expect(titles()).toEqual(["🔴 New incident", "🔴 New incident"]);
+        await end();
+        answer = async () => null;
+        collector = started(database, channels);
+        await pass(5 * MINUTE);
+
+        expect(messages).toEqual([expect.stringContaining("Where: b failed")]);
+    });
+
+    it("nothing is sent after the stop signal, and the last write asks nothing for it", async () => {
+        fail("a failed");
+        collector.mailFailed("FAKE KIND");
+        const { asked: last } = await end();
+
+        expect(messages).toEqual([]);
+        expect(last.filter((what) => ["close", "to tell", "told"].includes(what))).toEqual([]);
+    });
 });
 
 describe("the end of the process", () => {

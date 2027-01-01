@@ -14,8 +14,8 @@ import { openTestDatabase, type TestDatabase } from "../helpers/test-database";
 /**
  * The statements of the monitoring against a REAL PostgreSQL: totals that are
  * written twice or late, the limit of new incidents for many processes at once,
- * the days, also with writes that arrive weeks late or meanwhile, what is deleted and
- * what has to stay, and the report.
+ * the days, also with writes that arrive weeks late or meanwhile, what is closed, told
+ * of and deleted and what has to stay, and the report.
  *
  * The database: `__tests__/helpers/test-database.ts`. What this file does to it
  * beyond that start: it writes and deletes all rows of "MonitoringCounter" and
@@ -317,6 +317,64 @@ describe("the details of an incident", () => {
         await three.stop();
         expect((await values({ name: first.id })).sort()).toEqual([1, 4]);
         expect(await db.raw.incident.count()).toBe(2);
+    });
+});
+
+describe("what the notices ask", () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
+    const incident = (id: string, more: object) => ({ id, openKey: id, subsystem: "app", operation: id, kind: "Error", createdAt: ago(48), openedAt: ago(48), lastSeenAt: ago(1), ...more });
+    const row = (id: string) => db.raw.incident.findUniqueOrThrow({ where: { id } });
+
+    it("24 hours without an error close an incident, 23 do not; the next error makes a new one, and the closed one stays as it is", async () => {
+        await db.raw.incident.createMany({ data: [incident("INC-23", { lastSeenAt: ago(23) }), incident("INC-25", { openKey: "app\na failed\nTypeError", lastSeenAt: ago(25) }), incident("INC-BEFORE", { openKey: null, closedAt: ago(72), lastSeenAt: ago(96) })] });
+        const before = await row("INC-BEFORE");
+
+        await store.closeSilent();
+
+        expect(await row("INC-23")).toMatchObject({ openKey: "INC-23", closedAt: null });
+        const closed = await row("INC-25");
+        expect(closed).toMatchObject({ openKey: null, closedBecause: "no error for 24 hours", noticeSentAt: null });
+        expect(Math.abs(closed.closedAt!.getTime() - Date.now())).toBeLessThan(HOUR);
+        expect(await row("INC-BEFORE")).toEqual(before);
+
+        const one = collector();
+        fail(one, "a failed");
+        await one.stop();
+        expect(await row("INC-25")).toEqual(closed);
+        expect(await db.raw.incident.findFirst({ where: { openKey: "app\na failed\nTypeError" } })).toMatchObject({ closedAt: null, noticeSentAt: null });
+    });
+
+    it("what is open and what nobody was told of is read, the most errors first, with the first place that is code of the app; told of, a closed one is not read again", async () => {
+        const first = { ...variant("1", [".next/server/chunks/1.js:1:1", "lib/x.ts:2:3", "lib/y.ts:4:5"]), description: "a property of undefined is read" };
+        await db.raw.incident.createMany({ data: [
+            incident("INC-TOLD", { noticeSentAt: ago(5) }),
+            incident("INC-NEW", { variants: [first, variant("2", ["lib/z.ts:1:1"])] }),
+            incident("INC-CLOSED", { openKey: null, closedAt: ago(2), variants: [variant("1", [".next/server/chunks/1.js:1:1"])] }),
+            incident("INC-OVER", { openKey: null, closedAt: ago(2), noticeSentAt: ago(5) }),
+        ] });
+        await store.writeTotals([ofIncident("INC-NEW", 1, 5), ofIncident("INC-NEW", 2, 6), ofIncident("INC-TOLD", 1, 7)]);
+
+        const found = await store.findToTell();
+        expect(found.map(({ id, errors, isOpen, toldAt, place }) => [id, errors, isOpen, toldAt !== null, place])).toEqual([
+            ["INC-NEW", 11, true, false, "lib/x.ts:2:3"],
+            ["INC-TOLD", 7, true, true, null],
+            ["INC-CLOSED", 0, false, false, null],
+        ]);
+        expect(found[0]).toMatchObject({ operation: "INC-NEW", kind: "Error", version: "commit abc1234", description: "a property of undefined is read", openedAt: expect.any(Date), lastSeenAt: expect.any(Date) });
+
+        await store.markTold(["INC-NEW", "INC-CLOSED"]);
+        expect((await store.findToTell()).map(({ id, toldAt }) => [id, toldAt !== null])).toEqual([["INC-NEW", true], ["INC-TOLD", true]]);
+    });
+
+    it("with 1,000 incidents that wait and 20,000 counts the reading stays far below its limit", async () => {
+        await db.raw.incident.createMany({ data: Array.from({ length: 1000 }, (_, i) => incident(`INC-${i}`, { variants: Array.from({ length: 5 }, (_unused, n) => variant(String(n), Array<string>(20).fill("lib/some-folder/some-module.ts:100:20"))) })) });
+        for (let series = 0; series < 20; series++) await store.writeTotals(Array.from({ length: 1000 }, (_, i) => ofIncident(`INC-${i}`, series, i)));
+
+        const from = performance.now();
+        const found = await store.findToTell();
+
+        expect(performance.now() - from).toBeLessThan(1000);
+        expect([found.length, found[0].id, found[0].errors]).toEqual([1000, "INC-999", 999 * 20]);
     });
 });
 

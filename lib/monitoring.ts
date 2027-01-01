@@ -36,6 +36,8 @@ export interface Monitor {
     line(text: string): boolean;
     error(error: ReportedError): boolean;
     tmdbFailed(err: object): void;
+    /** `problem`: in words that may leave the app. */
+    mailFailed(problem: string): void;
     /** The process has been told to stop: no work of its own begins any more. What comes until `stop` is collected. */
     beginStop(): void;
     /** Writes what is left, in a limited time. */
@@ -77,6 +79,11 @@ export function mayWriteLine(text: string): boolean {
 /** Counts the error. Returns whether its line is written in full. */
 export function reportError(error: ReportedError): boolean {
     return ask((monitor) => monitor.error(error), true);
+}
+
+/** Notes that no mail can be sent, for the owner to be told. `mail.sent` ends it. */
+export function reportMailProblem(problem: string): void {
+    ask((monitor) => monitor.mailFailed(problem), undefined);
 }
 
 /** Notes that an error came from asking TMDb: a failed connection does not say whom it was for. */

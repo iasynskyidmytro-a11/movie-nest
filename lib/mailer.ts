@@ -75,13 +75,15 @@ export type MailFailure = "not_accepted" | "uncertain";
  * `recipientNeverSent`: it is CERTAIN that the recipient's address was not
  * passed to the mail server, and the failure is of a kind for which an
  * attempt is given back. False whenever that is not certain.
+ * `recipientRefused`: the failure speaks of this one address, not of our mail.
  */
 export class MailSendError extends Error {
     readonly outcome: MailFailure;
     readonly kind: string;
     readonly recipientNeverSent: boolean;
+    readonly recipientRefused: boolean;
 
-    constructor(outcome: MailFailure, kind: string, recipientNeverSent = false) {
+    constructor(outcome: MailFailure, kind: string, recipientNeverSent = false, recipientRefused = false) {
         super(
             outcome === "not_accepted"
                 ? `The mail server did not take the message (${kind})`
@@ -92,6 +94,7 @@ export class MailSendError extends Error {
         this.kind    = kind;
         // Never for a result that is not known.
         this.recipientNeverSent = outcome === "not_accepted" && recipientNeverSent;
+        this.recipientRefused = recipientRefused;
     }
 }
 
@@ -202,16 +205,26 @@ function isAgreedEarlyFailure(err: unknown): boolean {
 }
 
 /**
+ * The mail server refused the address of the recipient, or the library did not
+ * take it. Only then does the library list who was rejected: an address of the
+ * sender that is wrong has the same code without such a list.
+ */
+function refusesRecipient(err: unknown): boolean {
+    return err instanceof Error && readFields(err).code === "EENVELOPE" && Array.isArray((err as { rejected?: unknown }).rejected);
+}
+
+/**
  * For a log line, and for the caller's decision about the attempt. Safe for
  * any value a `catch` can receive: only an error of this module can say
- * that the recipient was never sent.
+ * that the recipient was never sent, or was refused.
  */
-export function describeMailFailure(err: unknown): { outcome: MailFailure; text: string; recipientNeverSent: boolean } {
+export function describeMailFailure(err: unknown): { outcome: MailFailure; text: string; recipientNeverSent: boolean; recipientRefused: boolean } {
     const { outcome, kind } = describeMailError(err);
     return {
         outcome,
         text: `${kind} (${outcome === "not_accepted" ? "not accepted by the mail server" : "result unknown - the email may still arrive"})`,
         recipientNeverSent: err instanceof MailSendError && err.recipientNeverSent,
+        recipientRefused:   err instanceof MailSendError && err.recipientRefused,
     };
 }
 
@@ -418,12 +431,13 @@ function failedSend(err: unknown, progress: Progress): MailSendError {
     if (err instanceof MailSendError) return err;
 
     const { outcome, kind } = describeMailError(err);
-    if (progress.handedOver) return new MailSendError(outcome, kind);
+    const refused = refusesRecipient(err);
+    if (progress.handedOver) return new MailSendError(outcome, kind, false, refused);
 
     // Never handed over: the mail server cannot have taken the message,
     // whatever the error looks like. Whether the attempt is given back is
     // narrowed further by the agreed list.
-    return new MailSendError("not_accepted", kind, isAgreedEarlyFailure(err));
+    return new MailSendError("not_accepted", kind, isAgreedEarlyFailure(err), refused);
 }
 
 export interface MailOptions {

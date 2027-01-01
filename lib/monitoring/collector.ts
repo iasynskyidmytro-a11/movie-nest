@@ -1,9 +1,11 @@
-import { MAX_FRAMES } from "@/lib/error-details";
+import { MAX_FRAMES, reasonOf } from "@/lib/error-details";
 import { printableError } from "@/lib/log-error";
 import type { Monitor, ReportedError } from "@/lib/monitoring";
+import type { Channels } from "@/lib/monitoring/channels";
 import type { CounterName } from "@/lib/monitoring/counter-names";
 import { Counters, type TotalRow } from "@/lib/monitoring/counters";
 import { Incidents } from "@/lib/monitoring/incidents";
+import { Notices } from "@/lib/monitoring/notices";
 import { Repetitions } from "@/lib/monitoring/repetitions";
 import { BATCH_ROWS, STATEMENTS, type MonitoringStore } from "@/lib/monitoring/store";
 import { subsystemOf } from "@/lib/monitoring/subsystem";
@@ -33,6 +35,7 @@ const IDLE_MS = 10 * 1000;
 const SINGLE_LIMIT_MS      = 3000;
 const TRANSACTION_LIMIT_MS = 6000;
 
+const CLOSE_EVERY_MS = 60 * MINUTE_MS;
 const CHORE_TRIES = 3;
 /** The least time between two lines about a failure of the monitoring itself. */
 const OWN_LINE_EVERY_MS = 10 * MINUTE_MS;
@@ -42,10 +45,14 @@ class NoStatementsLeft extends Error {}
 /** One statement of the daily work. False when it is to be asked again. */
 type Chore = { step: string; run: () => Promise<boolean> };
 
+/** One statement for the notices, asked when there is a reason for it. */
+type Look = { step: string; isDue: () => boolean; run: () => Promise<void> };
+
 export class Collector implements Monitor {
     private readonly counters = new Counters();
     private readonly incidents: Incidents;
     private readonly repetitions = new Repetitions();
+    private readonly notices: Notices;
     private readonly tmdbErrors = new WeakSet<object>();
 
     private timer: ReturnType<typeof setInterval> | undefined;
@@ -71,8 +78,13 @@ export class Collector implements Monitor {
     private choreFailures = 0;
     private choresArePutOff = false;
 
-    constructor(private readonly store: MonitoringStore, version: string) {
+    private lastClosedAt = -Infinity;
+    /** The database can have an incident that `notices` does not know. */
+    private incidentsAreNew = true;
+
+    constructor(private readonly store: MonitoringStore, version: string, channels: Channels = { telegram: null, heartbeat: null, telegramCheck: null }) {
         this.incidents = new Incidents(version);
+        this.notices = new Notices(version, channels);
     }
 
     start(): void {
@@ -91,6 +103,11 @@ export class Collector implements Monitor {
 
     count(name: CounterName): void {
         this.counters.count(name);
+        this.notices.count(name);
+    }
+
+    mailFailed(problem: string): void {
+        this.notices.mailFailed(problem);
     }
 
     line(text: string): boolean {
@@ -113,13 +130,20 @@ export class Collector implements Monitor {
 
     private async minute(): Promise<void> {
         try {
+            this.notices.signal();
             this.count("process.minutes");
             this.writeSummaries();
             this.incidents.forgetSilent();
             await this.write(async () => {
-                await this.writeAll();
+                await this.writeAll().then(() => this.notices.databaseWorks(), (err: unknown) => {
+                    if (!(err instanceof NoStatementsLeft)) this.notices.databaseFailed(err);
+                    throw err;
+                });
                 await this.doChores();
+                await this.lookAtIncidents();
             });
+            // Also when the database failed: that is told out of the memory.
+            if (!this.isStopping) void this.tell();
         } catch (err) {
             this.noteFailure(err);
         }
@@ -181,7 +205,9 @@ export class Collector implements Monitor {
                 this.incidents.attach(wanted.filter(({ key }) => open.has(key)), open);
                 missing = wanted.filter(({ key }) => !open.has(key));
             }
-            if (missing.length > 0) this.incidents.attach(missing, await this.ask(STATEMENTS.transaction, () => this.store.create(missing)));
+            if (missing.length === 0) continue;
+            this.incidentsAreNew = true;
+            this.incidents.attach(missing, await this.ask(STATEMENTS.transaction, () => this.store.create(missing)));
         }
     }
 
@@ -208,6 +234,60 @@ export class Collector implements Monitor {
             const batch = details.slice(at, at + DETAILS_IN_ONE);
             this.incidents.detailsWritten(batch, await this.ask(STATEMENTS.single, () => this.store.writeDetails(batch)));
         }
+    }
+
+    // ── what the owner is told ───────────────────────────────────────────────
+
+    private readonly looks: readonly Look[] = [
+        {
+            step:  "the closing of incidents",
+            isDue: () => Date.now() - this.lastClosedAt >= CLOSE_EVERY_MS,
+            run:   async () => {
+                await this.store.closeSilent();
+                this.lastClosedAt = Date.now();
+                this.incidentsAreNew = true;
+            },
+        },
+        {
+            step:  "the reading of incidents for the notices",
+            isDue: () => this.incidentsAreNew && this.notices.wantsIncidents,
+            run:   async () => {
+                this.notices.setIncidents(await this.store.findToTell());
+                this.incidentsAreNew = false;
+            },
+        },
+        {
+            step:  "the mark on incidents that were told of",
+            isDue: () => this.notices.toMark.length > 0,
+            run:   async () => {
+                const ids = this.notices.toMark;
+                await this.store.markTold(ids);
+                this.notices.marked(ids);
+            },
+        },
+    ];
+
+    /**
+     * Closes incidents once an hour, and reads those that a message can be about when they
+     * can have changed. A minute without such a reason asks nothing. Like the work of the day
+     * it leaves room for a new incident, and it never throws. One that fails does not keep
+     * the next from being tried: what cannot be closed can still be told of.
+     */
+    private async lookAtIncidents(): Promise<void> {
+        for (const { step, isDue, run } of this.looks) {
+            if (!isDue()) continue;
+            if (this.isStopping || this.statementsLeft() < STATEMENTS.single + NEW_INCIDENTS_NEED) return;
+            this.notices.say(step, await this.ask(STATEMENTS.single, run).then(() => null, reasonOf));
+        }
+    }
+
+    /**
+     * Nobody waits for it. What was told is marked right after it, so that a restart does not
+     * tell it again. Beside a writing, or while writing fails, that is left to the next minute.
+     */
+    private async tell(): Promise<void> {
+        await this.notices.send();
+        if (this.notices.toMark.length > 0 && this.writing === null && this.failingSince === null) await this.write(() => this.lookAtIncidents());
     }
 
     // ── once a day ───────────────────────────────────────────────────────────

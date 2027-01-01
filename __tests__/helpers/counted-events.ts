@@ -7,7 +7,7 @@ import { MONITOR, type Monitor, type ReportedError } from "@/lib/monitoring";
  * the monitoring itself throws at every call.
  */
 export function rememberEvents() {
-    const events: string[] = [], lines: string[] = [], errors: ReportedError[] = [], fromTmdb: object[] = [];
+    const events: string[] = [], lines: string[] = [], errors: ReportedError[] = [], fromTmdb: object[] = [], mailProblems: string[] = [];
     const answer = { writes: true, fails: false };
     const take = <T>(list: T[], one: T) => {
         if (answer.fails) throw new RangeError("FAKE, out of the monitoring");
@@ -19,18 +19,19 @@ export function rememberEvents() {
         line: (text) => take(lines, text),
         error: (error) => take(errors, error),
         tmdbFailed: (err) => { take(fromTmdb, err); },
+        mailFailed: (problem) => { take(mailProblems, problem); },
         beginStop: () => {},
         stop: async () => {},
     };
     const holder = globalThis as unknown as Record<symbol, Monitor | undefined>;
     beforeEach(() => {
-        for (const list of [events, lines, errors, fromTmdb]) list.length = 0;
+        for (const list of [events, lines, errors, fromTmdb, mailProblems]) list.length = 0;
         Object.assign(answer, { writes: true, fails: false });
         holder[MONITOR] = monitor;
     });
     afterEach(() => { delete holder[MONITOR]; });
     return {
-        lines, errors, fromTmdb, answer,
+        lines, errors, fromTmdb, mailProblems, answer,
         /** How often each event was counted whose name begins so. */
         counted: (...starts: string[]): Record<string, number> => {
             const counts: Record<string, number> = {};
