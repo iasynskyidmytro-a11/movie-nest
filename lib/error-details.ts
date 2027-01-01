@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { errorKind, errorParts, isError, readField } from "@/lib/error-kind";
 import { settingErrorText } from "@/lib/setting-error";
-import { sourcePositions, type BuiltPlace } from "@/lib/source-position";
+import type { BuiltPlace } from "@/lib/source-position";
 
 /**
  * What is known of an error and may be shown: words of ours, names out of the
@@ -16,8 +16,8 @@ type ErrorDetails = {
     description: string | null;
     /** The call of Prisma that failed, such as "userMedia.findMany". */
     query: string | null;
-    /** Our own code that the error came through, the nearest place first. */
-    stack: string[];
+    /** Where the error came through, the nearest place first, as its stack names them: they are only for `lib/source-position.ts`. */
+    places: BuiltPlace[];
 };
 
 export function errorDetails(err: unknown): ErrorDetails {
@@ -27,7 +27,7 @@ export function errorDetails(err: unknown): ErrorDetails {
         kind:        errors.map(errorKind).join(" < "),
         description: [...new Set(errors.map(descriptionOf))].filter((words) => words !== null).join(": ") || null,
         query:       errors.map(queryOf).find((query) => query !== null) ?? null,
-        stack:       sourcePositions(placesOf(err), MAX_FRAMES),
+        places:      placesOf(err),
     };
 }
 
@@ -176,7 +176,7 @@ function queryOf(err: unknown): string | null {
 // one: Node.js itself records ten frames, those of the libraries among them
 // (`Error.stackTraceLimit`). To take a very long line apart would hold the
 // server for seconds.
-const MAX_FRAMES = 15;
+export const MAX_FRAMES = 15;
 const MAX_LINES = 100, MAX_LINE_LENGTH = 1000;
 
 /** The frames of a stack that name a file. A stack begins with the message, which can look like a frame: only what follows it counts. */

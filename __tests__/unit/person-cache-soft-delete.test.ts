@@ -108,7 +108,7 @@ describe('refreshPersonCache - the soft-delete itself fails', () => {
         process.off('unhandledRejection', unhandled);
         expect(unhandled).not.toHaveBeenCalled();
         expect(logged).toEqual([['Failed to mark person 42 as deleted: PrismaClientInitializationError P1001 - the database server cannot be reached']]);
-        await expect(refreshPersonCache(42)).resolves.toBeUndefined();
+        await expect(refreshPersonCache(42)).resolves.toBe(true);
         expect(prisma.person.updateMany).toHaveBeenCalledTimes(2);
     });
 

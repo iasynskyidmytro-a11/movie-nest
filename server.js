@@ -41,8 +41,20 @@ const PEER_ADDRESS_HEADER = 'x-movienest-peer-address';
 /** Set before Next.js starts: tells the app that it runs behind this file. */
 const SERVER_MARK = Symbol.for('movienest.server');
 
+/** Where the monitoring of the app is, once Next.js has started it: `lib/monitoring.ts`. */
+const MONITOR = Symbol.for('movienest.monitoring');
+
 /** How long requests in progress get to finish after a stop signal. */
 const SHUTDOWN_GRACE_MS = 10000;
+
+/**
+ * What follows them has limits of its own, so that a stop always ends, after 14
+ * seconds at the latest. The monitoring limits its last write itself, to 2 seconds:
+ * the one here is for a monitoring that does not.
+ */
+const AFTER_ANSWER_MS = 500;
+const LAST_WRITE_MS = 2500;
+const CLOSE_APP_MS = 1000;
 
 /**
  * A start that cannot work, in words written here: the only errors whose text
@@ -133,8 +145,32 @@ function isServerActionCall(req) {
     return req.headers['next-action'] !== undefined || (type !== undefined && type.startsWith('multipart/form-data'));
 }
 
-/** What the HTTP server calls for every request: stamp first, then Next.js. */
-function createRequestListener(handle, log = console.error) {
+/**
+ * Asks the monitoring, when there is one. An error of its own changes nothing: neither
+ * the answer nor the line of the log. `lib/monitoring.ts` does the same for the rest of
+ * the app, and says once that the monitoring fails.
+ */
+function askMonitor(question, otherwise) {
+    try {
+        const monitor = globalThis[MONITOR];
+        return monitor ? question(monitor) : otherwise;
+    } catch {
+        return otherwise;
+    }
+}
+
+const countAnswer500 = () => askMonitor((monitor) => monitor.count('answers.500'));
+
+/** Writes a line, unless the same one has been written often enough. */
+function writeLine(line, log) {
+    if (askMonitor((monitor) => monitor.line(line), true)) log(line);
+}
+
+/**
+ * What the HTTP server calls for every request: stamp first, then Next.js.
+ * `underWay` has the requests whose handling has not ended, for `installShutdown`.
+ */
+function createRequestListener(handle, log = console.error, underWay = new Set()) {
     return function onRequest(req, res) {
         if (isServerActionCall(req)) {
             res.statusCode = 400;
@@ -144,64 +180,105 @@ function createRequestListener(handle, log = console.error) {
         }
         stampPeerAddress(req);
         const kind = requestKind(req);
-        Promise.resolve()
+        const handling = Promise.resolve()
             .then(() => handle(req, res))
             .then(() => {
                 // Next.js is started with `quiet`. What fails before the code
                 // of a route runs, such as a file missing from the build,
                 // does not reach `onRequestError` either: without this line
                 // the log would say nothing about it.
-                if (res.statusCode === 500) log(`[server] a ${kind} was answered with 500`);
+                if (res.statusCode !== 500) return;
+                countAnswer500();
+                writeLine(`[server] a ${kind} was answered with 500`, log);
             })
             .catch((err) => {
                 // Next.js answers its own errors; this is for what it could
                 // not. Only the kind of the error is written - no address,
                 // no URL, no header.
-                log(`[server] a request could not be handled (${errorKind(err)})`);
                 if (res.headersSent) {
+                    // The visitor has the status already. The answer breaks off,
+                    // and it is one with 500 only when that status says so.
+                    if (res.statusCode === 500) countAnswer500();
+                    writeLine(`[server] a request could not be handled after its answer had begun (${errorKind(err)})`, log);
                     res.destroy();
                     return;
                 }
+                countAnswer500();
+                writeLine(`[server] a request could not be handled (${errorKind(err)})`, log);
                 res.statusCode = 500;
                 res.setHeader('Content-Type', 'text/plain; charset=utf-8');
                 res.end('Internal Server Error');
             });
+        underWay.add(handling);
+        const isOver = () => underWay.delete(handling);
+        handling.then(isOver, isOver);
+        // Next.js waits for ever with a file that the visitor has given up.
+        res.once('close', () => { if (!res.writableFinished) isOver(); });
     };
 }
 
+/** Whether the work has ended within the time. Work that fails has ended as well. */
+function endsWithin(ms, work) {
+    let timer;
+    const ended = Promise.resolve().then(work).then(() => true, () => true);
+    const isLate = new Promise((resolve) => { timer = setTimeout(resolve, ms, false); });
+    return Promise.race([ended, isLate]).finally(() => clearTimeout(timer));
+}
+
+/** No new connections; resolves when the last request has its answer. */
+function closeServer(server) {
+    return new Promise((resolve) => {
+        // Again and again: a connection that is kept open after its answer holds the
+        // server for seconds more, until the client or a time limit closes it.
+        const idle = setInterval(() => server.closeIdleConnections(), 100);
+        server.close(() => { clearInterval(idle); resolve(); });
+        server.closeIdleConnections();
+    });
+}
+
 /**
- * Stops the server in order: no new connections, the requests in progress
- * may finish, idle keep-alive connections are closed, then Next.js is
- * closed and the process ends with 0. If that takes longer than the grace
- * period the process ends with 1. A second signal changes nothing.
- * Returns the function that does it (the signal handlers call it).
+ * Stops the server in order, one step after the other:
+ *
+ * 1. `begin` tells the monitoring at once: it begins no work of its own any more, and
+ *    goes on collecting what the requests in progress bring.
+ * 2. No new connections; the requests in progress may finish within the grace period.
+ * 3. `finish` writes what the monitoring has in memory, also when they did not.
+ * 4. Next.js is closed, and the process ends with 0. It ends with 1 when the requests
+ *    or Next.js took too long, and never because of the monitoring.
+ *
+ * Each step has its own time, and a second signal changes nothing. Returns the
+ * function that does it (the signal handlers call it).
  */
 function installShutdown(server, closeApp, {
     signals = ['SIGTERM', 'SIGINT'],
     graceMs = SHUTDOWN_GRACE_MS,
+    lastWriteMs = LAST_WRITE_MS,
+    closeAppMs = CLOSE_APP_MS,
+    underWay = new Set(),
     exit = process.exit,
     log = console.log,
+    begin = () => askMonitor((monitor) => monitor.beginStop()),
+    finish = () => askMonitor((monitor) => monitor.stop()),
     on = (signal, handler) => process.on(signal, handler),
 } = {}) {
+    const seconds = (ms) => `${Math.round(ms / 1000)} s`;
     let stopping = false;
-    function stop(signal) {
+    async function stop(signal) {
         if (stopping) return;
         stopping = true;
+        begin();
         log(`[server] ${signal}: no new connections; finishing the requests in progress`);
-        const forced = setTimeout(() => {
-            log(`[server] still busy after ${Math.round(graceMs / 1000)} s - stopping anyway`);
-            exit(1);
-        }, graceMs);
-        if (typeof forced.unref === 'function') forced.unref();
-        server.close(() => {
-            Promise.resolve()
-                .then(() => closeApp())
-                .catch(() => {})
-                .then(() => { clearTimeout(forced); exit(0); });
-        });
-        if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+        const isAnswered = await endsWithin(graceMs, () => closeServer(server));
+        // An error of a request can be reported, and its 500 counted, right after the answer.
+        if (isAnswered) await endsWithin(AFTER_ANSWER_MS, () => Promise.all(underWay));
+        else log(`[server] still busy after ${seconds(graceMs)} - stopping anyway`);
+        await endsWithin(lastWriteMs, finish);
+        if (!isAnswered) return exit(1);
+        const isClosed = await endsWithin(closeAppMs, closeApp);
+        if (!isClosed) log(`[server] Next.js was not closed within ${seconds(closeAppMs)} - stopping anyway`);
+        exit(isClosed ? 0 : 1);
     }
-    for (const signal of signals) on(signal, () => stop(signal));
+    for (const signal of signals) on(signal, () => void stop(signal));
     return stop;
 }
 
@@ -241,7 +318,8 @@ async function main(argv = process.argv.slice(2)) {
         // the line instead. A failed start is printed all the same.
         quiet: !options.dev,
     });
-    const server = http.createServer(createRequestListener(app.getRequestHandler()));
+    const underWay = new Set();
+    const server = http.createServer(createRequestListener(app.getRequestHandler(), undefined, underWay));
     server.on('error', (err) => {
         console.error(listenErrorMessage(err, options.port));
         process.exit(1);
@@ -250,7 +328,7 @@ async function main(argv = process.argv.slice(2)) {
     await app.prepare();
     // Fast Refresh talks to the dev server over a WebSocket.
     if (options.dev) server.on('upgrade', app.getUpgradeHandler());
-    installShutdown(server, () => app.close());
+    installShutdown(server, () => app.close(), { underWay });
 
     server.listen(options.port, options.hostname, () => {
         const mode = options.dev ? 'development' : 'production';
@@ -276,6 +354,7 @@ if (require.main === module) {
 module.exports = {
     PEER_ADDRESS_HEADER,
     SERVER_MARK,
+    MONITOR,
     SHUTDOWN_GRACE_MS,
     readOptions,
     stampPeerAddress,

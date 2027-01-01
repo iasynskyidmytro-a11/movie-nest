@@ -3,7 +3,7 @@
 
   // Started by hand or as a process of their own, so nothing imports them.
   // What Next.js, Vitest, Prisma and the npm scripts start is found by Knip.
-  "entry": ["scripts/**/*.ts", "__tests__/helpers/{ask-unreachable-database,send-one-email}.ts"],
+  "entry": ["scripts/**/*.ts", "__tests__/helpers/{ask-unreachable-database,monitoring-memory,monitoring-process,send-one-email,source-maps-memory}.ts"],
 
   // Knip's standard set plus `cycles`. The whole set is written out because
   // `cycles` named alone would switch all the others off. Type-only imports and

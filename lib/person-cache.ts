@@ -282,9 +282,10 @@ function withMarks(
   });
 }
 
-const inFlight = new Map<number, Promise<void>>();
+const inFlight = new Map<number, Promise<boolean>>();
 
-export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
+/** False when it failed, and what is stored stays as it was. That TMDb has no such person is an answer. */
+export function refreshPersonCache(tmdbPersonId: number): Promise<boolean> {
   const existing = inFlight.get(tmdbPersonId);
   if (existing) return existing;
 
@@ -311,7 +312,7 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
         console.warn(
           `refreshPersonCache: Person ${tmdbPersonId} not in DB - skipping cache refresh`
         );
-        return;
+        return true;
       }
 
       // Noise (talk shows, self-appearances) is filtered before rows are built.
@@ -390,17 +391,19 @@ export function refreshPersonCache(tmdbPersonId: number): Promise<void> {
         // Transient (5xx / network / Prisma) — leave the row alone so the next
         // TTL-driven read retries naturally. detailsSyncedAt stays old, so the
         // staleness check will fire again on the next access.
-        logError(`Failed to refresh person ${tmdbPersonId}`, error);
+        logError(`Failed to refresh person ${tmdbPersonId}`, error, 'Failed to refresh a person');
+        return false;
       }
     } finally {
       inFlight.delete(tmdbPersonId);
     }
+    return true;
   })();
 
   // The soft-delete above can fail as well. Who waits for the refresh is told;
   // most callers do not wait, and without this it would be an unhandled
   // rejection, which Next.js prints whole.
-  promise.catch((error: unknown) => logError(`Failed to mark person ${tmdbPersonId} as deleted`, error));
+  promise.catch((error: unknown) => logError(`Failed to mark person ${tmdbPersonId} as deleted`, error, 'Failed to mark a person as deleted'));
 
   inFlight.set(tmdbPersonId, promise);
   return promise;

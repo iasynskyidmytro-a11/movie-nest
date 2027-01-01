@@ -66,7 +66,7 @@ Playwright the fourth (`playwright.config.mts`):
 | Group | Folders | Command | What is in it |
 |---|---|---|---|
 | fast | `__tests__/unit`, `__tests__/integration`, `__tests__/components` | `npm test` | unit, component and route tests with replaced dependencies |
-| infrastructure | `__tests__/infrastructure` | `npm run test:infra` | real sockets, SMTP, TLS, child processes |
+| infrastructure | `__tests__/infrastructure` | `npm run test:infra` | real sockets, SMTP, TLS, child processes, the memory of a process |
 | postgres | `__tests__/postgres` | `npm run test:postgres` | a real PostgreSQL (below) |
 | browser | `__tests__/e2e` | `npm run test:e2e` | the built app in a real browser ("Browser tests" below) |
 
@@ -259,7 +259,7 @@ passes. So:
 | the contract of a route: who may call it, what input it refuses, the status and body it answers, what it asks the database for | route test with Prisma replaced | `__tests__/integration` |
 | what a person sees and does in one component or hook: filtering, optimistic updates, Undo, form validation | component test (jsdom) | `__tests__/components`, `__tests__/unit` |
 | a constraint, a transaction, a cascade, concurrent requests, a migration, a session ended on the server | real PostgreSQL | `__tests__/postgres` |
-| real sockets, SMTP, TLS, a child process, a real time limit | infrastructure | `__tests__/infrastructure` |
+| real sockets, SMTP, TLS, a child process and its memory, a real time limit | infrastructure | `__tests__/infrastructure` |
 | a journey through the interface, the API and the database at once; layout, focus, the history and the cache of the router | browser test, when the rule under "Browser tests" lets it in | `__tests__/e2e` |
 
 Patterns to copy: `__tests__/integration/delete-account.test.ts` (a
@@ -412,7 +412,15 @@ set**:
   a statement: a transaction that waits for a lock is cancelled as a whole and
   its connection stays good, a client without the limit is not cut, a client
   works again after the server has ended its connections. Run it when
-  `lib/create-prisma-client.ts`, `lib/prisma.ts` or Prisma changes.
+  `lib/create-prisma-client.ts`, `lib/prisma.ts` or Prisma changes;
+- `__tests__/postgres/monitoring-postgres.test.ts` - what the monitoring
+  writes: totals that are repeated or arrive late, several real processes at once,
+  the limit on new incidents for eight clients at the same moment, the details of an
+  incident that two processes or versions write, in whatever order, one that is closed and
+  opened again, the last write of a process, the days, also with writes that arrive weeks late or while the days are
+  worked out, the active users, what is deleted and what has to stay, a counter that has not moved and a process that could not write
+  for over 90 days, a database without the tables, the report. Run it when
+  `lib/monitoring/`, `lib/create-prisma-client.ts` or the models `MonitoringCounter` and `Incident` change.
 
 The files run one after another (`vitest.config.mts`): they share one
 database, and each removes what it made. Every file starts through
@@ -438,7 +446,8 @@ On such a database the tests apply pending migrations with `prisma
 migrate deploy` - never a reset - and delete only the users they
 created themselves (the limiter's file: only rows of
 `RateLimitCounter`, which holds nothing but such counters, and one
-empty schema it creates and drops).
+empty schema it creates and drops; the monitoring's file empties the two
+tables of the monitoring, and has one such schema as well).
 
 Setting one up (PowerShell; `<throwaway>` is any made-up password):
 
@@ -456,7 +465,7 @@ docker rm -f movienest-test-pg
 nothing is left after `docker rm`. The run takes about two minutes -
 the registry's and the limiter's files a little under a minute each,
 because several of their tests wait out a time limit on purpose (3
-seconds for the registry, 2 for the limiter); the other eight a few
+seconds for the registry, 2 for the limiter); the other nine a few
 seconds together. The files must not run at the same time: one would
 delete test users another is still using.
 
@@ -650,7 +659,7 @@ browser, by script or by hand:
   target is simply ended. To exercise the server's orderly stop, load
   `server.js` in a small script, call its exported `main()`, and raise
   the signal inside the process (`process.emit("SIGTERM")`). A real
-  signal is owed on the hosting.
+  one takes a server on Linux: a container and `docker kill -s SIGTERM`.
 
 ## Existing fixtures and helpers
 

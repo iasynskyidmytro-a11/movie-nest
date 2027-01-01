@@ -1,5 +1,6 @@
 import { mailDailyLimit } from "@/lib/env";
 import { sendEmail, describeMailFailure, type MailOptions } from "@/lib/mailer";
+import { countEvent } from "@/lib/monitoring";
 import { consumeReturnable } from "@/lib/rate-limit";
 
 /**
@@ -37,10 +38,14 @@ export type MailReservation = {
 /** Takes a place for one email. `null`: the limit is used up, or is 0 - nothing may be sent. */
 export async function reserveEmail(): Promise<MailReservation | null> {
     const limit = mailDailyLimit();
-    if (limit === 0) return null;
+    if (limit === 0) {
+        countEvent("mail.over_limit");
+        return null;
+    }
 
     const { verdict, count, windowEndsAt, giveBack } = await consumeReturnable(SITE, limit, WINDOW_MS);
     if (!verdict.allowed) {
+        countEvent("mail.over_limit");
         sayUsedUp(limit, verdict.retryAfterMs ?? WINDOW_MS);
         return null;
     }
@@ -53,7 +58,9 @@ export async function reserveEmail(): Promise<MailReservation | null> {
             used = true;
             try {
                 await sendEmail(mail);
+                countEvent("mail.sent");
             } catch (err) {
+                countEvent("mail.failed");
                 if (describeMailFailure(err).recipientNeverSent) await giveBack?.();
                 throw err;
             }

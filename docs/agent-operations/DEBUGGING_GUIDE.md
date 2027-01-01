@@ -261,6 +261,32 @@
   - A `401` to that does not prove a deletion on its own: a session that
     ended for another reason is answered the same. Whether the account is
     gone is shown by the database: its row in `User`.
+- **`... - 41 more since the last line about it` in the log** - the failure goes on, and
+  its lines are put together, one a minute. The first ones, with the places in the source,
+  stand further up; `npm run monitoring` has them as an incident, except for failures of
+  the database, of TMDb and of the mail.
+- **`[monitoring] what was collected cannot be written and stays in memory`** - the app
+  works and only its monitoring cannot reach its tables; the class and the code follow. `P2010 42P01`:
+  the migration has not been applied, run `npm run db:migrate`. Otherwise the database was
+  not reached or did not answer in time. It is tried again every minute, and a line
+  says when it works.
+- **`[monitoring] the daily work is put off until the next day`** - the counters are written
+  as usual; the step that the line names failed three times in a row: the days, or the deletion of
+  what is too old. Until the next day (UTC) `npm run monitoring` can lack the last days, and
+  nothing old is deleted. `the daily work is done again` says that all of it has been done.
+- **`[monitoring] the last write before the end was not completed`** - the process ended
+  before all was written; the reason follows. What was collected since the write before can be
+  missing in the counters and the incidents; the log up to there has the errors themselves.
+- **`[monitoring] an event could not be taken`** - the monitoring itself is broken: the app
+  works, all lines of the log are written, and the counters are not complete until the
+  server is started anew. The kind of the error follows; the line comes once.
+- **`[server] a request could not be handled after its answer had begun`** - the visitor got
+  the status and a part of the answer, then the connection was closed. It is counted as an
+  answer with `500` only when that was the status.
+- **`[server] still busy after 10 s - stopping anyway`** - after a stop signal a request did not
+  end in time. Its connection is cut, and the process ends with code 1. The same code after
+  `Next.js was not closed within 1 s`. A stop with neither line ends with 0, also when the
+  monitoring could not write.
 - **`[prisma] user.update failed` in the log** - the call of the client that
   failed; the line of whoever made the call says why.
   `the engine` in its place: Prisma's engine reported a failure of its own,

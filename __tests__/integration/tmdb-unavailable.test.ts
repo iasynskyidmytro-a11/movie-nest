@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { rememberEvents } from "../helpers/counted-events";
 import { signedInAs, jsonRequest } from "../helpers/route-call";
 
 /**
@@ -79,9 +80,9 @@ const person = (over: object) => db.person.findUnique.mockResolvedValue({
 });
 /** A person whom the import of a title brought in: a name, a photo and the works of that title. */
 const personOfATitle = () => person({ detailsSyncedAt: null, creditsSyncedAt: null });
-const franchise = () => db.movieCollection.findUnique.mockResolvedValue({
+const franchise = (over: object = {}) => db.movieCollection.findUnique.mockResolvedValue({
     id: 42, name: "A Franchise", posterPath: "/a.jpg", postersJson: [], tmdbDeletedAt: null, syncedAt: LONG_AGO,
-    partsJson: [{ tmdbId: 550, title: "Fight Club", releaseDate: "1999-10-15", posterPath: null, voteAverage: 8 }],
+    partsJson: [{ tmdbId: 550, title: "Fight Club", releaseDate: "1999-10-15", posterPath: null, voteAverage: 8 }], ...over,
 });
 
 // ─── TMDb ────────────────────────────────────────────────────────────────────
@@ -96,6 +97,11 @@ const FAILURES: Record<string, typeof fetch> = {
 
 // One call of the client: the first attempt and three repeats.
 const ATTEMPTS_OF_A_CALL = 4;
+
+const monitoring = rememberEvents();
+/** The names under which the reads of a kind of data are counted. */
+const CACHE: Record<Request, string> = { search: "search", person: "person", franchise: "franchise", alike: "recommendations", frames: "backdrops", watch: "watch_providers", posters: "posters" };
+const reads = (request: Request) => Object.fromEntries(Object.entries(monitoring.counted(`cache.${CACHE[request]}.`)).map(([name, n]) => [name.split(".")[2], n]));
 
 /** The answer, after how many seconds it came, and how often TMDb was asked for the same thing, also after the answer. */
 async function answerTo(request: Request) {
@@ -135,12 +141,13 @@ describe.each(Object.entries(FAILURES))("TMDb %s", (_failure, fail) => {
         ["a search with a local hit",   "search",    () => db.$queryRaw.mockResolvedValue([{ tmdbId: 550, mediaType: "movie", title: "Fight Club", similarity: 1 }]), { incomplete: true, results: [{ tmdbId: 550 }] }],
         ["a person without details",    "person",    personOfATitle, { incomplete: true, person: { name: "A Person", profilePath: "/face.jpg" }, credits: { cast: [{ tmdbId: 550 }] } }],
         ["a person without works",      "person",    () => person({ personCredits: [] }), { incomplete: true, person: { name: "A Person" }, credits: { cast: [], crew: [] } }],
+        ["a person out of date",        "person",    () => person({ detailsSyncedAt: LONG_AGO, creditsSyncedAt: LONG_AGO }), { person: { name: "A Person" }, credits: { cast: [{ tmdbId: 550 }] } }],
         ["a franchise out of date",     "franchise", franchise, { name: "A Franchise", parts: [{ tmdbId: 550 }] }],
         ["similar titles out of date",  "alike",     () => title({ recommendationsJson: [ALIKE], recommendationsSyncedAt: LONG_AGO }), { items: [{ tmdbId: 7 }] }],
         ["frames out of date",          "frames",    () => title({ backdropsJson: [IMAGE], backdropsSyncedAt: LONG_AGO }), { backdrops: [IMAGE] }],
         ["where to watch, out of date", "watch",     () => title({ watchProvidersJson: { results: { UA: WATCH } }, watchProvidersSyncedAt: LONG_AGO }), { providers: WATCH }],
         ["posters out of date",         "posters",   () => title({ postersJson: [IMAGE], postersSyncedAt: LONG_AGO }), { posters: [IMAGE] }],
-    ])("%s: what is stored is shown, kept neither by the browser nor as a new answer, and TMDb is not asked a second time", async (_what, request, given, stored) => {
+    ])("%s: what is stored is shown, kept neither by the browser nor as a new answer, and TMDb is not asked a second time", async (what, request, given, stored) => {
         given();
 
         const { res, body, seconds, askedForTheSame } = await answerTo(request);
@@ -153,6 +160,23 @@ describe.each(Object.entries(FAILURES))("TMDb %s", (_failure, fail) => {
         expect(seconds).toBeLessThanOrEqual(15);
         expect(askedForTheSame).toBeGreaterThan(0);
         expect(askedForTheSame).toBeLessThanOrEqual(ATTEMPTS_OF_A_CALL);
+        // One read, and what came of it.
+        expect(reads(request)).toEqual({ [what.includes("out of date") ? "expired" : "missing"]: 1, old_served: 1 });
+    });
+
+    it.each<[string, Request, () => unknown]>([
+        ["a person whom TMDb deleted",              "person",    () => person({ tmdbDeletedAt: LONG_AGO })],
+        ["a hidden person, the works out of date",  "person",    () => person({ adult: true, creditsSyncedAt: LONG_AGO })],
+        ["a franchise that is hidden",              "franchise", () => franchise({ hiddenReason: "a compilation" })],
+        ["a franchise whose films are all hidden",  "franchise", () => { franchise(); db.mediaItem.findMany.mockResolvedValue([{ id: "m1", tmdbId: 550, adult: true, tmdbDeletedAt: null }]); }],
+    ])("%s: 404, and what is stored does not count as given", async (_what, request, given) => {
+        given();
+
+        const { res } = await answerTo(request);
+
+        expect(res.status).toBe(404);
+        expect(fetch).toHaveBeenCalled();
+        expect(reads(request)).toEqual({ expired: 1 });
     });
 
     it.each<[string, Request, () => unknown]>([
@@ -171,6 +195,7 @@ describe.each(Object.entries(FAILURES))("TMDb %s", (_failure, fail) => {
         expect(res.status).toBe(502);
         expect(body).toEqual({ error: expect.any(String) });
         expect(written()).toBe(0);
+        expect(reads(request)).toEqual({ missing: 1 });
     });
 });
 

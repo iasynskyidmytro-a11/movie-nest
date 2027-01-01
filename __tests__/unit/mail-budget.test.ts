@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock, type MockInstance } from "vitest";
+import { rememberEvents } from "../helpers/counted-events";
 import { codeOf, sourceFiles } from "../helpers/source-code";
 import type { MailOptions } from "@/lib/mailer";
 
@@ -94,6 +95,41 @@ describe("a place for every email", () => {
         }));
 
         await expect(reserveEmail()).rejects.toThrow(RateLimitUnavailableError);
+    });
+});
+
+describe("what is counted", () => {
+    const monitoring = rememberEvents();
+
+    it("an email that left, one that did not, and one there was no place for", async () => {
+        await start(3);
+        await (await reserveEmail())!.send(MAIL);
+        sendEmail.mockRejectedValue(new mailer.MailSendError("not_accepted", "EENVELOPE 550 at MAIL FROM"));
+        for (let i = 0; i < 2; i++) await (await reserveEmail())!.send(MAIL).catch(() => {});
+
+        expect(await take(4)).toBe(0);
+
+        expect(monitoring.counted("mail.")).toEqual({ "mail.sent": 1, "mail.failed": 2, "mail.over_limit": 4 });
+    });
+
+    it("all mail stopped by the setting: what was asked for is counted as over the limit", async () => {
+        await start(0);
+
+        await take(2);
+
+        expect(monitoring.counted("mail.")).toEqual({ "mail.over_limit": 2 });
+    });
+
+    it("a monitoring that throws changes nothing: an email that left is no failure, the places are counted, a failure stays the mail server's", async () => {
+        await start(3);
+        monitoring.answer.fails = true;
+
+        await expect((await reserveEmail())!.send(MAIL)).resolves.toBeUndefined();
+        sendEmail.mockRejectedValue(new mailer.MailSendError("not_accepted", "EENVELOPE 550 at MAIL FROM"));
+        await expect((await reserveEmail())!.send(MAIL)).rejects.toBeInstanceOf(mailer.MailSendError);
+
+        expect(sendEmail).toHaveBeenCalledTimes(2);
+        expect(await take(4)).toBe(1);
     });
 });
 

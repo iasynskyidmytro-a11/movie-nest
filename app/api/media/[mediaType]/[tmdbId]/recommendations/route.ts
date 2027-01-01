@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { ADULT_OR_DELETED } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
+import { countCacheRead } from '@/lib/monitoring';
 import { prisma } from '@/lib/prisma';
 import { limitRefusal } from '@/lib/rate-limit';
 import {
@@ -17,6 +18,7 @@ import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-lim
 import type {
   RecommendationItem,
   RecommendationsPayload,
+  SlimRecommendation,
 } from '@/types/recommendations';
 import { noStore } from '@/lib/no-store';
 
@@ -87,7 +89,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     if (await isTitleHidden(tmdbId, mediaType as MediaTypeKey, tmdbActionLimit(userId))) {
       return NextResponse.json({ error: 'Title is not available' }, { status: 404 });
     }
-    const [recommendations, source] = await Promise.all([
+    const [{ recommendations, outOfDate }, source] = await Promise.all([
       getRecommendationsForMediaItem(tmdbId, mediaType as MediaTypeKey),
       // Heading fallback only. The push site normally supplies the title, so a
       // missing catalog row (recommendations opened for a title we've never
@@ -106,6 +108,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       sourceTitle:     source?.title ?? '',
       items,
     };
+    if (outOfDate) countCacheRead('recommendations', 'old_served');
     return NextResponse.json(response);
   } catch (error) {
     if (error instanceof TmdbRequestRefusedError) return error.response;
@@ -118,7 +121,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         { status: 404 },
       );
     }
-    logError(`Failed to load recommendations for ${mediaType}/${tmdbId}`, error);
+    logError(`Failed to load recommendations for ${mediaType}/${tmdbId}`, error, 'Failed to load recommendations');
     return NextResponse.json(
       { error: 'Failed to load recommendations' },
       { status: 502 },
@@ -138,7 +141,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
 // the grid exists for. `mediaItemId` is always null: the card needs only
 // `userMediaId`, and the title is created on click via getOrCreateMediaItem.
 async function attachLibraryStatus(
-  recommendations: Awaited<ReturnType<typeof getRecommendationsForMediaItem>>,
+  recommendations: SlimRecommendation[],
   userId: string,
 ): Promise<RecommendationItem[]> {
   if (recommendations.length === 0) return [];

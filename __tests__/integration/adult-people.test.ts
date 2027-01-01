@@ -86,7 +86,7 @@ beforeEach(() => {
   signedInAs('user_test_people');
   vi.mocked(mediaItem.findMany).mockResolvedValue([]);
   vi.mocked(prisma.userMedia.findMany).mockResolvedValue([]);
-  vi.mocked(refreshPersonCache).mockResolvedValue(undefined);
+  vi.mocked(refreshPersonCache).mockResolvedValue(true);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {

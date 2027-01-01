@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import pLimit from 'p-limit';
+import { countEvent, mayWriteLine, noteTmdbFailure } from '@/lib/monitoring';
 import { SettingError } from '@/lib/setting-error';
 import type {
   TmdbCollection,
@@ -156,6 +157,31 @@ function retryPauseMs(err: unknown, attempt: number): number | null {
 // No caching by Next.js (`next.revalidate`): it renews an old entry in the
 // background without the signal, past the limits and the queue of this module.
 async function tmdbFetch<T>(endpoint: string): Promise<T> {
+  countEvent('tmdb.calls');
+  try {
+    const answer = await fetchInTime<T>(endpoint);
+    countEvent('tmdb.ended.ok');
+    return answer;
+  } catch (err) {
+    countEvent(`tmdb.ended.${endOf(err)}`);
+    if (!(err instanceof SettingError)) noteTmdbFailure(err);
+    throw err;
+  }
+}
+
+/** How a failed call ended, for the counters (lib/monitoring/counter-names.ts). */
+function endOf(err: unknown) {
+  if (err instanceof TmdbTimeoutError) return 'timeout';
+  if (err instanceof SettingError) return 'not_asked';
+  if (err instanceof SyntaxError) return 'unreadable';
+  if (!(err instanceof TmdbHttpError)) return 'no_answer';
+  if (err.status === 404) return 'not_found';
+  if (err.status === 429) return 'limited';
+  if (err.status === 401 || err.status === 403) return 'token_refused';
+  return err.status >= 500 ? 'server_error' : 'refused';
+}
+
+async function fetchInTime<T>(endpoint: string): Promise<T> {
   const limitMs = backgroundWork.getStore() ? BACKGROUND_CALL_LIMIT_MS : CALL_LIMIT_MS;
   const deadline = performance.now() + limitMs;
   const call = new AbortController();
@@ -187,15 +213,19 @@ async function sendWithRetries<T>(endpoint: string, call: AbortSignal, deadline:
         err instanceof TmdbHttpError ? err.status
         : err instanceof TmdbTimeoutError ? 'no answer in time'
         : 'network error';
-      console.warn(
-        `[tmdbFetch] ${reason} on ${pathOf(endpoint)} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(pauseMs)}ms`,
-      );
+      countEvent(`tmdb.retries.${!(err instanceof TmdbHttpError) ? 'no_answer' : err.status === 429 ? 'limited' : 'server_error'}`);
+      if (mayWriteLine(`[tmdbFetch] ${reason} - a request is repeated`)) {
+        console.warn(
+          `[tmdbFetch] ${reason} on ${pathOf(endpoint)} - retry ${attempt + 1}/${MAX_RETRIES} after ${Math.round(pauseMs)}ms`,
+        );
+      }
       await sleep(pauseMs);
     }
   }
 }
 
 async function sendOnce<T>(endpoint: string, token: string, call: AbortSignal): Promise<T> {
+  countEvent('tmdb.attempts');
   const attempt = new AbortController();
   const timer = setTimeout(
     () => attempt.abort(new TmdbTimeoutError(ATTEMPT_LIMIT_MS, endpoint)),

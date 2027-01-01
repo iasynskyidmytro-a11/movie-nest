@@ -7,6 +7,8 @@ import path from "path";
 import { spawn } from "child_process";
 import { createRequire } from "module";
 import type { AddressInfo } from "net";
+import { MONITOR } from "@/lib/monitoring";
+import { rememberEvents } from "../helpers/counted-events";
 
 // `server.js` - the HTTP server the app is started with. Tested here with
 // REAL http servers and sockets, without Next.js: the address of the
@@ -19,10 +21,11 @@ const nodeRequire = createRequire(import.meta.url);
 const server = nodeRequire("../../server.js") as {
     PEER_ADDRESS_HEADER: string;
     SERVER_MARK: symbol;
+    MONITOR: symbol;
     SHUTDOWN_GRACE_MS: number;
     readOptions(argv: string[], env: Record<string, string | undefined>): { dev: boolean; port: number; hostname: string | undefined };
     stampPeerAddress(req: http.IncomingMessage): string;
-    createRequestListener(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, log?: (line: string) => void): http.RequestListener;
+    createRequestListener(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, log?: (line: string) => void, underWay?: Set<Promise<unknown>>): http.RequestListener;
     installShutdown(server: http.Server, closeApp: () => unknown, options?: Record<string, unknown>): (signal: string) => void;
     listenErrorMessage(err: unknown, port: number): string;
     startErrorMessage(err: unknown, hasBuild: boolean): string;
@@ -37,8 +40,8 @@ afterEach(async () => {
 });
 
 /** A real server on a free port, running the listener of server.js in front of `handle`. */
-async function listen(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, log: (line: string) => void = () => {}) {
-    const s = http.createServer(server.createRequestListener(handle, log));
+async function listen(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, log: (line: string) => void = () => {}, underWay?: Set<Promise<unknown>>) {
+    const s = http.createServer(server.createRequestListener(handle, log, underWay));
     open.push(s);
     await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
     return { server: s, port: (s.address() as AddressInfo).port };
@@ -78,6 +81,10 @@ describe("server.js and lib/client-ip.ts speak about the same header", () => {
         expect(server.PEER_ADDRESS_HEADER).toBe("x-movienest-peer-address");
         expect(server.SERVER_MARK).toBe(Symbol.for("movienest.server"));
         vi.doUnmock("@/lib/env");
+    });
+
+    it("the monitoring is looked for where the app puts it", () => {
+        expect(server.MONITOR).toBe(MONITOR);
     });
 
     it("server.js uses only public APIs: no patching of Node.js or Next.js, no diagnostics channel", () => {
@@ -193,6 +200,73 @@ describe("a request the app could not handle", () => {
         for (const status of ["200", "404", "503", "500"]) await get(port, { "x-status": status });
 
         expect(lines).toEqual(["[server] a GET request for a page was answered with 500"]);
+    });
+
+    describe("with the monitoring", () => {
+        const monitoring = rememberEvents();
+
+        it("every 500 is counted, and its line is written only when it is not one of many", async () => {
+            const lines: string[] = [];
+            const { port } = await listen((req, res) => {
+                if (req.headers["x-status"] === "throw") throw new TypeError("FakeSecret");
+                res.statusCode = Number(req.headers["x-status"]);
+                res.end();
+            }, (line) => lines.push(line));
+
+            for (const status of ["200", "503", "500", "throw"]) await get(port, { "x-status": status });
+            monitoring.answer.writes = false;
+            await get(port, { "x-status": "500" });
+
+            const [answered, threw] = ["[server] a GET request for a page was answered with 500", "[server] a request could not be handled (TypeError)"];
+            expect(monitoring.counted("")).toEqual({ "answers.500": 3 });
+            expect(monitoring.lines).toEqual([answered, threw, answered]);
+            expect(lines).toEqual([answered, threw]);
+        });
+
+        /** Begins an answer with this status and fails in the middle of it. */
+        const breaksOff = (req: http.IncomingMessage, res: http.ServerResponse) => {
+            res.writeHead(Number(req.headers["x-status"]));
+            res.write("partial");
+            throw new TypeError("FakeSecret");
+        };
+        const BROKEN_OFF = "[server] a request could not be handled after its answer had begun (TypeError)";
+
+        it.each([[200, 0], [404, 0], [503, 0], [500, 1]])("an answer that began with %i and broke off is counted as an answer with 500 %i times, and has its line", async (status, times) => {
+            const lines: string[] = [];
+            const { port } = await listen(breaksOff, (line) => lines.push(line));
+
+            await expect(get(port, { "x-status": String(status) })).rejects.toThrow();
+
+            expect(monitoring.counted("")).toEqual(times === 0 ? {} : { "answers.500": times });
+            expect(lines).toEqual([BROKEN_OFF]);
+        });
+
+        it("an answer with 500 that was sent whole before the failure is counted once", async () => {
+            const lines: string[] = [];
+            const { port } = await listen((_req, res) => { res.statusCode = 500; res.end("sent"); throw new TypeError("FakeSecret"); }, (line) => lines.push(line));
+
+            await get(port).catch(() => {});
+
+            expect(monitoring.counted("")).toEqual({ "answers.500": 1 });
+            expect(lines).toEqual([BROKEN_OFF]);
+        });
+
+        it("a monitoring that throws changes no answer, and every line is written", async () => {
+            monitoring.answer.fails = true;
+            const lines: string[] = [];
+            const { port } = await listen((req, res) => {
+                if (req.headers["x-status"] === "throw") throw new TypeError("FakeSecret");
+                res.statusCode = Number(req.headers["x-status"]);
+                res.end("of Next.js");
+            }, (line) => lines.push(line));
+
+            const got = [];
+            for (const status of ["200", "500", "throw", "500"]) got.push(await get(port, { "x-status": status }));
+
+            expect(got.map(({ status, body }) => [status, body])).toEqual([[200, "of Next.js"], [500, "of Next.js"], [500, "Internal Server Error"], [500, "of Next.js"]]);
+            const answered = "[server] a GET request for a page was answered with 500";
+            expect(lines).toEqual([answered, "[server] a request could not be handled (TypeError)", answered]);
+        });
     });
 
     it.each([
@@ -392,14 +466,18 @@ describe("a start that fails, as the operator sees it", () => {
 
 describe("stopping", () => {
     /** A server whose stop signals are the test's to send, and whose exit is recorded instead of carried out. */
-    async function stoppable(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, graceMs = 2000) {
-        const { server: s, port } = await listen(handle);
+    async function stoppable(handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown, graceMs = 2000, finish?: () => unknown, more: Record<string, unknown> = {}) {
+        const underWay = new Set<Promise<unknown>>();
+        const { server: s, port } = await listen(handle, () => {}, underWay);
         const handlers = new Map<string, () => void>();
         const exits: number[] = [];
         const lines: string[] = [];
         let closed = 0;
         const stop = server.installShutdown(s, async () => { closed++; }, {
             graceMs,
+            underWay,
+            ...(finish && { finish }),
+            ...more,
             exit: (code: number) => { exits.push(code); },
             log:  (line: string) => { lines.push(line); },
             on:   (signal: string, handler: () => void) => { handlers.set(signal, handler); },
@@ -476,6 +554,162 @@ describe("stopping", () => {
         expect(s.exits).toEqual([1]);
         expect(s.lines.at(-1)).toContain("still busy after");
         expect(s.appClosed()).toBe(0);
+    });
+
+    it("what the monitoring has is written before the end: after the last request, and once", async () => {
+        const order: string[] = [];
+        const s = await stoppable(async (_req, res) => { await new Promise((r) => setTimeout(r, 50)); res.end(); order.push("answered"); }, 2000, async () => {
+            await new Promise((r) => setTimeout(r, 50));
+            order.push(`written, ${s.exits.length} ends`);
+        });
+        const pending = get(s.port);
+        await new Promise((r) => setTimeout(r, 20));
+
+        s.handlers.get("SIGTERM")!();
+
+        await pending;
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(order).toEqual(["answered", "written, 0 ends"]);
+        expect(s.exits).toEqual([0]);
+    });
+
+    it("...also when a request does not end in time", async () => {
+        const written = vi.fn();
+        const s = await stoppable(() => { /* never answers */ }, 200, written);
+        get(s.port).catch(() => {});
+        await new Promise((r) => setTimeout(r, 50));
+
+        s.handlers.get("SIGTERM")!();
+
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(written).toHaveBeenCalledTimes(1);
+        expect(s.exits).toEqual([1]);
+    });
+
+    const BUSY = expect.stringContaining("still busy after");
+    const sleep = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+    it("the monitoring is told at once, collects the errors of the requests in progress, and writes when the last one is over", async () => {
+        const order: string[] = [];
+        const shared = globalThis as unknown as Record<symbol, unknown>;
+        shared[MONITOR] = {
+            count: (name: string) => { order.push(name); }, line: () => true,
+            beginStop: () => { order.push("told"); }, stop: async () => { order.push("written"); },
+        };
+        try {
+            const s = await stoppable(async (req, res) => {
+                await sleep(req.url === "/throws" ? 100 : 200);
+                order.push(`${req.url} fails`);
+                if (req.url === "/throws") throw new Error("FAKE");
+                res.statusCode = 500;
+                res.end();
+                await sleep(100);       // what Next.js still does after an answer
+            }, 2000, undefined, { closeApp: undefined });
+            const answers = ["/throws", "/answers"].map((target) => get(s.port, {}, { target }));
+            await sleep(50);
+
+            s.handlers.get("SIGTERM")!();
+
+            expect((await Promise.all(answers)).map(({ status }) => status)).toEqual([500, 500]);
+            expect(await until(() => s.exits.length === 1)).toBe(true);
+            expect(order).toEqual(["told", "/throws fails", "answers.500", "/answers fails", "answers.500", "written"]);
+            expect(s.exits).toEqual([0]);
+        } finally {
+            delete shared[MONITOR];
+        }
+    });
+
+    it("a request that ends just in time: the last write may go past the grace period, and the end is an ordinary one", async () => {
+        let isWritten = false;
+        const s = await stoppable(async (_req, res) => { await sleep(300); res.end("finished"); }, 500, async () => { await sleep(500); isWritten = true; });
+        const pending = get(s.port);
+        await sleep(20);
+
+        s.handlers.get("SIGTERM")!();
+
+        expect((await pending).body).toBe("finished");
+        expect(await until(() => s.exits.length > 0)).toBe(true);
+        await sleep(100);
+        expect([s.exits, isWritten, s.appClosed()]).toEqual([[0], true, 1]);
+        expect(s.lines).not.toContainEqual(BUSY);
+    });
+
+    it("a connection that its client keeps open does not count as a request in progress once it has its answer", async () => {
+        const s = await stoppable(async (_req, res) => { await sleep(300); res.end("finished"); }, 1000);
+        const agent = new http.Agent({ keepAlive: true });
+        const pending = get(s.port, {}, { agent });
+        await sleep(50);
+
+        s.handlers.get("SIGTERM")!();
+
+        expect((await pending).body).toBe("finished");
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(s.exits).toEqual([0]);
+        expect(s.lines).not.toContainEqual(BUSY);
+        agent.destroy();
+    });
+
+    it("an answer that the visitor has given up is not waited for, although its handling never ends", async () => {
+        const s = await stoppable((_req, res) => { res.write("a part"); return new Promise(() => {}); });
+        const request = http.get({ host: "127.0.0.1", port: s.port, agent: false }).on("error", () => {});
+        await new Promise((resolve) => { request.on("response", resolve); });
+        request.destroy();
+        await sleep(50);
+        const from = Date.now();
+
+        s.handlers.get("SIGTERM")!();
+
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(s.exits).toEqual([0]);
+        expect(Date.now() - from).toBeLessThan(400);
+    });
+
+    it("a second signal during the last write neither repeats nor prolongs it", async () => {
+        const finish = vi.fn(() => sleep(300));
+        const s = await stoppable(echo, 2000, finish);
+        const from = Date.now();
+
+        s.handlers.get("SIGTERM")!();
+        await until(() => finish.mock.calls.length === 1);
+        for (const signal of ["SIGTERM", "SIGINT"]) { await sleep(100); s.handlers.get(signal)!(); }
+
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(Date.now() - from).toBeLessThan(600);
+        await sleep(400);
+        expect(finish).toHaveBeenCalledTimes(1);
+        expect(s.exits).toEqual([0]);
+    });
+
+    it("a monitoring that never ends its last write is left behind, and the end is an ordinary one", async () => {
+        const s = await stoppable(echo, 2000, () => new Promise(() => {}), { lastWriteMs: 200 });
+
+        s.handlers.get("SIGTERM")!();
+
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect([s.exits, s.appClosed()]).toEqual([[0], 1]);
+        expect(s.lines).toHaveLength(1);
+    });
+
+    it("Next.js that does not close does not keep the process: it ends with 1, and the log names the reason", async () => {
+        const { server: s } = await listen(echo);
+        const exits: number[] = [], lines: string[] = [];
+        const stop = server.installShutdown(s, () => new Promise(() => {}), { closeAppMs: 200, finish: () => {}, exit: (code: number) => { exits.push(code); }, log: (line: string) => { lines.push(line); }, on: () => {} });
+
+        stop("SIGTERM");
+
+        expect(await until(() => exits.length === 1)).toBe(true);
+        expect(exits).toEqual([1]);
+        expect(lines.slice(1)).toEqual([expect.stringMatching(/^\[server\] Next\.js was not closed within \d+ s - stopping anyway$/)]);
+    });
+
+    it("a monitoring that fails does not stop the end", async () => {
+        const s = await stoppable(echo, 2000, () => { throw new Error("FakeSecret"); });
+
+        s.handlers.get("SIGTERM")!();
+
+        expect(await until(() => s.exits.length === 1)).toBe(true);
+        expect(s.exits).toEqual([0]);
+        expect(s.appClosed()).toBe(1);
     });
 
     it("the grace period of the real server is ten seconds", () => {

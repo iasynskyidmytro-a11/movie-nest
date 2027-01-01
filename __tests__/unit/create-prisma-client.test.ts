@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { rememberEvents } from "../helpers/counted-events";
 import { codeOf, sourceFiles } from "../helpers/source-code";
 
 /**
@@ -70,6 +71,8 @@ afterEach(() => {
     delete shared.prisma;
 });
 
+const monitoring = rememberEvents();
+
 describe("createPrismaClient", () => {
     it("importing it makes no client and sets no variable", async () => {
         const before = { ...process.env };
@@ -110,6 +113,25 @@ describe("createPrismaClient", () => {
         const message = "Can't reach database server at `db.internal.example:5432`";
         for (const target of ["user.update", "quaint::connector::postgres", "user.FAKE_SECRET", "FAKE_SECRET"]) listeners.get("error")!({ target, message });
         expect(printed.mock.calls).toEqual([["[prisma] user.update failed"], ["[prisma] the engine failed"], ["[prisma] the engine failed"], ["[prisma] the engine failed"]]);
+        expect(monitoring.counted("database.")).toEqual({ "database.failed_queries": 4 });
+        expect(monitoring.lines).toEqual(printed.mock.calls.flat());
+
+        monitoring.answer.writes = false;
+        listeners.get("error")!({ target: "user.update", message });
+        expect(printed).toHaveBeenCalledTimes(4);
+        printed.mockRestore();
+    });
+
+    it("a monitoring that throws: the line of the failed call is written, and Prisma gets no error out of it", async () => {
+        const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.stubEnv("NODE_ENV", "production");
+        const { createPrismaClient } = await factory();
+        createPrismaClient({ log: ["error"] });
+        monitoring.answer.fails = true;
+
+        expect(() => listeners.get("error")!({ target: "user.update", message: "FAKE" })).not.toThrow();
+
+        expect(printed).toHaveBeenCalledWith("[prisma] user.update failed");
         printed.mockRestore();
     });
 
@@ -154,6 +176,15 @@ describe("createPrismaClient", () => {
         createPrismaClient({ url: address({ options: "-c lock_timeout=500" }), statementTimeoutMs: 1500 });
 
         expect(madeFor()).toEqual(withOptions("-c statement_timeout=1500 -c lock_timeout=500"));
+    });
+
+    it("the limit of the wait for a lock is one more of them, and the number of connections takes the place of the one in the address", async () => {
+        const { createPrismaClient } = await factory();
+
+        createPrismaClient({ url: address(), statementTimeoutMs: 2000, lockTimeoutMs: 1000, connections: 1 });
+
+        const expected = withOptions("-c statement_timeout=2000 -c lock_timeout=1000");
+        expect(madeFor()).toEqual({ ...expected, parameters: { ...expected.parameters, connection_limit: "1" } });
     });
 
     it.each([
@@ -229,9 +260,9 @@ describe("who makes a client", () => {
             .toEqual(["lib/create-prisma-client.ts"]);
     });
 
-    it("the app has one client: of its code only lib/prisma.ts asks the factory", () => {
+    it("the app has two clients, one of them for the monitoring alone: of its code only these two ask the factory", () => {
         expect(matching(/createPrismaClient\(/, [...filesIn(...APP_FOLDERS), ...APP_FILES]).filter((file) => file !== "lib/create-prisma-client.ts"))
-            .toEqual(["lib/prisma.ts"]);
+            .toEqual(["lib/monitoring/start.ts", "lib/prisma.ts"]);
     });
 
     // Without an address a client is for the app's own database.

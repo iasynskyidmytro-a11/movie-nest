@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { getMovieDetails, TmdbHttpError } from '@/lib/tmdb';
+import { rememberEvents } from '../helpers/counted-events';
 
 // `tmdbFetch` is private inside lib/tmdb.ts; we exercise it through a thin
 // wrapper that does exactly one call to /movie/{id}. Counting fetch invocations
@@ -39,6 +40,73 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   delete process.env.TMDB_API_TOKEN;
+});
+
+const monitoring = rememberEvents();
+
+describe('what is counted of a call', () => {
+  const failed = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('FAKE'), { code }) });
+
+  it.each<[string, Array<Response | Error>, Record<string, number>]>([
+    ['an answer',                        [okResponse()],                                                     { attempts: 1, 'ended.ok': 1 }],
+    ['429 twice, then an answer',        [statusResponse(429), statusResponse(429), okResponse()],           { attempts: 3, 'retries.limited': 2, 'ended.ok': 1 }],
+    ['503 and a broken connection',      [statusResponse(503), failed('ECONNRESET'), okResponse()],          { attempts: 3, 'retries.server_error': 1, 'retries.no_answer': 1, 'ended.ok': 1 }],
+    ['500 four times',                   Array(4).fill(statusResponse(500)),                                 { attempts: 4, 'retries.server_error': 3, 'ended.server_error': 1 }],
+    ['429 four times',                   Array(4).fill(statusResponse(429)),                                 { attempts: 4, 'retries.limited': 3, 'ended.limited': 1 }],
+    ['404',                              [statusResponse(404)],                                              { attempts: 1, 'ended.not_found': 1 }],
+    ['a token that is refused',          [statusResponse(401)],                                              { attempts: 1, 'ended.token_refused': 1 }],
+    ['another refusal',                  [statusResponse(422)],                                              { attempts: 1, 'ended.refused': 1 }],
+    ['no connection at all',             Array(4).fill(failed('ECONNREFUSED')),                              { attempts: 4, 'retries.no_answer': 3, 'ended.no_answer': 1 }],
+  ])('%s', async (_what, answers, expected) => {
+    fetchSpy = vi.spyOn(global, 'fetch');
+    for (const answer of answers) {
+      if (answer instanceof Error) fetchSpy.mockRejectedValueOnce(answer);
+      else fetchSpy.mockResolvedValueOnce(answer);
+    }
+
+    const call = getMovieDetails(42).then(() => null, (err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const thrown = await call;
+
+    const counted = Object.fromEntries(Object.entries(expected).map(([name, times]) => [`tmdb.${name}`, times]));
+    expect(monitoring.counted('tmdb.')).toEqual({ 'tmdb.calls': 1, ...counted });
+    // A failed connection does not say whom it was for: the client says it.
+    expect(monitoring.fromTmdb).toEqual(thrown === null ? [] : [thrown]);
+  });
+
+  it('a token that is not set is no failure of TMDb', async () => {
+    delete process.env.TMDB_API_TOKEN;
+
+    await expect(getMovieDetails(42)).rejects.toThrow('TMDB_API_TOKEN');
+
+    expect(monitoring.counted('tmdb.')).toEqual({ 'tmdb.calls': 1, 'tmdb.ended.not_asked': 1 });
+    expect(monitoring.fromTmdb).toEqual([]);
+  });
+
+  it('the line of a repeat is asked for without the path, so that all of them are told together', async () => {
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(statusResponse(503)).mockResolvedValueOnce(okResponse());
+    monitoring.answer.writes = false;
+
+    const call = getMovieDetails(42);
+    await vi.advanceTimersByTimeAsync(2000);
+    await call;
+
+    expect(monitoring.lines).toEqual(['[tmdbFetch] 503 - a request is repeated']);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('a monitoring that throws changes no answer and no error of TMDb, and the line of a repeat is written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    monitoring.answer.fails = true;
+    fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce(statusResponse(503)).mockResolvedValueOnce(okResponse()).mockResolvedValueOnce(statusResponse(404));
+
+    const call = getMovieDetails(42);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await expect(call).resolves.toEqual(OK_BODY);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    await expect(getMovieDetails(42)).rejects.toMatchObject({ name: 'TmdbHttpError', status: 404 });
+  });
 });
 
 describe('tmdbFetch retry behaviour', () => {

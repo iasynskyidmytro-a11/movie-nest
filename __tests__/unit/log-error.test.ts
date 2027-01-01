@@ -5,6 +5,7 @@ import path from "node:path";
 import { inspect } from "node:util";
 import { errorDigest, logError, printableError } from "@/lib/log-error";
 import { SettingError } from "@/lib/setting-error";
+import { rememberEvents } from "../helpers/counted-events";
 
 /**
  * One line about a failure, made of what is known to be safe. Every made-up
@@ -142,6 +143,48 @@ describe("logError in production", () => {
         expect(() => logError("[x] failed", err)).not.toThrow();
 
         expect(line()).toBe(field === "code" ? "[x] failed: Error" : "[x] failed: Error ECONNREFUSED - the connection was refused");
+    });
+});
+
+describe("logError and the monitoring", () => {
+    const monitoring = rememberEvents();
+
+    it("the error is reported in fixed words with its places in the build and the code of the page, and nothing else of it", () => {
+        const err = errorAt("FAKE", [`f (${built()}:1:95)`], { name: "PrismaClientKnownRequestError", code: "P2002", digest: "1234567890" });
+
+        logError("[x] number 7 failed", err, "[x] failed");
+
+        expect(monitoring.errors).toEqual([{
+            operation: "[x] failed", kind: "PrismaClientKnownRequestError P2002", description: "a value that has to be unique exists already",
+            query: null, places: [{ file: built(), line: 1, column: 95 }], code: "1234567890", err,
+        }]);
+        expect(line()).toBe(`[x] number 7 failed: PrismaClientKnownRequestError P2002 - a value that has to be unique exists already (.next/${CHUNK}:1:95)`);
+    });
+
+    it("without a name of its own the operation is the place", () => {
+        logError("[x] failed", new Error("FAKE"));
+
+        expect(monitoring.errors.map(({ operation }) => operation)).toEqual(["[x] failed"]);
+        line();
+    });
+
+    it("a repetition is reported and not written", () => {
+        monitoring.answer.writes = false;
+
+        logError("[x] failed", new Error("FAKE"));
+
+        expect(monitoring.errors).toHaveLength(1);
+        expect(printed).not.toHaveBeenCalled();
+    });
+
+    it("a monitoring that fails costs nothing: the line is written", () => {
+        monitoring.answer.fails = true;
+
+        for (let i = 0; i < 5; i++) logError("[x] failed", new Error("FAKE"));
+
+        const lines = printed.mock.calls.flat().filter((text) => !String(text).startsWith("[monitoring]"));
+        expect(lines).toEqual(Array(5).fill("[x] failed: Error"));
+        printed.mockClear();
     });
 });
 

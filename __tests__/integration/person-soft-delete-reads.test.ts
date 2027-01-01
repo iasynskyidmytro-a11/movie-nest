@@ -26,7 +26,7 @@ vi.mock('@/lib/tmdb', async (importOriginal) => ({
 
 vi.mock('@/lib/person-cache', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/lib/person-cache')>(),
-    refreshPersonCache: vi.fn().mockResolvedValue(undefined),
+    refreshPersonCache: vi.fn().mockResolvedValue(true),
 }));
 
 import { prisma } from '@/lib/prisma';

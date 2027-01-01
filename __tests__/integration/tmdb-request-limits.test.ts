@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { rememberEvents } from "../helpers/counted-events";
 import { signedInAs, jsonRequest } from "../helpers/route-call";
 
 /**
@@ -74,6 +75,8 @@ const WATCH = { id: 550, results: { UA: { link: "https://www.themoviedb.org/movi
 
 const LIMIT = { actions: 20, reads: 40 };
 type Counter = keyof typeof LIMIT;
+
+const monitoring = rememberEvents();
 
 // Every test has a user of its own, so none starts with places that are taken.
 let userNumber = 0;
@@ -191,11 +194,13 @@ describe.each(WAYS)("%s", (_name, counter, request, given) => {
 
     it(`is refused with 429 once the ${counter} are used up: TMDb is not asked, nothing is written or logged`, async () => {
         expect(await useUp(counter)).toBe(LIMIT[counter]);
+        monitoring.forget();
 
         const res = await requests[request]();
 
         expect(res.status).toBe(429);
         expect(await res.json()).toEqual({ error: "Too many requests. Please try again later." });
+        expect(monitoring.counted("refused.", "tmdb.")).toEqual({ [`refused.${counter}`]: 1 });
         expect(fetch).not.toHaveBeenCalled();
         expect(written()).toBe(0);
         expect(loggedByRoute()).toEqual([]);
@@ -207,42 +212,64 @@ describe.each(WAYS)("%s", (_name, counter, request, given) => {
         const res = await requests[request]();
 
         expect(res.status).toBe(503);
+        expect(monitoring.counted("refused.")).toEqual({});
         expect(fetch).not.toHaveBeenCalled();
         expect(written()).toBe(0);
         expect(loggedByRoute()).toEqual([]);
     });
 });
 
-describe("with every place taken", () => {
-    beforeEach(async () => { await useUp("actions"); await useUp("reads"); });
+describe("a monitoring that throws at every call", () => {
+    it.each([["actions", "title"], ["reads", "franchise"]] as const)("the limit of %s has the same places and refuses with 429, and what is stored is answered", async (counter, request) => {
+        monitoring.answer.fails = true;
+        expect(await useUp(counter)).toBe(LIMIT[counter]);
 
-    it.each<[string, Request, () => unknown]>([
-        ["a search with enough local hits", "search",           () => db.$queryRaw.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ tmdbId: i + 1, mediaType: "movie", title: "Club", similarity: 1 })))],
+        const refused = await requests[request]();
+        expect([refused.status, await refused.json()]).toEqual([429, { error: "Too many requests. Please try again later." }]);
+        expect(fetch).not.toHaveBeenCalled();
+
+        title();
+        franchise();
+        expect((await requests[request]()).status).toBe(200);
+    });
+});
+
+describe("with every place taken", () => {
+    beforeEach(async () => {
+        await useUp("actions");
+        await useUp("reads");
+        monitoring.forget();
+    });
+
+    it.each<[string, Request, () => unknown, kind?: string]>([
+        ["a search with enough local hits", "search",           () => db.$queryRaw.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ tmdbId: i + 1, mediaType: "movie", title: "Club", similarity: 1 }))), "search"],
         ["a person found in the catalogue", "people",           () => db.$queryRaw.mockResolvedValue([{ id: "p1", tmdbPersonId: 42, name: "Someone" }])],
-        ["a stored person",                 "person",           person],
+        ["a stored person",                 "person",           person, "person"],
         ["an import of a stored person",    "importPerson",     person],
-        ["a stored title",                  "title",            title],
+        ["a stored title",                  "title",            title, "title"],
         ["an add of a stored title",        "add",              () => { title(); db.userMedia.findUnique.mockResolvedValue({ id: "u1", mediaItem: { tmdbId: 550, mediaType: "movie", title: "Fight Club" } }); }],
-        ["stored posters",                  "posters",          () => title({ postersJson: [FRAME], postersSyncedAt: NOW })],
-        ["stored frames",                   "frames",           () => title({ backdropsJson: [FRAME], backdropsSyncedAt: NOW })],
-        ["stored where to watch",           "watch",            () => title({ watchProvidersJson: WATCH, watchProvidersSyncedAt: NOW })],
-        ["stored similar titles",           "alike",            () => title({ recommendationsJson: [], recommendationsSyncedAt: NOW })],
-        ["a stored franchise",              "franchise",        franchise],
+        ["stored posters",                  "posters",          () => title({ postersJson: [FRAME], postersSyncedAt: NOW }), "posters"],
+        ["stored frames",                   "frames",           () => title({ backdropsJson: [FRAME], backdropsSyncedAt: NOW }), "backdrops"],
+        ["stored where to watch",           "watch",            () => title({ watchProvidersJson: WATCH, watchProvidersSyncedAt: NOW }), "watch_providers"],
+        ["stored similar titles",           "alike",            () => title({ recommendationsJson: [], recommendationsSyncedAt: NOW }), "recommendations"],
+        ["a stored franchise",              "franchise",        franchise, "franchise"],
         ["stored posters of a franchise",   "franchisePosters", franchise],
-    ])("%s is answered as usual", async (_name, request, given) => {
+    ])("%s is answered as usual", async (_name, request, given, kind) => {
         given();
 
         expect((await requests[request]()).status).toBe(200);
         expect(fetch).not.toHaveBeenCalled();
+        expect(monitoring.counted("refused.", "tmdb.")).toEqual({});
+        if (kind) expect(monitoring.counted(`cache.${kind}.`)).toEqual({ [`cache.${kind}.stored`]: 1 });
     });
 
     // The date stays as it is, so a later request asks TMDb again.
-    it.each<[string, Request, () => unknown, object]>([
-        ["frames",         "frames",    () => title({ backdropsJson: [FRAME], backdropsSyncedAt: LONG_AGO }),          { backdrops: [FRAME] }],
-        ["where to watch", "watch",     () => title({ watchProvidersJson: WATCH, watchProvidersSyncedAt: LONG_AGO }), { providers: WATCH.results.UA }],
-        ["a franchise",    "franchise", () => franchise({ syncedAt: LONG_AGO }),                                      { name: "A Franchise", parts: [{ tmdbId: 550 }] }],
-        ["a person",       "person",    () => person({ detailsSyncedAt: LONG_AGO, creditsSyncedAt: LONG_AGO }),       { source: "db", person: { name: "A Person" }, credits: { cast: [{ tmdbId: 550 }] } }],
-    ])("%s that is out of date is answered from the database, and nothing is written", async (_name, request, given, body) => {
+    it.each<[string, Request, () => unknown, object, kind: string, Counter]>([
+        ["frames",         "frames",    () => title({ backdropsJson: [FRAME], backdropsSyncedAt: LONG_AGO }),          { backdrops: [FRAME] }, "backdrops", "reads"],
+        ["where to watch", "watch",     () => title({ watchProvidersJson: WATCH, watchProvidersSyncedAt: LONG_AGO }), { providers: WATCH.results.UA }, "watch_providers", "reads"],
+        ["a franchise",    "franchise", () => franchise({ syncedAt: LONG_AGO }),                                      { name: "A Franchise", parts: [{ tmdbId: 550 }] }, "franchise", "reads"],
+        ["a person",       "person",    () => person({ detailsSyncedAt: LONG_AGO, creditsSyncedAt: LONG_AGO }),       { source: "db", person: { name: "A Person" }, credits: { cast: [{ tmdbId: 550 }] } }, "person", "actions"],
+    ])("%s that is out of date is answered from the database, and nothing is written; the refusal is counted though nobody saw it", async (_name, request, given, body, kind, counter) => {
         given();
         const res = await requests[request]();
 
@@ -252,6 +279,17 @@ describe("with every place taken", () => {
         expect(fetch).not.toHaveBeenCalled();
         expect(written()).toBe(0);
         expect(loggedByRoute()).toEqual([]);
+        await vi.waitFor(() => expect(monitoring.counted("refused.")).toEqual({ [`refused.${counter}`]: 1 }));
+        await vi.waitFor(() => expect(monitoring.counted(`cache.${kind}.`)).toEqual({ [`cache.${kind}.expired`]: 1, [`cache.${kind}.old_served`]: 1 }));
+    });
+
+    it("a person whom TMDb deleted: 404, and the refusal of the refresh does not count as old data given", async () => {
+        person({ tmdbDeletedAt: LONG_AGO });
+
+        expect((await requests.person()).status).toBe(404);
+        await vi.waitFor(() => expect(monitoring.counted("refused.")).toEqual({ "refused.actions": 1 }));
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        expect(monitoring.counted("cache.person.")).toEqual({ "cache.person.expired": 1 });
     });
 
     it("trends that another account has just loaded are answered from memory", async () => {
@@ -265,6 +303,16 @@ describe("with every place taken", () => {
 
         expect((await requests.trending()).status).toBe(200);
         expect(fetch).not.toHaveBeenCalled();
+        expect(monitoring.counted("cache.trending.")).toEqual({ "cache.trending.missing": 1, "cache.trending.stored": 1 });
+    });
+
+    it("the limit on similar titles is another one: its refusals raise its own number alone", async () => {
+        title({ recommendationsJson: [], recommendationsSyncedAt: NOW });
+        let answered = 0;
+        while ((await requests.alike()).status === 200) answered++;
+
+        expect(answered).toBeGreaterThan(0);
+        expect(monitoring.counted("refused.")).toEqual({ "refused.recommendations": 1 });
     });
 });
 

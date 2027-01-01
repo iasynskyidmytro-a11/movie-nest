@@ -24,9 +24,9 @@ async function main() {
     const startedAt = new Date();
     try {
       await refreshPersonCache(id);
-      // refreshPersonCache swallows its own errors and always resolves with
-      // undefined. Treat the iteration as successful only if creditsSyncedAt
-      // advanced past the timestamp we captured before the call.
+      // refreshPersonCache does not throw when it fails, and the false it
+      // returns then is not relied on here: the iteration is successful only if
+      // creditsSyncedAt advanced past the timestamp captured before the call.
       const post = await prisma.person.findUnique({
         where: { tmdbPersonId: id },
         select: { creditsSyncedAt: true },

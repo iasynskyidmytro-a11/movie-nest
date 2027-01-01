@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { isHiddenPart } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
+import { countCacheRead } from '@/lib/monitoring';
 import { prisma } from '@/lib/prisma';
 import {
   getCollectionWithRefresh,
@@ -138,7 +139,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     result = await getCollectionWithRefresh(id, { beforeTmdb: tmdbReadLimit(userId) });
   } catch (err) {
     if (err instanceof TmdbRequestRefusedError) return err.response;
-    logError(`Failed to fetch collection ${id}`, err);
+    logError(`Failed to fetch collection ${id}`, err, 'Failed to fetch a collection');
     return NextResponse.json(
       { error: 'Failed to fetch collection' },
       { status: 502 },
@@ -210,5 +211,6 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
     upcomingParts: partsWithStatus.filter((p) => !releasedIds.has(p.tmdbId)),
   };
 
+  if (result.outcome === 'kept') countCacheRead('franchise', 'old_served');
   return NextResponse.json(response);
 });

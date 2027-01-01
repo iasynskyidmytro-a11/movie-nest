@@ -76,6 +76,17 @@ export async function register() {
         // process - one per process, however often this is reached.
         const { startRateLimitCleanup } = await import("./lib/rate-limit");
         startRateLimitCleanup();
+
+        // Counters and incidents (docs/MONITORING.md). The app works without them,
+        // so nothing here stops the start.
+        if (process.env.NODE_ENV === "production") {
+            try {
+                (await import("./lib/monitoring/start")).startMonitoring();
+            } catch (err) {
+                const { logError } = await import("./lib/log-error");
+                logError("[monitoring] could not be started", err);
+            }
+        }
     } catch (err) {
         // Next.js prints what is thrown here whole, with the paths of the
         // server in its stack, and serves nothing afterwards.
@@ -100,5 +111,9 @@ export const onRequestError: Instrumentation.onRequestError = async (err, reques
     const { errorDigest, logError } = await import("./lib/log-error");
     const method = METHODS.includes(request.method) ? request.method : "other method";
     const digest = errorDigest(err);
-    logError(`[request] ${method} ${context.routePath} failed (${context.routeType}${digest ? `, digest ${digest}` : ""})`, err);
+    logError(
+        `[request] ${method} ${context.routePath} failed (${context.routeType}${digest ? `, digest ${digest}` : ""})`,
+        err,
+        `[request] ${method} ${context.routePath} failed (${context.routeType})`,
+    );
 };

@@ -141,6 +141,73 @@ model RateLimitCounter {
   @@index([windowEndsAt])
 }
 
+// Numbers that the monitoring collects (lib/monitoring/), read by
+// `npm run monitoring`. Written with raw SQL only: every write is one statement
+// that may be repeated. Read with raw SQL and through the models, as `Incident` is.
+//
+//  - `period` "hour": the RUNNING TOTAL of a counter at the end of that hour,
+//    counted from the start of the process (`series`) and never set back. What an
+//    hour brought is the difference to the row before it, so a repeated or a late
+//    write changes nothing: the larger value stays.
+//  - "day": what the day brought, for all processes (`series` is zero), or the
+//    state of the database when it was first looked at that day (`state.*`).
+//  - "total": how many errors one series gave to an incident, whose id is the
+//    `name`. It has no time (`startsAt` is the beginning of 1970) and is deleted
+//    with the incident.
+//
+// Names are constants of the code (lib/monitoring/counter-names.ts): nothing personal.
+model MonitoringCounter {
+  period   String
+  name     String
+  series   String   @db.Uuid
+  startsAt DateTime @db.Timestamptz(3)
+  value    BigInt
+
+  @@id([period, name, series, startsAt])
+}
+
+// Errors of one kind in one place of the code, from the first until the incident
+// is closed. How often it came is not a field: it is the sum of the "total" rows
+// in MonitoringCounter, one for each process that met it.
+//
+//  - `openKey`: subsystem, operation and kind while the incident is open, NULL
+//    after. Unique, so that two processes cannot open the same one twice.
+//  - `openedAt` / `closedAt`: the present period; the ones before it are in
+//    `earlierPeriods`. An incident that opens again keeps its id and its count.
+//  - `variants`: up to 5 different stacks, each with the version it was seen in.
+//  - `codes`: the last 50 codes that a page showed for it; `codesDropped` says
+//    that there were more.
+//  - `aliases`: ids under which the same failure was told of before it was joined
+//    with this one.
+//
+// No text of an error is stored, and nothing about a person
+// (docs/MONITORING.md). `closedAt`, `closedBecause`, `earlierPeriods`,
+// `aliases` and the three `notice` fields belong to the closing of an incident
+// and to telling of it. Nothing writes them: an incident stays open.
+model Incident {
+  id              String    @id
+  openKey         String?   @unique
+  subsystem       String
+  operation       String
+  kind            String
+  createdAt       DateTime  @db.Timestamptz(3)
+  openedAt        DateTime  @db.Timestamptz(3)
+  lastSeenAt      DateTime  @db.Timestamptz(3)
+  closedAt        DateTime? @db.Timestamptz(3)
+  closedBecause   String?
+  earlierPeriods  Json      @default("[]")
+  variants        Json      @default("[]")
+  codes           String[]  @default([])
+  codesDropped    Boolean   @default(false)
+  aliases         String[]  @default([])
+  noticeDue       String?
+  noticeClaimedAt DateTime? @db.Timestamptz(3)
+  noticeSentAt    DateTime? @db.Timestamptz(3)
+
+  // The limit of new incidents counts those of the last 24 hours.
+  @@index([createdAt])
+}
+
 // ─── Normalized catalog ───────────────────────────────────────────────────────
 
 // Shared media catalog — one row per unique TMDb title, across all users.

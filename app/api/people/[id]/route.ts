@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { isMarkedAdult, isPersonHidden } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
+import { countCacheRead } from '@/lib/monitoring';
 import { prisma } from '@/lib/prisma';
 import {
   getPersonDetails,
@@ -340,6 +341,12 @@ async function attachLibraryStatus(
   };
 }
 
+/** What the database has of a person, for the counters: the details and the works count together. */
+function storedStateOf(person: (PersonRow & { personCredits: PersonCredit[] }) | null) {
+  if (!person?.detailsSyncedAt || !person.creditsSyncedAt || person.personCredits.length === 0) return 'missing';
+  return person.tmdbDeletedAt || isDetailsStale(person) || isCreditsStale(person) ? 'expired' : 'stored';
+}
+
 export const GET = noStore(async function GET(_req: Request, { params }: Params) {
   const userId = await getSessionUserId();
   if (!userId) {
@@ -355,14 +362,18 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
   const beforeTmdb = tmdbActionLimit(userId);
   // Nobody waits for this one, so the answer from the database is sent also when
   // the request limit refuses it.
-  const refreshInBackground = () => {
-    void beforeTmdb().then(
-      () => { void refreshPersonCache(tmdbPersonId); },
-      (err: unknown) => {
-        if (!(err instanceof TmdbRequestRefusedError)) logError(`Refresh of person ${tmdbPersonId} not started`, err);
-      },
-    );
-  };
+  const refreshInBackground = () => beforeTmdb().then(
+    // Its failure is logged there.
+    () => refreshPersonCache(tmdbPersonId).catch(() => false),
+    (err: unknown) => {
+      if (!(err instanceof TmdbRequestRefusedError)) {
+        logError(`Refresh of person ${tmdbPersonId} not started`, err, 'Refresh of a person not started');
+      }
+      return false;
+    },
+  );
+  // Whether TMDb renewed what this answer holds, once for each time it was needed.
+  const renewals: Array<Promise<boolean>> = [];
 
   try {
     // Step 1 — DB lookup (load credits eagerly to avoid an extra query on the
@@ -372,13 +383,15 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       include: { personCredits: true },
     });
 
+    countCacheRead('person', storedStateOf(cached));
+
     if (cached) {
       // Soft-deleted on TMDb: 404, the same as a person that does not exist.
       // A best-effort background refresh runs first, so a TMDb-side restore
       // recovers the row on the next request (refreshPersonCache clears
       // tmdbDeletedAt on a 200).
       if (cached.tmdbDeletedAt) {
-        refreshInBackground();
+        void refreshInBackground();
         return NextResponse.json({ error: 'Person not found' }, { status: 404 });
       }
 
@@ -392,7 +405,9 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
       const awaitRefresh = async () => {
         refreshAwaited = true;
         await beforeTmdb();
-        await refreshPersonCache(tmdbPersonId);
+        const renewal = refreshPersonCache(tmdbPersonId);
+        renewals.push(renewal);
+        await renewal;
         const refreshed = await prisma.person.findUnique({
           where: { tmdbPersonId },
           include: { personCredits: true },
@@ -419,7 +434,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
 
       if (!refreshAwaited && isDetailsStale(row)) {
         // Aged but complete — keep lazy refresh: serve cached, refresh in bg.
-        refreshInBackground();
+        renewals.push(refreshInBackground());
       }
 
       const hasDbCredits = row.personCredits.length > 0;
@@ -434,7 +449,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         // A date is missing only when the refresh above has failed.
         incomplete = !creditsKnown || row.detailsSyncedAt == null;
         if (!refreshAwaited && isCreditsStale(row)) {
-          refreshInBackground();
+          renewals.push(refreshInBackground());
         }
       } else {
         // The details are stored, the works are not (an import writes none).
@@ -444,14 +459,15 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
           const live = await getPersonCombinedCredits(tmdbPersonId);
           assertFilmographyIsFor(tmdbPersonId, live);
           credits = formatCredits(live);
-          refreshInBackground();
+          void refreshInBackground();
         } catch (err) {
           // Only a 404 is an answer. After any other failure what is stored is
           // shown, and TMDb is not asked again.
           if (err instanceof TmdbHttpError && err.status === 404) throw err;
-          logError(`Works of person ${tmdbPersonId} not loaded`, err);
+          logError(`Works of person ${tmdbPersonId} not loaded`, err, 'Works of a person not loaded');
           credits = fromDbCredits(row.personCredits);
           incomplete = true;
+          renewals.push(Promise.resolve(false));
         }
       }
 
@@ -461,6 +477,9 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         person: fromDbRow(row),
         credits: await attachLibraryStatus(credits, userId),
       };
+      void Promise.all(renewals).then((renewed) => {
+        if (renewed.includes(false)) countCacheRead('person', 'old_served');
+      });
       return NextResponse.json(response);
     }
 
@@ -495,7 +514,7 @@ export const GET = noStore(async function GET(_req: Request, { params }: Params)
         { status: 404 },
       );
     }
-    logError(`Failed to fetch person ${tmdbPersonId}`, error);
+    logError(`Failed to fetch person ${tmdbPersonId}`, error, 'Failed to fetch a person');
     return NextResponse.json({ error: 'Failed to fetch person' }, { status: 502 });
   }
 });

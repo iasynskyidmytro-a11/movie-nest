@@ -208,7 +208,7 @@ async function ensureCatalogRow(
     return 'ok';
   } catch (err) {
     if (err instanceof AdultTitleError) return 'refused';
-    logError(`[ranking-service] catalog ensure failed for ${mediaType}/${tmdbId}`, err);
+    logError(`[ranking-service] catalog ensure failed for ${mediaType}/${tmdbId}`, err, '[ranking-service] catalog ensure failed');
     return 'failed';
   }
 }

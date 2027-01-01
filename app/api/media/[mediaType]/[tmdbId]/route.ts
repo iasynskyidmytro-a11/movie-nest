@@ -61,7 +61,7 @@ export async function GET(_req: Request, { params }: Params) {
         { status: 404 },
       );
     }
-    logError(`Failed to load media ${mediaType}/${tmdbId}`, error);
+    logError(`Failed to load media ${mediaType}/${tmdbId}`, error, 'Failed to load media');
     return NextResponse.json(
       { error: 'Failed to load media' },
       { status: 502 },
