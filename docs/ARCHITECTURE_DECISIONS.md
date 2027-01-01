@@ -57,9 +57,10 @@ update a catalog row.
 
 **Implications.** Every route that takes ids from the client translates
 them to rows before any database filter; a forgotten translation matches
-nothing and the route silently does nothing. The bulk routes split the
-ids by media type and resolve each group with one `tmdbId IN (...)`
-lookup - one predicate per id is planned badly by PostgreSQL.
+nothing and the route silently does nothing. The bulk routes join all the
+ids with the titles in the statement that makes the change
+(`API_FLOW.md`, "Bulk operations") - one predicate per id is planned badly
+by PostgreSQL.
 
 ## Opening a title is not adding it
 
@@ -426,6 +427,8 @@ NOT safe across multiple instances or a serverless fan-out:
 - the map that collapses concurrent refreshes of one person into one
   fetch (`lib/person-cache.ts`);
 - the in-memory caches: the people leaderboard, trending;
+- whose turn it is to read the list of a library (`lib/library-list.ts`): the
+  memory it saves is that of one process, so each instance has queues of its own;
 - which lines of the log are repetitions, and the time spent on source maps
   (`lib/monitoring/repetitions.ts`, `lib/source-position.ts`): each instance
   counts its own. The counters and the incidents of the monitoring are not part
@@ -552,7 +555,8 @@ The session registry and the request limiter do have such limits, 3 and 2
 seconds: what they write does no harm when it arrives late
 (`lib/auth/sessions.ts`, `lib/rate-limit-postgres.ts`). So does the monitoring, 3 seconds
 for a query and 6 for its one transaction, for a database that does not answer at all: a
-repeated or late write of its changes nothing (`lib/monitoring/collector.ts`).
+repeated or late write of its changes nothing (`lib/monitoring/collector.ts`). The list of
+a library has one as well (the next decision).
 
 The health check (`app/api/health/route.ts`) answers after 2 seconds and writes
 nothing. It is asked again and again, also during an outage, so it keeps its one
@@ -582,6 +586,47 @@ statement of the app, measured one at a time on a large made-up library.
   it too.
 - While blocked statements hold every connection, a request with a session is
   refused after 3 s by the check of the session, not after 8.
+
+## The list of a library is read in parts, one list at a time
+
+**Decision.** `/nest` and `/wishlist` take their list from one function
+(`lib/library-list.ts`). It reads 1,000 rows at a time, each part going on after
+the last row of the part before, by `createdAt` and `id`. All the parts are one
+`RepeatableRead` transaction. Of all the lists that are asked for, of both pages
+and of everybody, one is read at a time. Each person has a queue of their own in
+front of the common one, so at most one read of a person waits there, and it is
+removed from memory when nobody waits in it.
+
+**Why.** The page needs the whole list: its filters, its search and "Select all"
+work on all of it. Most of the memory of such a page is the read, and most of that
+is taken by the engine of Prisma, outside the JavaScript heap, where no setting of
+Node limits it. Measured on a production build with 512 MB and half a processor, a
+library of about 16,000 titles and ten pages at once: one query for each page ended the
+process; the parts and the turns together take less than 300 MB. The parts alone
+do not do it, ten of them at once took more than 600 MB.
+
+**Why `createdAt` and `id`.** The first is written once, with the row, so a title
+does not change its place while the list is read. It is not unique: an import
+writes many rows at one moment. `id` is, so no row is read twice or passed over.
+
+**Why one transaction.** A bulk move saved between two parts would otherwise leave
+a list that never existed: the first thousand titles still in Nest, the others
+gone.
+
+**Implications.**
+
+- The turn ends with the read. What the page makes of the list afterwards is not
+  counted.
+- A list has 30 seconds from its turn, and then the page fails and the next one is
+  read. The limit is one of our own around the call: on a connection that has gone
+  silent between two parts, the time limit of Prisma for a transaction does not end
+  the wait (tried on 6.8.2).
+- The limit does not stop what runs in PostgreSQL. What a read leaves behind ends by
+  itself: its transaction has 20 seconds, and each statement the 8 of the decision
+  above. Tried with a slow database, one old statement ran beside the next read and
+  was gone within seconds.
+- A page or a route that reads a whole library takes its list from this function
+  or has PostgreSQL do the work in one statement, as the bulk changes do.
 
 ## The app runs behind its own HTTP server
 

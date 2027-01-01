@@ -18,8 +18,8 @@
   without translating them: a library id is not the id of a row
   (`docs/ARCHITECTURE_DECISIONS.md`, "Synthetic library ids on the
   wire"). **A bulk Save that takes seconds** on a large library is the
-  other mistake of the same place: one predicate per id instead of
-  `tmdbId IN (...)` per media type.
+  other mistake of the same place: one predicate per id instead of one
+  join of all the ids with the titles (`API_FLOW.md`, "Bulk operations").
 - **A person page without credits** - `creditsSyncedAt` is null and
   there are no `PersonCredit` rows: a prefilled `Person` that
   `refreshPersonCache` has not refreshed yet.

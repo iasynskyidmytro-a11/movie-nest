@@ -1,14 +1,10 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
-import { AdultTitleError, VISIBLE_TITLE } from '@/lib/adult-content';
+import { AdultTitleError } from '@/lib/adult-content';
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth/require-user';
-import {
-  getOrCreateMediaItem,
-  fetchPeopleForMedia,
-  fetchPeopleForMediaBatch,
-} from '@/lib/media-item-service';
+import { getOrCreateMediaItem, fetchPeopleForMedia } from '@/lib/media-item-service';
 import { buildLibraryId, parseLibraryId } from '@/lib/library-id';
 import { formatUserMedia } from '@/lib/format-user-media';
 import { isSameOrigin, forbiddenResponse } from '@/lib/request-security';
@@ -16,11 +12,10 @@ import { noStore } from '@/lib/no-store';
 import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
 // ─── GET /api/movies ──────────────────────────────────────────────────────────
-// Default: the full library shape (UserMedia + MediaItem + clickable people),
-// heavy; for surfaces that render full cards.
-// `?summary=1`: only `{ id, inWishList }[]`, for the "already in library"
-// badges on /discover. It skips the MediaItem fields and the people batch, so
-// the payload is an order of magnitude smaller.
+// `?summary=1`: the whole library as `{ id, inWishList }[]`, for the "already in
+// library" badges on /discover. Anything else is a 400: a library has no limit of
+// size, and with every field of its titles one request can take more memory than
+// the server has. The details of one title: GET /api/movies/[id].
 
 export const GET = noStore(async function GET(request: Request) {
   const userId = await getSessionUserId();
@@ -28,46 +23,21 @@ export const GET = noStore(async function GET(request: Request) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const summary = searchParams.get('summary') === '1';
+  if (new URL(request.url).searchParams.get('summary') !== '1') {
+    return NextResponse.json({ error: 'Invalid request - expected ?summary=1' }, { status: 400 });
+  }
 
   try {
-    if (summary) {
-      const rows = await prisma.userMedia.findMany({
-        where:  { userId, mediaItem: VISIBLE_TITLE },
-        select: {
-          inWishList: true,
-          mediaItem:  { select: { tmdbId: true, mediaType: true } },
-        },
-      });
-      return NextResponse.json(
-        rows.map((r) => ({
-          id:         buildLibraryId(r.mediaItem.tmdbId, r.mediaItem.mediaType as 'movie' | 'tv'),
-          inWishList: r.inWishList,
-        })),
-      );
-    }
-
-    const userMediaList = await prisma.userMedia.findMany({
-      where:   { userId, mediaItem: VISIBLE_TITLE },
-      include: { mediaItem: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    // One bulk query for clickable-people projection across the whole library —
-    // avoids N+1 round-trips when the user has hundreds of items.
-    const peopleMap = await fetchPeopleForMediaBatch(
-      userMediaList.map((um) => ({
-        tmdbId:    um.mediaItem.tmdbId,
-        mediaType: um.mediaItem.mediaType,
-      })),
-    );
+    // Raw SQL for the join: Prisma reads the titles with a second query that names
+    // every title of the library, and a large one then takes several times the memory.
+    const rows = await prisma.$queryRaw<Array<{ tmdbId: number; mediaType: 'movie' | 'tv'; inWishList: boolean }>>`
+      SELECT m."tmdbId", m."mediaType", um."inWishList"
+      FROM "UserMedia" um
+      JOIN "MediaItem" m ON m.id = um."mediaItemId"
+      WHERE um."userId" = ${userId} AND m.adult = false
+    `;
     return NextResponse.json(
-      userMediaList.map((um) =>
-        formatUserMedia(
-          um,
-          peopleMap.get(`${um.mediaItem.mediaType}:${um.mediaItem.tmdbId}`),
-        ),
-      ),
+      rows.map((r) => ({ id: buildLibraryId(r.tmdbId, r.mediaType), inWishList: r.inWishList })),
     );
   } catch (error) {
     logError('Failed to fetch library', error);

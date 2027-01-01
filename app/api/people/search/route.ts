@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSessionUserId } from '@/lib/auth/require-user';
 import { logError } from '@/lib/log-error';
+import { PEOPLE_QUERY_MAX } from '@/lib/people-query';
 import { searchLocalPeople, searchTmdbPeople } from '@/lib/people-search';
 import { tmdbActionLimit, TmdbRequestRefusedError } from '@/lib/tmdb-request-limit';
 
@@ -17,6 +18,9 @@ export async function POST(request: Request) {
     const query = typeof body?.query === 'string' ? body.query.trim() : '';
     if (!query) {
       return NextResponse.json({ source: 'db', results: [] });
+    }
+    if (query.length > PEOPLE_QUERY_MAX) {
+      return NextResponse.json({ error: `The query is too long - at most ${PEOPLE_QUERY_MAX} characters` }, { status: 400 });
     }
 
     const local = await searchLocalPeople(query);

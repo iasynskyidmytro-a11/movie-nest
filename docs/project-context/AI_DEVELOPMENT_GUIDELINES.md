@@ -84,7 +84,7 @@ No synonyms ("collection", "library entry", "catalog item").
   (TMDB / SMTP).
 - **Find and reuse existing helpers** before writing new ones. Especially:
   - `lib/media-item-service.ts` — `getOrCreateMediaItem`,
-    `formatMediaItem`, `fetchPeopleForMedia[Batch]`,
+    `formatMediaItem`, `fetchPeopleForMedia`,
     `getLibraryStatusByTmdbIds`.
   - `lib/tmdb.ts` and `lib/tmdb-enrichment.ts` — every TMDB call.
   - `lib/auth.ts`, `lib/request-security.ts`, `lib/rate-limit.ts` for
@@ -171,9 +171,9 @@ When `MediaItem` shape changes, update **both** of these together:
   catalog projection used by `/api/media/[mediaType]/[tmdbId]`.
 - `lib/format-user-media.ts` — single source for the
   `UserMedia + MediaItem → MovieFromSearch` projection. Two exports:
-  `formatUserMedia` (full payload, used by every `/api/movies*` route)
-  and `formatUserMediaSlim` (slim payload, used by `/nest` and
-  `/wishlist` server components for the initial page load).
+  `formatUserMedia` (full payload, used by the `/api/movies` routes that
+  answer with one title) and `formatUserMediaSlim` (slim payload, the list of
+  `/nest` and `/wishlist`, which `lib/library-list.ts` reads).
 
 Fields added to Prisma models do not automatically reach the UI;
 either include them in the slim shape (if needed for filters / sort /
@@ -196,8 +196,8 @@ triggers, redirect timing, placement defaults).
   `lib/media-item-service.ts` or `lib/tmdb-enrichment.ts`.
 - **`MediaItem` identity is resolved only through `getOrCreateMediaItem()`.**
   Never construct `MediaItem` manually. Never bypass enrichment.
-- **Avoid N+1 queries.** Use `fetchPeopleForMediaBatch` for credits.
-  Don't query `MediaItem` / `UserMedia` inside loops.
+- **Avoid N+1 queries.** Don't query `MediaItem` / `UserMedia` inside
+  loops.
 - **Reuse before creating.** Search `lib/`, `hooks/`, `components/ui/`,
   and existing API routes for similar logic before adding helpers.
 - **Don't introduce new abstractions** unless you have at least three

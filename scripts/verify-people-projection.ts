@@ -1,16 +1,13 @@
 // Read-only verification of the people projection helpers.
 // Confirms: directors/writers/cast/creators are bucketed correctly,
-// CAST_LIMIT cap holds, batch fetch deduplicates per (mediaType, tmdbId),
-// and titles without PersonCredit return empty buckets (not undefined).
+// CAST_LIMIT cap holds, and titles without PersonCredit return empty
+// buckets (not undefined).
 import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import {
-  fetchPeopleForMedia,
-  fetchPeopleForMediaBatch,
-} from '../lib/media-item-service';
+import { fetchPeopleForMedia } from '../lib/media-item-service';
 
 const prisma = createPrismaClient({ log: ['error'] });
 
@@ -61,29 +58,7 @@ async function main() {
     console.log('  (no tv items)');
   }
 
-  console.log('\n=== 3. Batch fetch — entire library, expect map cardinality = key count ===');
-  const lib = await prisma.mediaItem.findMany({
-    take: 50,
-    select: { tmdbId: true, mediaType: true },
-  });
-  const keys = lib.map((m) => ({ tmdbId: m.tmdbId, mediaType: m.mediaType }));
-  const map = await fetchPeopleForMediaBatch(keys);
-  map.size === keys.length
-    ? pass(`batch returns ${map.size} entries for ${keys.length} keys`)
-    : bad(`batch size=${map.size} keys=${keys.length}`);
-  let totalCast = 0, totalDirectors = 0, totalWriters = 0, totalCreators = 0;
-  map.forEach((v) => {
-    totalCast += v.cast.length;
-    totalDirectors += v.directors.length;
-    totalWriters += v.writers.length;
-    totalCreators += v.creators.length;
-  });
-  console.log(`  totals across ${map.size} items: cast=${totalCast} directors=${totalDirectors} writers=${totalWriters} creators=${totalCreators}`);
-  totalCast > 0
-    ? pass('batch contains cast data')
-    : bad('batch has no cast data — broken projection?');
-
-  console.log('\n=== 4. Missing key — empty buckets, not undefined ===');
+  console.log('\n=== 3. Missing key — empty buckets, not undefined ===');
   const empty = await fetchPeopleForMedia(999_999_999, 'movie');
   empty.directors.length === 0 && empty.cast.length === 0 && empty.writers.length === 0 && empty.creators.length === 0
     ? pass('non-existent media → 4 empty arrays')

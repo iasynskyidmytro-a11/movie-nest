@@ -352,3 +352,21 @@ describe("the top of a year that has no ranking stored", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 });
+
+describe("the length of a search for people", () => {
+    it.each([["/api/people/search", searchPeople], ["/api/people/search-tmdb", searchPeopleAtTmdb]])("%s: one character too many is a 400 that asks nobody and takes no place; the longest allowed is asked", async (path, route) => {
+        const ask = (length: number) => route(jsonRequest("POST", path, { query: ` ${"a".repeat(length)} ` }));
+
+        const res = await ask(201);
+
+        expect([res.status, await res.json()]).toEqual([400, { error: "The query is too long - at most 200 characters" }]);
+        expect(db.$queryRaw).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(loggedByRoute()).toEqual([]);
+
+        await ask(200);
+
+        expect(fetch).toHaveBeenCalled();
+        expect(await useUp("actions")).toBe(LIMIT.actions - 1);
+    });
+});

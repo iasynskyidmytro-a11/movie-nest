@@ -1303,8 +1303,6 @@ export type ProjectedPeople = {
 // guest-actor rows come first.
 const CAST_LIMIT = 100;
 
-const peopleKey = (mediaType: string, tmdbId: number) => `${mediaType}:${tmdbId}`;
-
 type CreditRow = {
   job: string | null;
   department: string | null;
@@ -1418,48 +1416,6 @@ export async function getLibraryStatusByTmdbIds(
       inWatchList: r.inWatchList,
       inWishList: r.inWishList,
     });
-  }
-  return out;
-}
-
-// Batched variant for list endpoints: one query for every (tmdbId, mediaType)
-// in `keys`, keyed by `${mediaType}:${tmdbId}`. A title with no PersonCredit
-// rows gets an empty projection.
-export async function fetchPeopleForMediaBatch(
-  keys: Array<{ tmdbId: number; mediaType: string }>,
-): Promise<Map<string, ProjectedPeople>> {
-  const out = new Map<string, ProjectedPeople>();
-  if (keys.length === 0) return out;
-
-  const tmdbIds = Array.from(new Set(keys.map((k) => k.tmdbId)));
-  const mediaTypes = Array.from(new Set(keys.map((k) => k.mediaType)));
-
-  const rows = await prisma.personCredit.findMany({
-    where:   {
-      mediaId:   { in: tmdbIds },
-      mediaType: { in: mediaTypes },
-      // Same soft-deleted-person filter as fetchPeopleForMedia, in SQL so the
-      // createdAt order holds without re-sorting each bucket.
-      person:    { tmdbDeletedAt: null },
-    },
-    include: { person: { select: PERSON_SELECT } },
-    orderBy: { createdAt: 'asc' },
-  });
-
-  // Bucket rows by their own (mediaType, mediaId) so we don't accidentally
-  // mix credits from a movie and a tv show that share the same tmdbId.
-  const grouped = new Map<string, CreditRow[]>();
-  for (const r of rows) {
-    const k = peopleKey(r.mediaType, r.mediaId);
-    let bucket = grouped.get(k);
-    if (!bucket) { bucket = []; grouped.set(k, bucket); }
-    bucket.push(r);
-  }
-
-  for (const k of keys) {
-    const cacheKey = peopleKey(k.mediaType, k.tmdbId);
-    if (out.has(cacheKey)) continue;
-    out.set(cacheKey, projectPeopleFromCredits(grouped.get(cacheKey) ?? []));
   }
   return out;
 }

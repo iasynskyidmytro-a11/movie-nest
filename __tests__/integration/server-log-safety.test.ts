@@ -562,14 +562,14 @@ describe("the log when something fails", () => {
 
     it("a query of a route fails: the class, the codes and the call, not the values of the query; the answer stays what it was", async () => {
         signedInAs("FAKE_USER");
-        vi.mocked(prisma.userMedia.findMany).mockRejectedValue(Object.assign(
-            new Error('Invalid `prisma.userMedia.findMany()` invocation: { where: { userId: "FAKE_USER" } } at `FAKE_HOST:5432`'),
+        vi.mocked(prisma.$queryRaw).mockRejectedValue(Object.assign(
+            new Error('Invalid `prisma.$queryRaw()` invocation: { where: { userId: "FAKE_USER" } } at `FAKE_HOST:5432`'),
             { name: "PrismaClientKnownRequestError", code: "P2010", meta: { code: "57014", message: "FAKE_META" }, clientVersion: "FAKE" },
         ));
 
-        const res = await getLibrary(jsonRequest("GET", "/api/movies?q=FAKE"));
+        const res = await getLibrary(jsonRequest("GET", "/api/movies?summary=1&q=FAKE"));
 
         expect([res.status, await res.json()]).toEqual([500, []]);
-        expect(lines).toEqual(["Failed to fetch library: PrismaClientKnownRequestError P2010 57014 - PostgreSQL cancelled the statement, usually at its time limit; query userMedia.findMany"]);
+        expect(lines).toEqual(["Failed to fetch library: PrismaClientKnownRequestError P2010 57014 - PostgreSQL cancelled the statement, usually at its time limit; query $queryRaw"]);
     });
 });

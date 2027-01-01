@@ -37,18 +37,18 @@ console of that browser alone.
 An example with made-up numbers; in the log it is one line:
 
 ```
-[request] GET /nest failed (render, digest 1122557655): PrismaClientInitializationError P1001
-  - the database server cannot be reached; query userMedia.findMany (app/(app)/nest/page.tsx:14:52)
+[request] GET /nest failed (render, digest 1122557655): PrismaClientUnknownRequestError 57014
+  - PostgreSQL cancelled the statement, usually at its time limit; query userMedia.findMany (lib/library-list.ts:70:20)
 ```
 
 | Part | What it says |
 |---|---|
 | `[request] GET /nest failed` | What failed, in fixed words of ours. An error that nobody caught has the method and the pattern of the route, never the address that was asked for |
 | `render, digest ...` | Which kind of code it was, and the code that the page showed |
-| `PrismaClientInitializationError P1001` | The class and the code of the error, then the state of PostgreSQL (`57014`) or the HTTP status of TMDb when there is one. After `<` the same of its cause |
-| `the database server cannot be reached` | What that means, a phrase of ours |
+| `PrismaClientUnknownRequestError 57014` | The class of the error, its code when it has one (`P1001`), then the state of PostgreSQL, as here, or the HTTP status of TMDb. After `<` the same of its cause |
+| `PostgreSQL cancelled the statement ...` | What that means, a phrase of ours |
 | `query userMedia.findMany` | The model and the method of the call of Prisma |
-| `app/(app)/nest/page.tsx:14:52` | The places in our source that the error came through, the nearest first |
+| `lib/library-list.ts:70:20` | The places in our source that the error came through, the nearest first |
 
 A part that is not known is left out.
 

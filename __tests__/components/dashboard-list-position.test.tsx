@@ -896,6 +896,37 @@ describe.each(PAGES)('the open title on /%s', (mode) => {
 
   });
 
+  it('moves with "Select all" the whole list, and under a filter and a search what they found on all its pages', async () => {
+    const all = library(200);
+    const moved = () => (JSON.parse(server.writes.at(-1)!.split(' ').slice(2).join(' ')) as { ids: string[] }).ids;
+    const moveAll = async (count: number) => {
+      click('Move multiple');
+      click(/^Select all/);
+      click(new RegExp(`^Move ${count} to`));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    };
+    // Every 5th is a series; "Title 1.." are 100 of the 200.
+    const found = all.filter((m) => m.mediaType === 'tv' && m.title.includes('Title 1'));
+    open(mode);
+    filterBy('series');
+    search('title 1');
+
+    await moveAll(20);
+
+    expect(server.writes).toHaveLength(1);
+    expect(server.writes[0]).toMatch(/^POST \/api\/movies\/move\/bulk /);
+    expect(JSON.parse(server.writes[0].split(' ').slice(2).join(' '))).toMatchObject({ fromWishList: mode === 'wishlist' });
+    expect(moved().sort()).toEqual(found.map((m) => m.id).sort());
+
+    search('');
+    filterBy('all');
+    await moveAll(180);
+
+    expect(moved().sort()).toEqual(all.filter((m) => !found.includes(m)).map((m) => m.id).sort());
+    expect(rows()).toEqual([]);
+  });
+
   it('lets one bulk move follow another', async () => {
     open(mode);
     await bulkMove(1, 2);
