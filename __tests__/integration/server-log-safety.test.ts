@@ -86,11 +86,11 @@ const IN_FILE: Record<string, string[]> = {
     // One of `ClientAddressFailure`, the words for it, a count.
     "lib/client-ip.ts": ["reason", 'HINTS[reason] ? ` - ${HINTS[reason]}` : ""', "HINTS[reason]", 'seen && seen.since > 0 ? ` (${seen.since} more since the last line)` : ""', "seen.since"],
     // A method of the client or "the engine": `create-prisma-client.test.ts`.
-    "lib/create-prisma-client.ts": ["failedCall(client, target)"],
+    "lib/create-prisma-client.ts": ["call"],
     // The name of a variable.
     "lib/env.ts": ["name"],
     // The logger itself: `log-error.test.ts`.
-    "lib/log-error.ts": ["where", "err", "describe(err)"],
+    "lib/log-error.ts": ["where", "err", "describe(details)"],
     "lib/mail-budget.ts": ["count", "limit", "windowEndsAt.toISOString()", "new Date(usedUpQuietUntil).toISOString()"],
     // The id that the mail library made up for the message.
     "lib/mailer.ts": ["sent.messageId"],
@@ -99,6 +99,12 @@ const IN_FILE: Record<string, string[]> = {
         "mediaType", "tmdbId", "mediaItem.mediaType", "mediaItem.tmdbId", "before.mediaType", "before.tmdbId",
         // Numbers out of an answer of TMDb: `parseCollectionJson` checks the first, and "a person in an answer of TMDb" below holds the second.
         "collectionId", "e.tmdbPersonId",
+    ],
+    "lib/monitoring/collector.ts": [
+        // The text of a repeated line, which `mayWriteLine` and `logError` were given: "a line that stands for many" below. A count.
+        "line", "minutes",
+        // What `printableError` made of an error; `problem`: that, or fixed words with a number. A step of the daily work, in fixed words.
+        "reason", "problem", "step", "CHORE_TRIES",
     ],
     "lib/movie-collection-service.ts": ["collectionId"],
     "lib/person-cache.ts": ["tmdbPersonId", "keptTotal", "originalTotal"],
@@ -135,7 +141,19 @@ const IN_SETTINGS: Record<string, string[]> = {
 };
 
 /** Read by the guard at the place of the call alone, so they may have no other name and may not be handed on. */
-const GUARDED = ["SettingError", "StartError", "logError"];
+const GUARDED = ["SettingError", "StartError", "logError", "mayWriteLine"];
+
+/**
+ * What the monitoring puts repetitions together by, and stores: the third argument
+ * of `logError`, or the first when there is no third. Fixed words, so that a title
+ * or a person does not make an incident of its own. These few values are fixed
+ * words as well: each is one of a closed list.
+ */
+const IN_OPERATION: Record<string, string[]> = {
+    "app/api/account/delete/route.ts": ["deletion"],
+    "instrumentation.ts": ["method", "context.routePath", "context.routeType"],
+    "lib/auth.ts": ["code", 'refusal ? ` ${refusal}` : ""', "refusal"],
+};
 
 const isBrowserFile = (file: string) =>
     /^\s*["']use client["']/.test(readSource(file)) || ["lib/library-actions.tsx", "lib/media-status-store.ts"].includes(file);
@@ -160,7 +178,7 @@ type Found = { file: string; value: string };
 /** What a file writes into the log, what it puts into the text of a setting's error, and every other use of the console. */
 function read(file: string, text = readSource(file)) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    const logged: Found[] = [], settings: Found[] = [], other: Found[] = [], handedOn: Found[] = [];
+    const logged: Found[] = [], operations: Found[] = [], settings: Found[] = [], other: Found[] = [], handedOn: Found[] = [];
     let lines = 0;
     const found = (list: Found[], nodes: readonly ts.Node[]) => list.push(...nodes.flatMap((node) => valuesOf(node, source)).map((value) => ({ file, value })));
     const visit = (node: ts.Node): void => {
@@ -172,7 +190,13 @@ function read(file: string, text = readSource(file)) {
                 node.arguments.forEach(visit);
                 return;
             }
-            if (called === "logError") { lines++; found(logged, node.arguments.slice(0, 1)); }
+            if (called === "logError") {
+                lines++;
+                found(logged, node.arguments.slice(0, 1));
+                found(operations, [node.arguments[2] ?? node.arguments[0]]);
+            }
+            // The text comes back in the line that stands for many.
+            if (called === "mayWriteLine") found(logged, node.arguments);
         }
         if (ts.isNewExpression(node) && ["SettingError", "StartError"].includes(node.expression.getText(source))) found(settings, node.arguments ?? []);
         if (ts.isIdentifier(node) && GUARDED.includes(node.text) && !isPlainUse(node)) handedOn.push({ file, value: node.parent.getText(source) });
@@ -181,7 +205,7 @@ function read(file: string, text = readSource(file)) {
         ts.forEachChild(node, visit);
     };
     visit(source);
-    return { logged, settings, other, handedOn, lines };
+    return { logged, operations, settings, other, handedOn, lines };
 }
 
 /** Declared, imported under its own name, called, made with `new`, or compared with `instanceof`. */
@@ -206,6 +230,7 @@ function firstArguments(file: string, functions: string[]): ts.Expression[] {
 }
 
 const refused = ({ logged }: ReturnType<typeof read>) => logged.filter(({ file, value }) => !Object.hasOwn(KINDS, value) && !IN_FILE[file]?.includes(value));
+const notFixed = ({ operations }: ReturnType<typeof read>) => operations.filter(({ file, value }) => !IN_OPERATION[file]?.includes(value));
 
 describe("the source: what a line of the server's log is made of", () => {
     const all = serverFiles.map((file) => read(file));
@@ -213,6 +238,12 @@ describe("the source: what a line of the server's log is made of", () => {
     it("only values that are on the list, in the API, the pages, the modules, the proxy and the start", () => {
         expect(all.reduce((sum, { lines }) => sum + lines, 0)).toBeGreaterThan(80);
         expect(all.flatMap(refused)).toEqual([]);
+    });
+
+    it("a line that stands for many, and an incident, are named in fixed words: no number of a title, a person or a franchise", () => {
+        expect(all.flatMap(notFixed)).toEqual([]);
+        const inUse = new Set(all.flatMap(({ operations }) => operations.map(({ file, value }) => `${file}: ${value}`)));
+        expect(Object.entries(IN_OPERATION).flatMap(([file, values]) => values.map((value) => `${file}: ${value}`)).filter((entry) => !inUse.has(entry))).toEqual([]);
     });
 
     it("what may be printed in every file is made by our own functions: no other file declares one of their names", () => {
@@ -302,8 +333,17 @@ describe("the source: what a line of the server's log is made of", () => {
         ["a value added to a text",         "console.error('failed: ' + query);"],
         ["the place of `logError`",         "logError(`search for ${query} failed`, err);"],
         ["a whole address of TMDb",         "console.warn(`failed on ${endpoint}`);"],
+        ["a value in a line that is counted", "mayWriteLine(`failed on ${endpoint}`);"],
     ])("a line with %s is found", (_what, code) => {
         expect(refused(read("lib/made-up.ts", code))).not.toEqual([]);
+    });
+
+    it.each([
+        ["in the place of the error, without a name for the operation", "logError(`title ${tmdbId} failed`, err);"],
+        ["in the name for the operation",                               "logError('failed', err, `title ${tmdbId}`);"],
+    ])("a number %s is found", (_what, code) => {
+        expect(notFixed(read("lib/ranking-service.ts", code))).toHaveLength(1);
+        expect(notFixed(read("lib/ranking-service.ts", "logError(`title ${tmdbId} failed`, err, 'a title failed');"))).toEqual([]);
     });
 
     // Each of them is on the list of another file. The session route takes the id of a session from its address.

@@ -1,4 +1,5 @@
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { countEvent, mayWriteLine } from '@/lib/monitoring';
 
 type Settings = {
   /**
@@ -18,21 +19,32 @@ type Settings = {
    * lock included. No limit when left out.
    */
   statementTimeoutMs?: number;
+  /** How long a statement may wait for a lock. As long as it may run when left out. */
+  lockTimeoutMs?: number;
+  /** The most connections of the pool. Prisma's own number when left out. */
+  connections?: number;
 };
 
+type Limits = Pick<Settings, 'statementTimeoutMs' | 'lockTimeoutMs' | 'connections'>;
+
 /**
- * The address with `statement_timeout` among its `options`, the settings
+ * The address with the time limits among its `options`, the settings
  * PostgreSQL takes when a connection starts. The rest of the address stays;
  * `options` it already has come after ours, so a limit named there wins.
  *
  * An address that is missing or unreadable is returned as it is: Prisma reports
  * it at the first query, and the error of `new URL` would carry the password.
  */
-function withStatementTimeout(address: string | undefined, ms: number): string | undefined {
+function withLimits(address: string | undefined, { statementTimeoutMs, lockTimeoutMs, connections }: Limits): string | undefined {
   if (!address || !URL.canParse(address)) return address;
   const target = new URL(address);
-  const options = [`-c statement_timeout=${ms}`, target.searchParams.get('options')];
-  target.searchParams.set('options', options.filter(Boolean).join(' '));
+  const options = [
+    statementTimeoutMs && `-c statement_timeout=${statementTimeoutMs}`,
+    lockTimeoutMs && `-c lock_timeout=${lockTimeoutMs}`,
+    target.searchParams.get('options'),
+  ].filter(Boolean).join(' ');
+  if (options) target.searchParams.set('options', options);
+  if (connections) target.searchParams.set('connection_limit', String(connections));
   return target.toString();
 }
 
@@ -43,8 +55,8 @@ function failedCall(client: PrismaClient, target: string): string {
 }
 
 /**
- * The one place that makes a Prisma client: the app's (`lib/prisma.ts`), the
- * one of a script, those of the tests. Every call makes a client with a
+ * The one place that makes a Prisma client: the app's (`lib/prisma.ts`), that of
+ * the monitoring (`lib/monitoring/start.ts`), the one of a script, those of the tests. Every call makes a client with a
  * connection pool of its own; whoever asked for it disconnects it.
  *
  * - Importing this file does nothing, and it reads no .env file. A process
@@ -53,13 +65,11 @@ function failedCall(client: PrismaClient, target: string): string {
  *   module of the app's client is also loaded where no query is made.
  */
 export function createPrismaClient(settings: Settings = {}): PrismaClient {
-  const { log, url, statementTimeoutMs } = settings;
+  const { log, url, ...limits } = settings;
   if ('url' in settings && !url?.trim()) {
     throw new Error('[prisma] the address of the database was given but is empty');
   }
-  const address = statementTimeoutMs
-    ? withStatementTimeout(url ?? process.env.DATABASE_URL, statementTimeoutMs)
-    : url;
+  const address = Object.values(limits).some(Boolean) ? withLimits(url ?? process.env.DATABASE_URL, limits) : url;
   const database = address && { datasources: { db: { url: address } } };
   if (process.env.NODE_ENV === 'development' || !log?.includes('error')) {
     return new PrismaClient({ ...(log && { log }), ...database });
@@ -67,6 +77,10 @@ export function createPrismaClient(settings: Settings = {}): PrismaClient {
 
   const others = log.filter((level) => level !== 'error');
   const client = new PrismaClient({ log: [...others, { emit: 'event', level: 'error' }], ...database });
-  client.$on('error', ({ target }) => console.error(`[prisma] ${failedCall(client, target)} failed`));
+  client.$on('error', ({ target }) => {
+    const call = failedCall(client, target);
+    countEvent('database.failed_queries');
+    if (mayWriteLine(`[prisma] ${call} failed`)) console.error(`[prisma] ${call} failed`);
+  });
   return client;
 }

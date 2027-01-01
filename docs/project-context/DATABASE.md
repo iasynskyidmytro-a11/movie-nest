@@ -84,6 +84,7 @@ Created by raw SQL in migrations; a schema diff does not list them:
 | User-owned | `User`, `Account`, `UserSession`, `UserMedia`, `UserMovieCollection` | Only that user |
 | Auth scratch | `EmailSignIn` | Nobody - short-lived, keyed by mailbox, holds only hashes |
 | Request-limit counters | `RateLimitCounter` | Nobody - keyed by an HMAC; no IP address, email address or user id is stored as it is |
+| Monitoring | `MonitoringCounter`, `Incident` | The operator, by `npm run monitoring` - no account, address or title is stored in them |
 | Shared/global | `MediaItem`, `Person`, `PersonCredit`, `TopMovieRanking`, `MovieCollection`, `TmdbSearchCache` | Every user |
 
 - **Shared catalog tables never store per-user state.** Two users adding
@@ -136,6 +137,7 @@ these owners:
 | `EmailSignIn` | `lib/auth/email-signin.ts` |
 | `UserSession` | `lib/auth/sessions.ts` |
 | `RateLimitCounter` | `lib/rate-limit-postgres.ts`, raw SQL only (never the Prisma model) |
+| `MonitoringCounter`, `Incident` | `lib/monitoring/store.ts`, raw SQL only |
 
 Layering rule that drops out of this table:
 
@@ -515,8 +517,29 @@ is only what they leave out.
   so only while an instance runs; an ended row is never used, whether or
   not it is still there. The counters are not worth a backup.
 
-Both tables must exist before the code that reads them runs - see
-"Important migrations".
+`UserSession` and `RateLimitCounter` must exist before the code that reads them
+runs - see "Important migrations".
+
+### `MonitoringCounter` and `Incident`
+
+- `MonitoringCounter`: `value` is a running total of one process (`series`) and not
+  what the period brought. To add up hours, take each row less the one before it of the
+  same `name` and `series` (`HOURLY_INCREMENTS` in `lib/monitoring/store.ts`). The rows
+  of a day are the exception: they are what the day brought, or a state at its beginning
+  (`state.*`), and their `series` is all zeros. `state.active_users` is the number of
+  different people with activity in the 24 hours before it was written, by the rows of
+  `UserSession` that are left then: ended sessions are deleted and do not count. The rows with the
+  period `total` have the id of an incident as `name`; their sum is how often it came.
+- An hour older than 90 days is not left over by mistake: it is where the next value of a
+  counter that has not moved is counted from. Do not delete such rows by their age alone.
+  Do not delete younger ones by hand either: the last 80 days are worked out from them once
+  more every day.
+- `Incident`: `openKey` is the subsystem, the operation and the kind while it is open, and
+  null when it is closed, so that only one can be open for the same thing.
+- `variants` of an `Incident` is joined by raw SQL and never replaced as a whole: a stack
+  keeps the time and the version of its earliest error, and its places only get better.
+- The app works without either of them.
+- How they are filled and when their rows are deleted: `docs/MONITORING.md`.
 
 ### `MediaItem`
 
@@ -697,3 +720,4 @@ restores them; the others are additive and are in `prisma/migrations/`.
 | `20261205120000_add_rate_limit_counters` | **Wherever `RATE_LIMIT_STORE=postgres` is set it must be applied before the code starts**: without the table every limited request is refused with 503 |
 | `20261225120000_person_search_name` | **Must be applied before the code starts**: without the column the people search and the page of a person fail, and a title added meanwhile is stored without its people - that failure is only logged. It rewrites `Person` and locks it meanwhile: about a second for 85,000 people |
 | `20261230120000_add_adult_marks` | **Must be applied before the code starts**: every read of a title, a person or a credit asks for the new columns and fails without them. It only adds three columns, and every stored row gets `false`: the marks of what is stored come with the next refresh of each row |
+| `20261231120000_add_monitoring` | Adds the two tables of the monitoring. **May come after the code**: without them the app serves as usual, keeps in memory what it collects and says so once in the log |

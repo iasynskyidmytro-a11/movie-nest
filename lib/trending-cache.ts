@@ -6,6 +6,7 @@
 // cooldown runs from their own click); this module returns only the items.
 
 import { isMarkedAdult } from '@/lib/adult-content';
+import { countCacheRead } from '@/lib/monitoring';
 import { fetchTrendingWeek } from '@/lib/tmdb';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { buildLibraryId } from '@/lib/library-id';
@@ -91,6 +92,7 @@ function freshOrInFlight(): TrendingItem[] | Promise<TrendingItem[]> | null {
 // brought the list, so the cache is looked at again.
 export async function getCachedTrending(beforeTmdb?: BeforeTmdb): Promise<TrendingItem[]> {
   const known = freshOrInFlight();
+  countCacheRead('trending', known ? 'stored' : cache ? 'expired' : 'missing');
   if (known) return known;
   if (beforeTmdb) {
     await beforeTmdb();

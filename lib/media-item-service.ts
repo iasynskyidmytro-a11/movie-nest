@@ -7,6 +7,7 @@ import {
 } from '@/lib/adult-content';
 import { errorKind } from '@/lib/error-kind';
 import { logError } from '@/lib/log-error';
+import { countCacheRead } from '@/lib/monitoring';
 import { prisma } from '@/lib/prisma';
 import {
   getMovieDetails,
@@ -244,6 +245,7 @@ export async function getOrCreateMediaItem(
   const cached = await prisma.mediaItem.findUnique({
     where: { tmdbId_mediaType: { tmdbId, mediaType } },
   });
+  countCacheRead('title', cached ? 'stored' : 'missing');
   if (cached) return visibleRow(cached);
 
   await beforeTmdb?.();
@@ -293,7 +295,7 @@ export async function getOrCreateMediaItem(
       // Default options: the TTL check spares a TMDb call when another caller
       // already cached the row. The result is not needed.
       void getCollectionWithRefresh(collectionId).catch((err: unknown) => {
-        logError(`Background MovieCollection fetch failed for ${collectionId}`, err);
+        logError(`Background MovieCollection fetch failed for ${collectionId}`, err, 'Background MovieCollection fetch failed');
       });
     }
   }
@@ -316,7 +318,7 @@ async function markStoredWorks(tmdbId: number, mediaType: MediaTypeKey): Promise
       data:  { adult: true },
     });
   } catch (err) {
-    logError(`Stored works on ${mediaType}/${tmdbId} not marked as adult`, err);
+    logError(`Stored works on ${mediaType}/${tmdbId} not marked as adult`, err, 'Stored works on a title not marked as adult');
   }
 }
 
@@ -346,7 +348,7 @@ async function afterVisibilityWrite(
     if (!isHiddenPart(now)) await expireCollection(collectionId);
     await getCollectionWithRefresh(collectionId, { forceRefresh: true });
   } catch (err) {
-    logError(`Refresh of franchise ${collectionId} failed`, err);
+    logError(`Refresh of franchise ${collectionId} failed`, err, 'Refresh of a franchise failed');
   }
 }
 
@@ -498,6 +500,7 @@ export async function getPostersForMediaItem(
 
   if (existing?.postersSyncedAt && existing.postersJson != null) {
     const ageMs = Date.now() - existing.postersSyncedAt.getTime();
+    countCacheRead('posters', ageMs < POSTERS_TTL_MS ? 'stored' : 'expired');
     if (ageMs < POSTERS_TTL_MS) {
       if (!Array.isArray(existing.postersJson)) return { images: existing.postersJson as unknown as SlimPoster[], outOfDate: false };
       const { posters, added } = await addPosterFingerprints(existing.postersJson as unknown as SlimPoster[]);
@@ -516,6 +519,8 @@ export async function getPostersForMediaItem(
       }
       return { images: posters, outOfDate: false };
     }
+  } else {
+    countCacheRead('posters', 'missing');
   }
 
   await beforeTmdb?.();
@@ -527,6 +532,7 @@ export async function getPostersForMediaItem(
     if (!isNotFound(err)) {
       if (!existing?.postersSyncedAt || !Array.isArray(existing.postersJson)) throw err;
       console.warn(`[posters] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      countCacheRead('posters', 'old_served');
       return { images: existing.postersJson as unknown as SlimPoster[], outOfDate: true };
     }
     posters = [];
@@ -584,6 +590,7 @@ export async function getBackdropsForMediaItem(
 
   if (existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
     const ageMs = Date.now() - existing.backdropsSyncedAt.getTime();
+    countCacheRead('backdrops', ageMs < BACKDROPS_TTL_MS ? 'stored' : 'expired');
     if (ageMs < BACKDROPS_TTL_MS) {
       const { posters: frames, added } = await addPosterFingerprints(existing.backdropsJson as unknown as SlimPoster[], 'w300');
       if (added > 0) {
@@ -600,12 +607,15 @@ export async function getBackdropsForMediaItem(
       }
       return { images: frames, outOfDate: false };
     }
+  } else {
+    countCacheRead('backdrops', 'missing');
   }
 
   try {
     await beforeTmdb?.();
   } catch (refusal) {
     if (existing?.backdropsSyncedAt && Array.isArray(existing.backdropsJson)) {
+      countCacheRead('backdrops', 'old_served');
       return { images: existing.backdropsJson as unknown as SlimPoster[], outOfDate: true };
     }
     throw refusal;
@@ -619,6 +629,7 @@ export async function getBackdropsForMediaItem(
     if (!isNotFound(err)) {
       if (!existing?.backdropsSyncedAt || !Array.isArray(existing.backdropsJson)) throw err;
       console.warn(`[backdrops] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      countCacheRead('backdrops', 'old_served');
       return { images: existing.backdropsJson as unknown as SlimPoster[], outOfDate: true };
     }
     frames = [];
@@ -692,7 +703,7 @@ export function transformRecommendations(
 
 // Cache-first read of a title's recommendations, with the contract of
 // `getPostersForMediaItem`:
-//   - always returns the slim list (possibly empty);
+//   - always returns the slim list (possibly empty), and whether it is out of date;
 //   - a TMDb 404 is cached as an empty list;
 //   - other TMDb errors: "When TMDb does not answer" above;
 //   - writes back only when a MediaItem row exists;
@@ -700,7 +711,7 @@ export function transformRecommendations(
 export async function getRecommendationsForMediaItem(
   tmdbId: number,
   mediaType: MediaTypeKey,
-): Promise<SlimRecommendation[]> {
+): Promise<{ recommendations: SlimRecommendation[]; outOfDate: boolean }> {
   const existing = await prisma.mediaItem.findUnique({
     where:  { tmdbId_mediaType: { tmdbId, mediaType } },
     select: { recommendationsJson: true, recommendationsSyncedAt: true },
@@ -708,9 +719,12 @@ export async function getRecommendationsForMediaItem(
 
   if (existing?.recommendationsSyncedAt && existing.recommendationsJson != null) {
     const ageMs = Date.now() - existing.recommendationsSyncedAt.getTime();
+    countCacheRead('recommendations', ageMs < RECOMMENDATIONS_TTL_MS ? 'stored' : 'expired');
     if (ageMs < RECOMMENDATIONS_TTL_MS) {
-      return existing.recommendationsJson as unknown as SlimRecommendation[];
+      return { recommendations: existing.recommendationsJson as unknown as SlimRecommendation[], outOfDate: false };
     }
+  } else {
+    countCacheRead('recommendations', 'missing');
   }
 
   let recommendations: SlimRecommendation[];
@@ -721,7 +735,7 @@ export async function getRecommendationsForMediaItem(
     if (!isNotFound(err)) {
       if (!existing?.recommendationsSyncedAt || existing.recommendationsJson == null) throw err;
       console.warn(`[recommendations] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
-      return existing.recommendationsJson as unknown as SlimRecommendation[];
+      return { recommendations: existing.recommendationsJson as unknown as SlimRecommendation[], outOfDate: true };
     }
     recommendations = [];
   }
@@ -736,7 +750,7 @@ export async function getRecommendationsForMediaItem(
     });
   }
 
-  return recommendations;
+  return { recommendations, outOfDate: false };
 }
 
 // ─── Watch providers cache helpers ────────────────────────────────────────────
@@ -768,15 +782,19 @@ export async function getWatchProvidersForMediaItem(
 
   if (existing?.watchProvidersSyncedAt && existing.watchProvidersJson != null) {
     const ageMs = Date.now() - existing.watchProvidersSyncedAt.getTime();
+    countCacheRead('watch_providers', ageMs < WATCH_PROVIDERS_TTL_MS ? 'stored' : 'expired');
     if (ageMs < WATCH_PROVIDERS_TTL_MS) {
       return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
     }
+  } else {
+    countCacheRead('watch_providers', 'missing');
   }
 
   try {
     await beforeTmdb?.();
   } catch (refusal) {
     if (existing?.watchProvidersSyncedAt && existing.watchProvidersJson != null) {
+      countCacheRead('watch_providers', 'old_served');
       return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
     }
     throw refusal;
@@ -794,6 +812,7 @@ export async function getWatchProvidersForMediaItem(
     if (!isNotFound(err)) {
       if (!existing?.watchProvidersSyncedAt || existing.watchProvidersJson == null) throw err;
       console.warn(`[watch-providers] no usable answer of TMDb for ${mediaType}/${tmdbId} (${errorKind(err)}) - serving what is stored`);
+      countCacheRead('watch_providers', 'old_served');
       return existing.watchProvidersJson as unknown as TmdbWatchProvidersResponse;
     }
     payload = { results: {} };
@@ -1086,7 +1105,7 @@ export async function syncPeopleCreditsForMediaItem(
       ? pickPeopleFromTV(tmdbDetails)
       : pickPeopleFromMovie(tmdbDetails);
   } catch (err) {
-    logError(`[syncPeople] credits of ${mediaItem.mediaType}/${mediaItem.tmdbId} not read`, err);
+    logError(`[syncPeople] credits of ${mediaItem.mediaType}/${mediaItem.tmdbId} not read`, err, '[syncPeople] credits of a title not read');
     return;
   }
   if (adultMark(tmdbDetails).adult ?? mediaItem.adult) return;
@@ -1124,7 +1143,7 @@ export async function syncPeopleCreditsForMediaItem(
       });
       personIdByTmdb.set(e.tmdbPersonId, person.id);
     } catch (err) {
-      logError(`[syncPeople] person ${e.tmdbPersonId} of ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err);
+      logError(`[syncPeople] person ${e.tmdbPersonId} of ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err, '[syncPeople] a person not stored');
     }
   }
 
@@ -1153,7 +1172,7 @@ export async function syncPeopleCreditsForMediaItem(
         update: {},
       });
     } catch (err) {
-      logError(`[syncPeople] credit of person ${e.tmdbPersonId} in ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err);
+      logError(`[syncPeople] credit of person ${e.tmdbPersonId} in ${mediaItem.mediaType}/${mediaItem.tmdbId} not stored`, err, '[syncPeople] a credit not stored');
     }
   }
 }

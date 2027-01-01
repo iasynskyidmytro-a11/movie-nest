@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { rateLimitConfig } from "@/lib/env";
 import { errorKind } from "@/lib/error-kind";
 import { logError } from "@/lib/log-error";
+import { countEvent } from "@/lib/monitoring";
+import type { CounterName } from "@/lib/monitoring/counter-names";
 import { UNAVAILABLE_MESSAGE } from "@/lib/retry-after";
 
 /**
@@ -338,6 +340,13 @@ export function rateLimitUnavailableResponse(): NextResponse {
     return NextResponse.json({ error: UNAVAILABLE_MESSAGE }, { status: 503 });
 }
 
+/** The limits whose refusals are counted. Here and not by the status of the answer: a route can give what is stored instead of a 429. */
+const COUNTED_REFUSALS = new Map<string, CounterName>([
+    ["tmdb:actions", "refused.actions"],
+    ["tmdb:reads", "refused.reads"],
+    ["recommendations", "refused.recommendations"],
+]);
+
 /**
  * For a route that only needs "go on" or the answer to send: null to go on,
  * 429 when the limit refuses, 503 when it could not be checked.
@@ -353,7 +362,10 @@ export async function limitRefusal(
 ): Promise<NextResponse | null> {
     try {
         const resolved = typeof key === "function" ? key() : key;
-        return (await consume(resolved, limit, windowMs)).allowed ? null : rateLimitedResponse();
+        if ((await consume(resolved, limit, windowMs)).allowed) return null;
+        const refusal = COUNTED_REFUSALS.get(resolved.scope);
+        if (refusal) countEvent(refusal);
+        return rateLimitedResponse();
     } catch (err) {
         if (err instanceof RateLimitUnavailableError) return rateLimitUnavailableResponse();
         throw err;

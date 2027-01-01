@@ -1,9 +1,10 @@
-# Monitoring: errors and the log of the server
+# Monitoring: the log, the counters and the incidents
 
-> What the server writes about a failure, how such a line is made and how it is
-> read. The reasons, and what an update of Next.js or Prisma has to check:
-> `ARCHITECTURE_DECISIONS.md`, "The log has the kind of an error, not its text".
-> What to do about a certain line: `agent-operations/DEBUGGING_GUIDE.md`.
+> What the server writes about a failure, what it counts and stores, and how both
+> are read. The reasons, and what an update of Next.js or Prisma has to check:
+> `ARCHITECTURE_DECISIONS.md`, "The log has the kind of an error, not its text" and
+> "Errors and counters are kept in PostgreSQL". What to do about a certain line:
+> `agent-operations/DEBUGGING_GUIDE.md`.
 
 ## What there is
 
@@ -11,8 +12,11 @@
 |---|---|---|
 | A failure that our code caught | `logError(where, err)` writes one line | `lib/log-error.ts` |
 | An error of a route or a page that nobody caught | Next.js hands it over, and it gets the same line, with the pattern of the route and the code of the error | `instrumentation.ts`, `onRequestError` |
-| An answer with `500` | A line of its own, also when no code of a route ran before it, as with a file missing from the build | `server.js` |
+| An answer with `500` | A line of its own, also when no code of a route ran before it, as with a file missing from the build. An answer that broke off after it had begun with another status has a line too, and is not counted as one with `500` | `server.js` |
 | The version that runs | One line at the start | `lib/app-version.ts` |
+| How often things happen: errors, answers with `500`, requests to TMDb, the use of stored data, refusals with `429`, mails | Counters, written into the database every minute | `lib/monitoring/counters.ts`, their names: `counter-names.ts` |
+| An error of the app's own code, with its places in the source and how often it came | An incident in the database | `lib/monitoring/incidents.ts` |
+| All of that, read | `npm run monitoring` | `scripts/monitoring.ts` |
 | The code of an error for the person | The pages of an error show it as "Error code"; the line in the log has the same one when the error arose on the server | `app/(app)/error.tsx`, `app/(public)/error.tsx`, `app/global-error.tsx` |
 | Whether this instance reaches its database | `GET /api/health`: `project-context/API_FLOW.md`, "Health check" | `app/api/health/route.ts` |
 
@@ -21,9 +25,9 @@ check and of the request limits, and the warnings of the catalogue services abou
 step that the app can do without. A mail error has a form of its own,
 `describeMailFailure` in `lib/mailer.ts`.
 
-The app writes to the output of its process and nowhere else: it does not store,
-count or send errors. An error that arises in the browser is written to the
-console of that browser.
+All of it stays in the output of the process and in the app's own database: no
+outside service gets it. An error that arises in the browser is written to the
+console of that browser alone.
 
 ## A line of the log
 
@@ -45,6 +49,20 @@ An example with made-up numbers; in the log it is one line:
 
 A part that is not known is left out.
 
+**A failure that repeats itself is not written each time** outside development. The
+first three lines are written in full, and so is the first one with a new stack, up to
+five of them. After that one line a minute says how many more there were:
+
+```
+[request] GET /nest failed (render): TypeError - 41 more since the last line about it
+```
+
+After an hour without it the failure is told anew. This holds for the lines of
+`logError`, those of `server.js` about an answer with `500`, those of Prisma about a
+failed query and those about a repeated request to TMDb. Up to 200 different failures
+are told apart; what is beyond that shares one line, "more than 200 different
+failures". → `lib/monitoring/repetitions.ts`
+
 ## What may be printed
 
 These rules hold for the lines that Movie Nest writes itself. What Next.js, Node.js
@@ -63,7 +81,13 @@ itself outside development (`lib/create-prisma-client.ts`), and in production
 - **One text is let through,** that of a `SettingError`: it is written for the log
   and never repeats the value that was found. → `lib/setting-error.ts`
 - **The words of the caller** are fixed, and a value among them has to be on the
-  list of `server-log-safety.test.ts`, with the reason why it is safe there.
+  list of `server-log-safety.test.ts`, with the reason why it is safe there. Where
+  they hold a value, such as the number of a title, the caller gives a name without it
+  as well: repetitions and incidents are put together by that one.
+- **What is stored follows the same rules:** an incident has the kind of the error, the
+  phrase about it, the model and the method of the query, places in the source, the
+  version and the codes of the error pages. No account, address, title or text of an
+  error.
 - **Development prints the whole error,** when `NODE_ENV` is exactly
   `development`. When that is safe: `DEBUGGING_GUIDE.md`, "The log does not have
   the text of an error".
@@ -80,9 +104,14 @@ The code of the server is minified, so a stack names places in the build.
 `next build` writes beside each file. The maps are on the server only and are not
 served.
 
-- A map is read when an error is logged, and nothing else runs meanwhile. So the
-  place that was found is kept, 500 of them in a process, and a repeated error
-  needs no second reading. The map itself takes much memory and is not kept.
+- A map is read when a line of the log is written or an incident is stored, and
+  nothing else runs meanwhile. So the place that was found is kept, 500 of them in a
+  process, and a repeated error needs no second reading. The map itself takes much
+  memory and is not kept.
+- The time for it is limited: 500 ms in a minute, 100 ms in a row, and no map above
+  4 MB. Only a map that has been begun is read to its end. When the time is used up a
+  line has the place in the build; an incident gets the place in the source with one
+  of the next minutes.
 - A library that its path gives away needs no map and takes none of the 500.
 - When a map is missing or cannot be read, the line has the place in the build,
   `.next/server/...`.
@@ -102,6 +131,112 @@ served.
 - An error out of a list of queries, `prisma.$transaction([...])`, has no place:
   the stack that Prisma gives it names none of our files. The line has the query.
 - The build is looked for inside `.next` only.
+
+## The counters
+
+A call from the app adds one to a number in memory, and nothing more. Every minute a
+timer writes what has changed, so no request waits for it. The monitoring runs in
+production only, starts after everything else (`instrumentation.ts`) and has a
+connection to the database of its own.
+
+- **A counter runs from the start of the process and is never set back.** A row of
+  `MonitoringCounter` holds its value at the end of an hour, for one process. What an
+  hour brought is that value less the one before it. So a write whose outcome is not
+  known is simply repeated, one that arrives late changes nothing, and several
+  processes do not disturb each other.
+- **Kept:** hours for 90 days, days for 2 years. A day (UTC) is worked out from the
+  hours after it has ended, and the 80 before it once more with it, for a write that
+  arrives late. Only a day whose value has changed is written again. Right after that,
+  once a day, the size of the database and the number of titles, of users and of active
+  users are written. They are also the mark up to which day this is done.
+- **Active users** are the different people with activity in the 24 hours before that
+  number is written, on however many devices, as the sessions show that are left then. An
+  ended session is deleted, so a person who has ended all of them, by signing out for
+  instance, can be missing.
+- **The last old hour of a counter outlives the 90 days** as long as its process runs:
+  the next one is counted from it. Without it a counter that has not moved for so long
+  would bring its whole total again.
+- **A process brings that hour along** with the first row of every new hour. So it is
+  there also when the process could not reach the database for more than 90 days and
+  another one has deleted it with the rest.
+- The use of stored data has a read of TMDb's data as one of three: served as stored,
+  out of date, not there. "Old data served" comes on top of it, when TMDb failed or was
+  not asked and what was stored went to the visitor all the same. An answer without it,
+  such as an error or a 404 for something hidden, does not count.
+- Whose an error is, is told by its class and its code: of the code, the database, TMDb, the
+  mail, or broken off by a visitor or by Google. → `lib/monitoring/subsystem.ts`
+
+## The incidents
+
+An error of the app's own code becomes an incident, `INC-` and eight characters. A
+failure of the database, of TMDb or of the mail is only counted: it is no mistake of the
+place that met it.
+
+- **What belongs together:** the same operation and the same kind of error. Further
+  errors only raise its number. It keeps up to five different stacks and the last 50 codes
+  that a page showed.
+- **What is known of a stack never gets worse,** in whatever order several processes or
+  versions write. It keeps the time and the version of its earliest error, and the places
+  that name more of the source. When another version found those, the command names it:
+  their lines are read in its code.
+- **A new one** is written within seconds when the statements of this minute allow it
+  ("When the database or the monitoring fails"), otherwise with one of the next
+  minutes. Everything after that comes with the minute.
+- **At most 50 new ones in 24 hours,** counted over all processes. The errors for which
+  there is no place go to one common incident, "many different errors". Each asks for a
+  place again after an hour.
+- **The number of errors stays right** also when something is put together or left out:
+  limits cost details and not the count.
+- Nothing closes an incident: it stays open.
+
+## Reading it
+
+`npm run monitoring` prints a summary: the open incidents, the counters of the last day
+and the last week, the use of stored data, the days. `npm run monitoring INC-...`, or
+the code that an error page showed in place of the id, prints one incident with its
+stacks, the counters around its beginning and the incidents near it. It is Markdown,
+says itself what its numbers leave open, and only reads. The database is that of
+`DATABASE_URL`.
+
+## When the database or the monitoring fails
+
+- **The database cannot be reached:** the app answers as it would without the
+  monitoring. The numbers stay in memory, 48 hours of them and 50 incidents, and are
+  tried again every minute. One line says that writing has begun to fail, one that it works again.
+- **The daily work fails** - the days, the state of the database, the deletion: the
+  counters are written all the same, and it has lines of its own. When one step fails
+  three times in a row, all that is left is put off until the next day, and a line names
+  the step. Another one follows when all of it has been done again, and not when a counter
+  was written.
+- **More than 48 hours:** an hour that is older hands its numbers on to the next one. The
+  sum stays right, by the hour and by the day, but the numbers then stand under a later
+  hour, and can stand under a later day. The same happens when the computer was asleep. So
+  nothing comes too late for its day, apart from what "Limits" says.
+- **The process ends in order** (`SIGTERM`, `SIGINT`): from the signal on the monitoring
+  begins no write and no step of the daily work; what is under way ends. It goes on
+  collecting while the requests in progress finish, for 10 seconds at the most. Then it
+  writes once what is left, in 2 seconds at the most: the numbers, new incidents, and the
+  codes, stacks and times of those that are open already. That is not guaranteed: when not
+  all of it was written, because of the database, the time or the number of statements, a
+  line says that something can be missing. The process ends all the same, and its exit code
+  does not depend on it.
+- **It ends otherwise:** what the last minute brought is lost, and without the database all
+  that was collected since it failed. A process that is killed after the signal loses what
+  came since then as well.
+- **The tables are missing:** the app works, and the log has the same one line.
+- **What it may use:** one query at a time, not more than 15 statements in a minute, each
+  with 2 seconds and up to 1,000 rows. The last write of a process that ends has up to 15
+  more.
+- An error of the monitoring itself is a line in the log and never an incident. It changes
+  no answer, limit or mail, and a line of the log that it was asked about is written.
+
+**Limits**
+
+- A repeated or late write changes no count, but an unusually long interruption can. When a
+  process was cut off or asleep for months while another one went on with the same database,
+  events can be missing in the days or count twice.
+- An incident begins with the first error of the process that opened it. An earlier one that
+  another process writes later does not move the beginning; the time of its stack can show it.
 
 ## Which version runs
 

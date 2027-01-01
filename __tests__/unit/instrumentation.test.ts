@@ -15,6 +15,9 @@ vi.mock("@/lib/env", () => env);
 const limiter = vi.hoisted(() => ({ startRateLimitCleanup: vi.fn(() => true) }));
 vi.mock("@/lib/rate-limit", () => limiter);
 
+const monitoring = vi.hoisted(() => ({ startMonitoring: vi.fn() }));
+vi.mock("@/lib/monitoring/start", () => monitoring);
+
 const clientIp = vi.hoisted(() => ({ checkClientIpSetup: vi.fn(() => "none"), startedThroughServer: vi.fn(() => true) }));
 vi.mock("@/lib/client-ip", () => clientIp);
 
@@ -44,6 +47,7 @@ beforeEach(() => {
     env.mailDailyLimit.mockReset();
     env.mailDailyLimit.mockReturnValue(100);
     limiter.startRateLimitCleanup.mockClear();
+    monitoring.startMonitoring.mockReset();
     clientIp.checkClientIpSetup.mockReset();
     clientIp.checkClientIpSetup.mockReturnValue("none");
     clientIp.startedThroughServer.mockReset();
@@ -144,6 +148,36 @@ describe("register() - a server that starts", () => {
         await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" }))
             .rejects.toThrow('RATE_LIMIT_STORE must be "postgres" in production');
         expect(limiter.startRateLimitCleanup).not.toHaveBeenCalled();
+    });
+});
+
+describe("register() - the monitoring", () => {
+    it.each<[string, Parameters<typeof register>[0], number]>([
+        ["a server in production",              { NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" }, 1],
+        ["a server in development",             { NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-development-server", NODE_ENV: "development" }, 0],
+        ["a build",                             { NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-build" }, 0],
+        ["a runtime that is not that of Node.js", { NEXT_RUNTIME: "edge", NEXT_PHASE: "phase-production-server" }, 0],
+    ])("%s: started %#", async (_what, vars, times) => {
+        await register(vars);
+
+        expect(monitoring.startMonitoring).toHaveBeenCalledTimes(times);
+    });
+
+    it("a wrong setting stops the start before it", async () => {
+        env.rateLimitConfig.mockImplementation(() => { throw new SettingError("[env] wrong"); });
+
+        await expect(register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" })).rejects.toThrow("[env] wrong");
+
+        expect(monitoring.startMonitoring).not.toHaveBeenCalled();
+    });
+
+    it("that it cannot be started is a line in the log: the app serves all the same", async () => {
+        const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+        monitoring.startMonitoring.mockImplementation(() => { throw new TypeError("FAKE"); });
+
+        await register({ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-server" });
+
+        expect(errors.mock.calls).toEqual([["[monitoring] could not be started: TypeError"]]);
     });
 });
 

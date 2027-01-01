@@ -145,7 +145,7 @@ assumed - for every `try/catch`, external call and state flag: § 15 there.
 | Feature behavior, pages | `docs/project-context/FEATURES.md` |
 | Bulk import from folder (Transfer page) | `docs/project-context/BULK_IMPORT.md` |
 | Library status across surfaces; the DeepDive window | `docs/architecture/media-status-architecture.md`; `docs/architecture/deep-dive-navigation.md` |
-| What the server logs of an error; how such a line is made and read | `docs/MONITORING.md` |
+| What the server logs, counts and stores of errors; how it is made and read | `docs/MONITORING.md` |
 | Running the monitoring: settings, thresholds, notices, looking into an incident, measurements | `internal/MONITORING_OPERATIONS.md` |
 | Architecture decisions | `docs/ARCHITECTURE_DECISIONS.md` |
 | Go-live / pre-prod blockers | `internal/docs/PRE_PRODUCTION_CHECKLIST.md` |

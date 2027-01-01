@@ -425,7 +425,11 @@ NOT safe across multiple instances or a serverless fan-out:
 - the process-wide TMDb concurrency cap (`lib/tmdb.ts`);
 - the map that collapses concurrent refreshes of one person into one
   fetch (`lib/person-cache.ts`);
-- the in-memory caches: the people leaderboard, trending.
+- the in-memory caches: the people leaderboard, trending;
+- which lines of the log are repetitions, and the time spent on source maps
+  (`lib/monitoring/repetitions.ts`, `lib/source-position.ts`): each instance
+  counts its own. The counters and the incidents of the monitoring are not part
+  of this, they are made for several writers.
 
 **Why.** The TMDb budget is shared by everything the process does, and
 one semaphore is the simplest correct throttle. Sharing a fetch and
@@ -513,6 +517,9 @@ travels in the `options` of the address the app's client connects with
 the scripts that use the app's client. There is no `socket_timeout` and no
 time limit of our own around the calls of Prisma.
 
+The monitoring has a client of its own with shorter limits: 2 seconds for a statement
+and 1 second for its wait for a lock (`lib/monitoring/start.ts`).
+
 **Why the server cancels.** Its answer is true. The statement has ended, its
 transaction is rolled back as a whole, the connection can be used again, and
 the same action can simply be repeated.
@@ -538,7 +545,9 @@ It ends the wait and not the statement, and Prisma 6 cannot cancel one:
 
 The session registry and the request limiter do have such limits, 3 and 2
 seconds: what they write does no harm when it arrives late
-(`lib/auth/sessions.ts`, `lib/rate-limit-postgres.ts`).
+(`lib/auth/sessions.ts`, `lib/rate-limit-postgres.ts`). So does the monitoring, 3 seconds
+for a query and 6 for its one transaction, for a database that does not answer at all: a
+repeated or late write of its changes nothing (`lib/monitoring/collector.ts`).
 
 The health check (`app/api/health/route.ts`) answers after 2 seconds and writes
 nothing. It is asked again and again, also during an outage, so it keeps its one
@@ -636,14 +645,13 @@ line holds, how it is made and where its limits are: `docs/MONITORING.md`.
 and hides fields that are named in advance. What is confidential here stands in
 the middle of a free text and has no name to hide it by. The part that decides
 what may be printed would be our own with a library as well, and the library one
-more dependency beside it. The module is small, all it keeps between two errors
-are the places in the source that it has found, and its callers know one
+more dependency beside it. The module is small, and its callers know one
 function, `logError`: a library that is needed for another reason, such as
 sending the log elsewhere, can be put behind it.
 
 **Why not `node --enable-source-maps`.** It changes the stack of every error of
-the process, and keeps the maps in memory. Here a map is read when an error is
-logged, and only the place that was found is kept.
+the process, and keeps the maps in memory. Here a map is read when the place is
+needed, within a limit of time, and only the place that was found is kept.
 
 **What an update of Next.js or Prisma has to check.** Five things rest on how
 the installed version behaves, and its documentation does not fix them:
@@ -678,6 +686,56 @@ address, a stack or a path of the server outside `.next/`.
   repeating the failure in development (`DEBUGGING_GUIDE.md`, "The log does not
   have the text of an error").
 - The rules for a new line: `INVARIANTS_AND_GOTCHAS.md`, "Runtime assumptions".
+
+## Errors and counters are kept in PostgreSQL
+
+**Decision.** The app counts what happens to it and stores the errors of its own
+code in two tables of its own database, `MonitoringCounter` and `Incident`. The code
+is ours, `lib/monitoring/`; the rest of the app knows `lib/monitoring.ts` alone. It
+is read with one command. How it works and where its limits are: `docs/MONITORING.md`.
+
+**Why not a ready service or library.** An error service with its SDK (such as
+Sentry) collects requests, texts of errors and stacks by itself. Those hold our data,
+so the part that decides what may leave the app would be ours all the same, and a
+second party would get what is left. Its open-source forms, and Prometheus with
+Grafana, are services to run, secure and pay for beside an app that is one process.
+A metrics library (`prom-client`, OpenTelemetry) counts in memory and needs something
+that collects and stores. PostgreSQL is there already.
+
+**What is ours, and what is left to PostgreSQL.** Ours: which words may be stored, what
+belongs together, how much is kept in memory, when it is written. PostgreSQL's: the
+truth about several processes. Its clock decides about limits and ages, a lock of
+its own (`pg_advisory_xact_lock`) lets one process after the other create incidents,
+and a larger value wins where two writes meet.
+
+**How a mistake in it is kept from the app.** A call from a request only changes memory.
+`lib/monitoring.ts`, and `server.js` for its own calls, catch whatever the monitoring throws:
+the request goes on as if there were none, and the line of the log is written. The writing
+has a client with one connection of its own, a time limit on every statement and a fixed
+number of them in a minute, and as many once more for the last write of a process that ends:
+the pool of the app is never waited for or used up. Without the tables or the database the
+app works on. Nothing of the app reads these tables.
+
+**How it can be taken out.** Without the start in `instrumentation.ts` every call of
+`lib/monitoring.ts` does nothing and every line of the log is written. The tables have no
+relation to any other. A service can be put behind the same interface.
+
+**Why running totals and not increments.** The outcome of a write is sometimes not known:
+the answer is lost, or the statement arrives late. An increment that is sent again would
+count twice; a total that is sent again changes nothing. The price is that what an hour
+brought has to be worked out from two rows, and that the last old row of a counter cannot be
+deleted while its process runs.
+
+**Implications.**
+
+- The migration comes first where the monitoring is wanted, but the code does not need it to
+  serve.
+- A counter gets its name in `lib/monitoring/counter-names.ts`. A name that is changed
+  begins a new counter; the old one stays readable under its old name until it is deleted.
+- The operation of an incident is fixed words. A new `logError` whose words hold a value
+  needs the third argument; a test asks for it.
+- The numbers of the two locks in `lib/monitoring/store.ts` never change: two versions
+  that run at once have to see each other.
 
 ## Hosting: Railway over Vercel
 

@@ -1,5 +1,6 @@
 import { dropHiddenParts, findHiddenParts, isMarkedAdult } from '@/lib/adult-content';
 import { errorKind } from '@/lib/error-kind';
+import { countCacheRead } from '@/lib/monitoring';
 import { prisma } from '@/lib/prisma';
 import { getCollection, TmdbHttpError } from '@/lib/tmdb';
 import {
@@ -433,6 +434,7 @@ export async function getCollectionWithRefresh(
   // Cache-hit short-circuit: fresh + not forced. Soft-deleted rows pass
   // through here too (no point re-fetching a tombstone while it's fresh —
   // the next stale read will re-check TMDb and undelete on 200).
+  if (!forceRefresh) countCacheRead('franchise', !existing ? 'missing' : isFresh ? 'stored' : 'expired');
   if (existing && isFresh && !forceRefresh) {
     if (existing.tmdbDeletedAt) {
       return allowSoftDeleted

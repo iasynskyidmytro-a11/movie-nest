@@ -83,6 +83,8 @@
   print, such as the type and the TMDb number of a title or the pattern of a
   route. A value that a line did not have before is added to the list of the
   guard test, under the file it is in and with the reason why it is safe there.
+  A caller whose `where` holds a value gives the operation in fixed words as the
+  third argument: repetitions and incidents are put together by it.
   This holds for our own lines, not for what Next.js or a library prints itself.
   Prisma is set to print no error outside development (`createPrismaClient`), and
   in production `quiet` in `server.js` keeps Next.js from printing an error of a
@@ -96,6 +98,14 @@
   refused by the same guard test. What `register()` throws goes through
   `printableError` first, except in development, because Next.js prints it
   whole. → `lib/setting-error.ts`, `instrumentation.ts`
+- **A counter of the monitoring is a running total, never an increment** - a write is
+  repeated when its outcome is not known. What an hour brought is the difference of two
+  rows, so the last old row of a counter stays while its process runs. The calls of
+  `lib/monitoring.ts` never throw, wait or query, whatever the monitoring behind them does:
+  a request must not depend on them. Code that asks the monitoring in another way, as
+  `server.js` has to, catches its errors itself.
+  → `docs/MONITORING.md`; `docs/ARCHITECTURE_DECISIONS.md` ("Errors and counters are
+  kept in PostgreSQL")
 - **`proxy.ts`, not `middleware.ts`** - the Next.js 16 name; it runs on
   the Node.js runtime. → `docs/authentication-explained.md` § 12
 - **`request.url` / `request.nextUrl.origin` is the server's own

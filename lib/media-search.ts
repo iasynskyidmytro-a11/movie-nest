@@ -10,6 +10,7 @@ import { dropAdultTitles } from '@/lib/adult-content';
 import { prisma } from '@/lib/prisma';
 import { buildLibraryId } from '@/lib/library-id';
 import { logError } from '@/lib/log-error';
+import { countCacheRead } from '@/lib/monitoring';
 import { multiSearch } from '@/lib/tmdb';
 import { UnreadableTmdbAnswerError } from '@/lib/tmdb-answer';
 import type { MediaTypeKey } from '@/lib/media-item-service';
@@ -161,7 +162,9 @@ export async function searchWithFallback(args: {
 
   const localHits = await searchLocalMedia({ query: needle, year, mediaType, limit: DESIRED_TOTAL });
 
-  if (localHits.length >= SUFFICIENT_LOCAL_HITS) {
+  const isEnough = localHits.length >= SUFFICIENT_LOCAL_HITS;
+  countCacheRead('search', isEnough ? 'stored' : 'missing');
+  if (isEnough) {
     return { source: 'db', results: localHits.slice(0, DESIRED_TOTAL) };
   }
 
@@ -191,6 +194,8 @@ export async function searchWithFallback(args: {
   } catch (err) {
     // TMDB unreachable or over quota (after the client's own retries).
     logError('[searchWithFallback] TMDB fallback failed', err);
+    // Without a hit the route answers with an error.
+    if (localHits.length > 0) countCacheRead('search', 'old_served');
     return { source: 'db', results: localHits, incomplete: true };
   }
 
