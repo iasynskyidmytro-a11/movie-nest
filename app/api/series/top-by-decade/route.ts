@@ -8,20 +8,20 @@ import {
   type TopMovieItem,
 } from '@/lib/ranking-service';
 import { isDecade, SUPPORTED_DECADES } from '@/lib/decade';
+import { INVALID_SORT, isSortOf } from '@/lib/ranking-rules';
 import { noStore } from '@/lib/no-store';
 
 // ─── GET /api/series/top-by-decade ────────────────────────────────────────────
-// Top N TV series whose `first_air_date` falls in the requested decade, by
-// rating. Read-only: no MediaItem or UserMedia rows are created. Library
-// status is layered on with one batched DB lookup.
+// Top N TV series whose `first_air_date` falls in the requested decade, by rating
+// or, with `sort=votes`, by the number of votes. Read-only: no MediaItem or
+// UserMedia rows are created. Library status is layered on with one batched DB
+// lookup.
 //
-// Data comes from the TopMovieRanking snapshot table; for TV rows `year`
-// stores the decade start year (1980 ↦ "1980s"), see the schema comment.
-// TMDb is never asked. TV rankings are built upfront by
-// `scripts/backfill-tv-rankings.ts`, so a miss for a valid decade is a backfill
-// gap and returns 404 with a clear message.
-//
-// TV is rating-only (TMDB has no revenue data for series): no `sort` param.
+// The top by rating comes from the TopMovieRanking snapshot table; for TV rows
+// `year` stores the decade start year (1980 ↦ "1980s"), see the schema comment. It
+// is built upfront by `scripts/backfill-tv-rankings.ts`, so a miss for a valid
+// decade is a backfill gap and returns 404 with a clear message. The top by votes
+// comes from MediaItem. TMDb is never asked.
 
 // Allowlist mirrors /api/movies/top-by-year (10 = poster grid, 30 = list).
 const ALLOWED_LIMITS = new Set<number>([10, 30, 100]);
@@ -52,6 +52,11 @@ export const GET = noStore(async function GET(request: Request) {
     );
   }
 
+  const sort = searchParams.get('sort') ?? 'rating';
+  if (!isSortOf('tv', sort)) {
+    return NextResponse.json({ error: INVALID_SORT.tv }, { status: 400 });
+  }
+
   const limitRaw = searchParams.get('limit');
   let limit = DEFAULT_LIMIT;
   if (limitRaw != null) {
@@ -70,7 +75,7 @@ export const GET = noStore(async function GET(request: Request) {
     snapshot = await getTopMoviesByYear({
       year:      decade,
       mediaType: 'tv',
-      sort:      'rating',
+      sort,
       limit,
     });
   } catch (err) {
@@ -98,12 +103,12 @@ export const GET = noStore(async function GET(request: Request) {
     );
 
     const items: TopMovieItem[] = snapshot.map((entry) =>
-      toTopMovieItem(entry, 'tv', 'rating', libraryStatus),
+      toTopMovieItem(entry, 'tv', sort, libraryStatus),
     );
 
     return NextResponse.json({
       decade,
-      sort: 'rating',
+      sort,
       items,
     });
   } catch (err) {

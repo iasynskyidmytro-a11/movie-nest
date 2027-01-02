@@ -407,8 +407,11 @@ set**:
 - `__tests__/postgres/rankings-postgres.test.ts` - the tops: the order of a
   rating top and the same places behind the people leaderboard, also after the
   numbers have changed, the stored places of a revenue top, the year that opens by
-  itself, the vote floor of a year that is built, and a rebuild that replaces one
-  top and no other, or nothing when a title fails. Run it when
+  itself, the vote floor of a year that is built, a rebuild that replaces one
+  top and no other, or nothing when a title fails, a rebuild by revenue that leaves
+  out what does not belong there and removes no film, who is in Most Voted, Top Profit
+  and Top ROI, and how far the list by revenue is read, whatever old numbers the
+  catalog holds and whatever could not be loaded. Run it when
   `lib/ranking-service.ts`, `lib/people-leaderboard.ts`, `storeListedRating` or the
   `TopMovieRanking` model changes;
 - `__tests__/postgres/search-postgres.test.ts` - the search in the

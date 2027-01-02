@@ -186,7 +186,7 @@ export const GUIDE_PICTURES = {
     marks: [],
   },
   'top-sort': {
-    width: 309.5, height: 48,
+    width: 206, height: 48,
     windows: [],
     marks: [],
   },

@@ -13,13 +13,13 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { buildYearSnapshot, type RankingSort } from '../lib/ranking-service';
-import { FIRST_MOVIE_YEAR } from '../lib/ranking-rules';
+import { buildYearSnapshot } from '../lib/ranking-service';
+import { FIRST_MOVIE_YEAR, type StoredSort } from '../lib/ranking-rules';
 import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
-const SORTS: RankingSort[] = ['rating', 'revenue'];
+const SORTS: StoredSort[] = ['rating', 'revenue'];
 
 interface CliArgs {
   year:                number;

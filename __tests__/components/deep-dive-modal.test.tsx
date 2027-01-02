@@ -3,14 +3,15 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import type { RecommendationsPayload } from '@/types/recommendations';
 import type { TDeepDiveContext, TDeepDiveEntry } from '@/types/deep-dive';
 
 // What the DeepDive window does with a request that is still on its way when its
 // entry is left: another one is opened over it, Back is pressed, the window is
-// closed. Real here: the window, its stack and the store of the statuses. The
-// contents are replaced by the name that the payload carries.
+// closed; and a top whose ranking is changed in it. Real here: the window, its
+// stack and the store of the statuses. The contents are replaced by the name that
+// the payload carries, a top without such a name is real.
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const { named } = vi.hoisted(() => ({
@@ -18,11 +19,15 @@ const { named } = vi.hoisted(() => ({
 }));
 vi.mock('@/components/deep-dive/deep-dive-collection-content', () => ({ DeepDiveCollectionContent: named }));
 vi.mock('@/components/deep-dive/deep-dive-movie-content',      () => ({ DeepDiveMovieContent: named }));
-vi.mock('@/components/deep-dive/deep-dive-ranking-content',    () => ({ DeepDiveRankingContent: named }));
+vi.mock('@/components/deep-dive/deep-dive-ranking-content', async (importOriginal) => {
+  const { DeepDiveRankingContent: Real } = await importOriginal<typeof import('@/components/deep-dive/deep-dive-ranking-content')>();
+  return { DeepDiveRankingContent: (props: ComponentProps<typeof Real>) => 'shown' in props.data ? named(props) : <Real {...props} /> };
+});
 
 import { DeepDiveModal } from '@/components/deep-dive/deep-dive-modal';
 import { DeepDiveProvider, useDeepDive } from '@/contexts/deep-dive-context';
 import { MediaStatusProvider } from '@/contexts/media-status-context';
+import { topMovieItem } from '../helpers/media-fixtures';
 
 type Sent = { method: string; url: string; signal?: AbortSignal | null; answer: (body: object) => Promise<void> };
 let sent: Sent[] = [];
@@ -131,4 +136,26 @@ it('a title that the user adds in the window is added although the window is clo
   await close();
 
   expect(sent.slice(1).map(({ method, url, signal }) => [method, url, signal])).toEqual([['POST', '/api/movies', undefined]]);
+});
+
+it('another ranking chosen in the top of a year is loaded in its place, stays after Back and is no step of it', async () => {
+  Element.prototype.scrollIntoView = () => {};   // jsdom has none
+  const ranking = () => screen.getByRole('combobox', { name: 'Ranking' });
+  const topOf = (title: string) => ({ year: '1999', items: [topMovieItem({ title })] });
+  await open({ kind: 'topByYear', year: '1999', sort: 'rating' });
+  await last().answer(topOf('The Best Rated'));
+  expect([ranking().textContent, isShown('The Best Rated')]).toEqual(['Top Rated', true]);
+
+  fireEvent.keyDown(ranking(), { key: 'ArrowDown' });
+  await act(async () => { fireEvent.keyDown(screen.getByRole('option', { name: /^Top Profit/ }), { key: 'Enter' }); });
+  expect(last().url).toBe('/api/movies/top-by-year?year=1999&sort=profit');
+  expect(isShown('The Best Rated')).toBe(false);
+  await last().answer(topOf('The Best Earner'));
+  expect([ranking().textContent, isShown('The Best Earner')]).toEqual(['Top Profit', true]);
+
+  await open({ kind: 'movie', id: 5, mediaType: 'movie' });
+  await back();
+  expect([ranking().textContent, isShown('The Best Earner')]).toEqual(['Top Profit', true]);
+  expect(sent).toHaveLength(3);   // the two rankings and the title: Back asks for nothing
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
 });

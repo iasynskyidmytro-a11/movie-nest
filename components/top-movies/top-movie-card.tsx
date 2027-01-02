@@ -12,12 +12,13 @@ import {
   Info,
   CalendarClock,
 } from 'lucide-react';
-import { formatRevenue } from './format-revenue';
+import { formatRankedBy } from './format-revenue';
 import { LibraryBadge } from '@/components/ui/library-badge';
 import { formatReleaseDate, releaseCountdown } from '@/lib/release-date-labels';
 import type { MediaTypeKey } from '@/lib/media-item-service';
+import type { RankingSort } from '@/lib/ranking-rules';
 
-export type SortKey = 'rating' | 'revenue';
+export type SortKey = RankingSort;
 
 export type TopMovieItem = {
   tmdbId: number;
@@ -35,6 +36,8 @@ export type TopMovieItem = {
   voteCount: number | null;
   ratingRank: number | null;
   revenueRank: number | null;
+  // Sent by the tops by profit and by ROI, which also need the revenue.
+  budget?: number | null;
   revenue: number | null;
   overview: string | null;
   inWatchList: boolean;
@@ -275,9 +278,8 @@ export function TopMovieCard({
             )}
           </div>
         ) : (
-          // Revenue tab: rating left, revenue right. The rank corner already
-          // shows box-office order, so the row shows the rating instead.
-          // "Box Office" when revenue is missing.
+          // Any other top: rating left, the number it goes by right. "Box
+          // Office" when that is missing.
           <div className="mt-1 flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-0.5 font-bold text-indigo-300 dark:text-amber-300">
               <Star className="w-3 h-3 fill-current" />
@@ -285,8 +287,8 @@ export function TopMovieCard({
                 {item.voteAverage != null ? item.voteAverage.toFixed(1) : '-'}
               </span>
             </span>
-            <span className="text-right tabular-nums font-bold text-emerald-300">
-              {formatRevenue(item.revenue) || 'Box Office'}
+            <span className={`text-right tabular-nums font-bold ${sort === 'votes' ? 'text-white/85' : 'text-emerald-300'}`}>
+              {formatRankedBy(sort, item) || 'Box Office'}
             </span>
           </div>
         )}

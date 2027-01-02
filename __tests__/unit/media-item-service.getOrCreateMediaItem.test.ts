@@ -31,6 +31,8 @@ const DETAILS = {
   backdrop_path: null,
   vote_average: 0,
   vote_count: 0,
+  budget: 0,
+  revenue: 0,
   belongs_to_collection: { id: 10, name: 'A Franchise' },
   credits: { cast: [{ id: 1, name: 'Lee Lead', credit_id: 'c1', character: 'Frank' }], crew: [] },
 };

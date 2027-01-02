@@ -50,10 +50,35 @@ function makeEntry(tmdbId: number, rank: number): RankingSnapshotEntry {
       tmdbRating:    8.5,
       tmdbVoteCount: 5000,
       overview:      'Overview text',
+      budget:        null,
       revenue:       null,
     },
   };
 }
+
+describe('the kinds of a top of series', () => {
+  it('sort=votes: the most voted, of a decade and of all time', async () => {
+    vi.mocked(getTopMoviesByYear).mockResolvedValueOnce([makeEntry(1, 1)]);
+    vi.mocked(getTopMoviesAllTime).mockResolvedValueOnce([makeEntry(1, 1)]);
+
+    const ofDecade  = await getByDecade(req(`${BASE_DECADE}?decade=1990&sort=votes&limit=30`));
+    const ofAllTime = await getAllTime(req(`${BASE_ALLTIME}?sort=votes`));
+
+    expect(await ofDecade.json()).toMatchObject({ decade: 1990, sort: 'votes', items: [{ tmdbId: 1, voteCount: 5000 }] });
+    expect(await ofAllTime.json()).toMatchObject({ sort: 'votes', items: [{ tmdbId: 1 }] });
+    expect(getTopMoviesByYear).toHaveBeenCalledWith({ year: 1990, mediaType: 'tv', sort: 'votes', limit: 30 });
+    expect(getTopMoviesAllTime).toHaveBeenCalledWith({ mediaType: 'tv', sort: 'votes', limit: 100 });
+  });
+
+  it.each(['revenue', 'profit', 'roi', ''])('sort=%s is a 400 that reads nothing', async (sort) => {
+    for (const res of [await getByDecade(req(`${BASE_DECADE}?decade=1990&sort=${sort}`)), await getAllTime(req(`${BASE_ALLTIME}?sort=${sort}`))]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid sort - allowed values: rating, votes' });
+    }
+    expect(getTopMoviesByYear).not.toHaveBeenCalled();
+    expect(getTopMoviesAllTime).not.toHaveBeenCalled();
+  });
+});
 
 describe('GET /api/series/top-all-time', () => {
   it('returns rating-sorted TV with default limit (100), uses mediaType=tv', async () => {

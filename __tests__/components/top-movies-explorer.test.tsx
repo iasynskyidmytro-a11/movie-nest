@@ -28,6 +28,12 @@ import { topMovieItem } from '../helpers/media-fixtures';
 // loaded, with the way out it offers.
 
 const button = (name: string) => screen.queryByRole('button', { name });
+const ranking = () => screen.getByRole('combobox', { name: 'Ranking' });
+/** Opens the list of the kinds of a top; each is named with what it goes by. */
+const rankings = () => {
+  fireEvent.keyDown(ranking(), { key: 'ArrowDown' });
+  return screen.getAllByRole('option');
+};
 const yearShown = () => (screen.getByRole('textbox', { name: 'Year' }) as HTMLInputElement).value;
 
 function openPage(...replies: Reply[]) {
@@ -130,10 +136,12 @@ describe('the top that an address opens', () => {
   it.each([
     ['mode=year&year=1994&sort=rating&size=30',    '/api/movies/top-by-year?year=1994&sort=rating&limit=30',       'Top 30'],
     ['mode=year&year=1994&sort=rating&size=100',   '/api/movies/top-by-year?year=1994&sort=rating&limit=30',       'Top 30'],
-    ['mode=year&year=1994&sort=revenue&size=30',   '/api/movies/top-by-year?year=1994&sort=revenue&limit=100',     'Top 100'],
+    ['mode=year&year=1994&sort=revenue&size=100',  '/api/movies/top-by-year?year=1994&sort=revenue&limit=30',      'Top 30'],
+    ['mode=all-time&sort=profit&size=100',         '/api/movies/top-all-time?sort=profit&limit=100',               'Top 100'],
     ['mode=all-time&sort=rating&size=30',          '/api/movies/top-all-time?sort=rating&limit=100',               'Top 100'],
-    ['mediaType=tv&mode=decade&decade=1990&size=100', '/api/series/top-by-decade?decade=1990&limit=30',            'Top 30'],
-    ['mediaType=tv&mode=all-time&size=100',        '/api/series/top-all-time?limit=100',                           'Top 100'],
+    ['mediaType=tv&mode=decade&decade=1990&size=100', '/api/series/top-by-decade?decade=1990&sort=rating&limit=30', 'Top 30'],
+    ['mediaType=tv&mode=all-time&sort=votes&size=100', '/api/series/top-all-time?sort=votes&limit=100',            'Top 100'],
+    ['mediaType=tv&mode=all-time&sort=roi&size=100',   '/api/series/top-all-time?sort=rating&limit=100',           'Top 100'],
   ])('%s: the whole of that top', async (address, request, whole) => {
     expect(await open(address)).toBe(request);
     expect(button(whole)).not.toBeNull();
@@ -142,6 +150,7 @@ describe('the top that an address opens', () => {
   it.each([
     ['mode=year&year=1935&sort=rating',          'year=1950&sort=rating'],
     ['mode=year&year=1935&sort=revenue',         'year=1935&sort=revenue'],
+    ['mode=year&year=1935&sort=profit',          'year=1950&sort=profit'],
     [`mode=year&year=${thisYear}&sort=rating`,   `year=${thisYear}&sort=rating`],
     ['mediaType=tv&mode=decade&decade=1950',     'decade=2020'],
   ])('%s: a period that has a top', async (address, period) => {
@@ -181,9 +190,48 @@ describe('the top that an address opens', () => {
   it('another top brings its own first year and its own length into the address', async () => {
     await open('mediaType=movie&mode=year&year=1935&sort=revenue&size=100');
 
-    fireEvent.click(button('Top Rated')!);
+    fireEvent.keyDown(rankings()[0], { key: 'Enter' });
 
     expect(nav.replaced).toEqual(['/top-movies?mediaType=movie&mode=year&year=1950&sort=rating&size=30']);
+  });
+
+  it('movies have every kind of a top, series the two that TMDb has the numbers for', async () => {
+    await open('mode=all-time&sort=profit');
+    expect(ranking().textContent).toBe('Top Profit');
+    expect(rankings().map((option) => option.textContent)).toEqual([
+      'Top RatedTMDB rating', 'Most VotedNumber of votes',
+      'Top GrossingWorldwide revenue', 'Top ProfitRevenue minus budget', 'Top ROIProfit as % of budget',
+    ]);
+    cleanup();
+
+    await open('mediaType=tv&mode=all-time&sort=votes');
+    expect(ranking().textContent).toBe('Most Voted');
+    expect(rankings()).toHaveLength(2);
+    expect(screen.queryByText('Box office')).toBeNull();
+  });
+
+  it.each([['profit', 'rating'], ['votes', 'votes']])('from the movies by %s to the series by %s', async (sort, seriesSort) => {
+    await open(`mediaType=movie&mode=year&year=1994&sort=${sort}`);
+
+    fireEvent.click(button('Series')!);
+
+    expect(nav.replaced).toEqual([`/top-movies?mediaType=tv&mode=decade&year=1994&sort=${seriesSort}`]);
+  });
+
+  it.each([
+    ['votes',   '38.1K votes', {}],
+    ['votes',   '855 votes',   { voteCount: 855 }],
+    ['revenue', '$2.9B',       {}],
+    ['profit',  '+$2.7B',      {}],
+    ['profit',  '+$763.0M',    { revenue: 1_000_000_000 }],
+    ['roi',     '+1.1K%',      {}],
+  ])('a row shows what the top by %s goes by: %s', async (sort, shown, changes) => {
+    nav.params = new URLSearchParams(`mode=all-time&sort=${sort}&size=100`);
+    openPage({ status: 200, body: { sort, items: [topMovieItem({
+      title: 'First Film', voteAverage: 7.6, voteCount: 38_112, budget: 237_000_000, revenue: 2_923_706_026, ...changes,
+    })] } });
+
+    expect(await screen.findByText(shown)).toBeTruthy();
   });
 
   it('a year that nobody chose is not remembered, one that was chosen is', async () => {

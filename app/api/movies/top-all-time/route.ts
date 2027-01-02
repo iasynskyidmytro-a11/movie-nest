@@ -7,12 +7,14 @@ import {
   toTopMovieItem,
   type TopMovieItem,
 } from '@/lib/ranking-service';
+import { INVALID_SORT, isSortOf } from '@/lib/ranking-rules';
 import { noStore } from '@/lib/no-store';
 
 // ─── GET /api/movies/top-all-time ────────────────────────────────────────────
-// All-time top movies by rating or revenue, DB-only: derived from MediaItem,
-// no snapshot table, no TMDB calls. Rank is positional (1..N) over a
-// deterministic SQL sort with explicit tiebreakers (lib/ranking-service.ts).
+// All-time top movies by any of the kinds of a top of movies (SORTS_OF), DB-only:
+// derived from MediaItem, no snapshot table, no TMDB calls. Rank is positional
+// (1..N) over a deterministic SQL sort with explicit tiebreakers
+// (lib/ranking-service.ts).
 //
 // Response: { sort, items: TopMovieItem[] } - the shape of
 // /api/movies/top-by-year without the envelope's `year`; each item still
@@ -34,13 +36,10 @@ export const GET = noStore(async function GET(request: Request) {
   const sortRaw  = searchParams.get('sort');
   const limitRaw = searchParams.get('limit');
 
-  if (sortRaw !== 'rating' && sortRaw !== 'revenue') {
-    return NextResponse.json(
-      { error: 'Invalid sort - expected "rating" or "revenue"' },
-      { status: 400 },
-    );
+  if (!isSortOf('movie', sortRaw)) {
+    return NextResponse.json({ error: INVALID_SORT.movie }, { status: 400 });
   }
-  const sort: 'rating' | 'revenue' = sortRaw;
+  const sort = sortRaw;
 
   let limit = DEFAULT_LIMIT;
   if (limitRaw != null) {

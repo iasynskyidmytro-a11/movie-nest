@@ -38,6 +38,8 @@ const VALID_MOVIE_DETAILS = {
   adult: false,
   title: 'Fight Club',
   release_date: '1999-10-15',
+  budget: 63_000_000,
+  revenue: 100_853_753,
   poster_path: '/poster.jpg',
   backdrop_path: '/backdrop.jpg',
   vote_average: 8.4,
@@ -319,16 +321,19 @@ describe('refreshMediaItem', () => {
     });
   });
 
-  describe('the poster, the backdrop and the votes in the details', () => {
-    const COLUMNS = { posterPath: '/poster.jpg', backdropPath: '/backdrop.jpg', tmdbRating: 8.4, tmdbVoteCount: 30_000 };
+  describe('the poster, the backdrop, the votes and the money in the details', () => {
+    const COLUMNS = {
+      posterPath: '/poster.jpg', backdropPath: '/backdrop.jpg', tmdbRating: 8.4, tmdbVoteCount: 30_000,
+      budget: BigInt(63_000_000), revenue: BigInt(100_853_753),
+    };
     const VOTES: Array<keyof typeof COLUMNS> = ['tmdbRating', 'tmdbVoteCount'];
 
-    it('no image and no vote are answers: they are stored, and the date moves', async () => {
-      vi.mocked(getMovieDetails).mockResolvedValue({ ...VALID_MOVIE_DETAILS, poster_path: null, backdrop_path: null, vote_average: 0, vote_count: 0 });
+    it('no image, no vote and no money are answers: they are stored, and the date moves', async () => {
+      vi.mocked(getMovieDetails).mockResolvedValue({ ...VALID_MOVIE_DETAILS, poster_path: null, backdrop_path: null, vote_average: 0, vote_count: 0, budget: 0, revenue: 0 });
 
       await refreshMediaItem(550, 'movie');
 
-      expect(writtenData()).toMatchObject({ posterPath: null, backdropPath: null, tmdbRating: 0, tmdbVoteCount: 0, tmdbSyncedAt: expect.any(Date) });
+      expect(writtenData()).toMatchObject({ posterPath: null, backdropPath: null, tmdbRating: 0, tmdbVoteCount: 0, budget: null, revenue: null, tmdbSyncedAt: expect.any(Date) });
     });
 
     it.each<[string, object, Array<keyof typeof COLUMNS>]>([
@@ -346,6 +351,8 @@ describe('refreshMediaItem', () => {
       ['a negative number',        { vote_count: -1 },           VOTES],
       ['a part of a vote',         { vote_count: 10.5 },         VOTES],
       ['an endless number',        { vote_count: Infinity },     VOTES],
+      ['no budget',                { budget: undefined },        ['budget']],
+      ['no revenue',               { revenue: undefined },       ['revenue']],
     ])('what the answer does not tell stays, with the date of the last full reading: %s', async (_what, change, kept) => {
       vi.mocked(getMovieDetails).mockResolvedValue({ ...VALID_MOVIE_DETAILS, ...change });
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

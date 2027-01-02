@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { discoverAllTime, discoverTVByDecade } from '@/lib/tmdb';
+import { discoverTitles, discoverTVByDecade } from '@/lib/tmdb';
 
 // We intercept the global fetch to inspect the URL discoverTVByDecade builds.
 // `tmdbFetch` is private inside lib/tmdb.ts, so the only safe way to assert
@@ -77,13 +77,17 @@ describe('discoverTVByDecade', () => {
   });
 });
 
-describe('discoverAllTime', () => {
-  it.each(['movie', 'tv'] as const)('asks for the best rated of every year above the floor: %s', async (mediaType) => {
-    await discoverAllTime({ mediaType, voteCountGte: 1000, page: 3 });
+describe('discoverTitles', () => {
+  it.each([
+    ['movie', 'votes',   null, { sort_by: 'vote_count.desc' }],
+    ['movie', 'revenue', 1994, { sort_by: 'revenue.desc',    primary_release_year: '1994' }],
+    ['tv',    'votes',   1990, { sort_by: 'vote_count.desc', 'first_air_date.gte': '1990-01-01', 'first_air_date.lte': '1999-12-31' }],
+  ] as const)('%s by %s, %s: the order and the period', async (mediaType, by, year, params) => {
+    await discoverTitles({ mediaType, by, year, voteCountGte: 100, page: 3 });
     const { pathname, searchParams } = lastCallUrl();
     expect(pathname).toBe(`/3/discover/${mediaType}`);
     expect(Object.fromEntries(searchParams)).toEqual({
-      sort_by: 'vote_average.desc', 'vote_count.gte': '1000', include_adult: 'false', language: 'en-US', page: '3',
+      ...params, 'vote_count.gte': '100', include_adult: 'false', language: 'en-US', page: '3',
     });
   });
 });
