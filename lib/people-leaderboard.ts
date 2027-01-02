@@ -3,12 +3,15 @@
 // one hour.
 //
 // Score: SUM(101 - rank) over every TopMovieRanking row the person is
-// credited on (rank 1 → 100 pts, rank 100 → 1 pt). Duplicate PersonCredit
-// rows on one movie count twice; rare, and it does not change the top 20.
+// credited on (rank 1 → 100 pts, rank 100 → 1 pt). The rank is the place that
+// is shown in a rating top and the stored one in a revenue top (TOP_PLACES in
+// lib/ranking-service.ts). Duplicate PersonCredit rows on one movie count twice;
+// rare, and it does not change the top 20.
 // Adult titles do not count (lib/adult-content.ts); who is left has an ordinary
 // work, so nobody hidden is listed.
 
 import { prisma } from '@/lib/prisma';
+import { TOP_PLACES } from '@/lib/ranking-service';
 
 export type Role = 'director' | 'actor';
 
@@ -77,7 +80,7 @@ async function queryTopDirectors(limit: number): Promise<TopPerson[]> {
       MIN(r.rank)::int                AS "bestRank"
     FROM "PersonCredit" pc
     JOIN "Person" p           ON p.id = pc."personId"
-    JOIN "TopMovieRanking" r  ON r."tmdbId"    = pc."mediaId"
+    JOIN (${TOP_PLACES}) r  ON r."tmdbId"    = pc."mediaId"
                              AND r."mediaType" = pc."mediaType"
     LEFT JOIN "MediaItem" m   ON m."tmdbId"    = pc."mediaId"
                              AND m."mediaType" = pc."mediaType"
@@ -112,7 +115,7 @@ async function queryTopActors(limit: number): Promise<TopPerson[]> {
       MIN(r.rank)::int                AS "bestRank"
     FROM "PersonCredit" pc
     JOIN "Person" p           ON p.id = pc."personId"
-    JOIN "TopMovieRanking" r  ON r."tmdbId"    = pc."mediaId"
+    JOIN (${TOP_PLACES}) r  ON r."tmdbId"    = pc."mediaId"
                              AND r."mediaType" = pc."mediaType"
     LEFT JOIN "MediaItem" m   ON m."tmdbId"    = pc."mediaId"
                              AND m."mediaType" = pc."mediaType"

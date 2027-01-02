@@ -8,13 +8,13 @@ import { formatRevenueBillions } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
-// The left column of the Top 100 view (size=100): the /nest list's pane and
-// rows (lib/list-styles), with all 100 places in one scrolling list - no
+// The left column of the view of a whole top (Top 30, Top 100): the /nest list's
+// pane and rows (lib/list-styles), with all places in one scrolling list - no
 // pages, search or bulk edit. A click opens the title in TopMovieDetailsPane;
 // ArrowUp / ArrowDown move through the list. Each row binds to the
 // MediaStatusStore, so an add in the pane repaints just that row.
 
-// Height of both Top 100 panes in a large window, for the width of the poster:
+// Height of both panes in a large window, for the width of the poster:
 // the value of `--pane-h` (app/globals.css), set on the element around them.
 // /nest's panes are 100vh - 14rem under a 4rem filter bar; here the bar and page
 // padding take 6.5rem + 2px (2rem padding, a 2.5rem + 2px toggle row, a 1rem

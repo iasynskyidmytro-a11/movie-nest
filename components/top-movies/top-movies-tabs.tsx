@@ -48,14 +48,13 @@ export function TopMoviesTabs({ sort, onChange, className = '' }: TopMoviesTabsP
           </TooltipTrigger>
           <TooltipContent side="right" className="max-w-xs leading-relaxed">
             <p>
-              <span className="font-semibold">Top Rated</span> weighs each TMDB
-              rating by its number of votes: a title rated highly by a few
-              hundred people can&apos;t outrank one rated almost as highly by
-              thousands. Titles below a minimum vote count are left out.
+              <span className="font-semibold">Top Rated</span> goes by the TMDB
+              rating; at the same rating, more votes come first. Titles below
+              a minimum vote count are left out, so a list may be shorter.
             </p>
             <p className="mt-1.5">
-              <span className="font-semibold">Top Grossing</span> has no vote
-              threshold, so it usually has more entries per year.
+              <span className="font-semibold">Top Grossing</span> goes by box
+              office revenue and has no vote threshold.
             </p>
           </TooltipContent>
         </Tooltip>

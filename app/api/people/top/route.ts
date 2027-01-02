@@ -8,10 +8,10 @@ import {
 } from '@/lib/people-leaderboard';
 
 // ─── GET /api/people/top ──────────────────────────────────────────────────────
-// Returns the top N people for a role (director | actor), ranked by
-// SUM(101 - TopMovieRanking.rank) across all their credits. Backed by an
-// in-memory cache (1-hour TTL) inside lib/people-leaderboard.ts —
-// no Redis, no schema, no cron.
+// Returns the top N people for a role (director | actor), ranked by the sum of
+// 101 - place over the tops that their titles are in (TOP_PLACES in
+// lib/ranking-service.ts says which place counts). Backed by an in-memory cache
+// (1-hour TTL) inside lib/people-leaderboard.ts - no Redis, no schema, no cron.
 
 const ALLOWED_LIMITS_MIN = 1;
 const ALLOWED_LIMITS_MAX = 50;

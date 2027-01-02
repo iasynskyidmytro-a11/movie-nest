@@ -289,7 +289,8 @@ further. It pushes with `useDeepDive().push(...)`:
   this" (`recommendations`) for every consumer of it; "Top 10 of
   {year}" (`topByYear`, sort `rating`) and "Top 10 of {decade}s"
   (`topByDecade`) only where it is not `compact` - so not from inside
-  the window.
+  the window - and only for a period that has a top by rating
+  (`lib/ranking-rules.ts`, `lib/decade.ts`).
 
 **Utility dialogs** stay regular `Dialog`s: leaf surfaces with no
 navigation from inside them - a confirmation (`AlertDialog`), a picker

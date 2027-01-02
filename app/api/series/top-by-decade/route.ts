@@ -23,8 +23,8 @@ import { noStore } from '@/lib/no-store';
 //
 // TV is rating-only (TMDB has no revenue data for series): no `sort` param.
 
-// Allowlist mirrors /api/movies/top-by-year (10 = poster grid, 100 = list).
-const ALLOWED_LIMITS = new Set<number>([10, 100]);
+// Allowlist mirrors /api/movies/top-by-year (10 = poster grid, 30 = list).
+const ALLOWED_LIMITS = new Set<number>([10, 30, 100]);
 const DEFAULT_LIMIT  = 10;
 
 export const GET = noStore(async function GET(request: Request) {
@@ -58,7 +58,7 @@ export const GET = noStore(async function GET(request: Request) {
     const parsed = parseInt(limitRaw, 10);
     if (!Number.isInteger(parsed) || !ALLOWED_LIMITS.has(parsed)) {
       return NextResponse.json(
-        { error: 'Invalid limit - allowed values: 10, 100' },
+        { error: 'Invalid limit - allowed values: 10, 30, 100' },
         { status: 400 },
       );
     }

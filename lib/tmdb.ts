@@ -390,17 +390,12 @@ export async function getMovieVideos(tmdbId: number): Promise<TmdbVideos> {
   return tmdbFetch(`/movie/${tmdbId}/videos?language=en-US`);
 }
 
-// Top movies of a year by rating, revenue or votes, 20 per page. Only the offline
+// Top movies of a year by rating or revenue, 20 per page. Only the offline
 // ranking scripts ask for them; the site reads what they stored.
-// `sort: 'votes'` - the most-voted, same vote floor as 'rating': the ranking
-// builder adds them to the top-rated before weighting (lib/ranking-service.ts),
-// so a film rated a little lower by many thousands is not missed.
 export async function discoverMoviesByYear(args: {
   year: number;
-  sort: 'rating' | 'revenue' | 'votes';
-  voteCountGte?: number;
   page?: number;
-}): Promise<TmdbList<TmdbListItem>> {
+} & ({ sort: 'rating'; voteCountGte: number } | { sort: 'revenue' })): Promise<TmdbList<TmdbListItem>> {
   const page = args.page != null && args.page > 0 ? args.page : 1;
   const params = new URLSearchParams({
     primary_release_year: String(args.year),
@@ -409,9 +404,9 @@ export async function discoverMoviesByYear(args: {
     page: String(page),
   });
 
-  if (args.sort === 'rating' || args.sort === 'votes') {
-    params.set('sort_by', args.sort === 'rating' ? 'vote_average.desc' : 'vote_count.desc');
-    params.set('vote_count.gte', String(args.voteCountGte ?? 500));
+  if (args.sort === 'rating') {
+    params.set('sort_by', 'vote_average.desc');
+    params.set('vote_count.gte', String(args.voteCountGte));
   } else {
     params.set('sort_by', 'revenue.desc');
   }
@@ -425,14 +420,11 @@ export async function getTVVideos(tmdbId: number): Promise<TmdbVideos> {
 
 // Top TV series first aired within a decade (`decade` = start year, 1980 for
 // the 1980s), by rating above a vote floor so obscure 1-vote series cannot
-// lead; the TV counterpart of `discoverMoviesByYear`. The floor defaults to
-// 200 (lower than movies' 500: the TV corpus is smaller). `sortBy: 'votes'`
-// gives the most-voted instead (see `discoverMoviesByYear`).
+// lead; the TV counterpart of `discoverMoviesByYear`.
 export async function discoverTVByDecade(args: {
-  decade:        number;
-  voteCountGte?: number;
-  page?:         number;
-  sortBy?:       'rating' | 'votes';
+  decade:       number;
+  voteCountGte: number;
+  page?:        number;
 }): Promise<TmdbList<TmdbListItem>> {
   const startYear = args.decade;
   const endYear   = args.decade + 9;
@@ -440,14 +432,31 @@ export async function discoverTVByDecade(args: {
   const params = new URLSearchParams({
     'first_air_date.gte': `${startYear}-01-01`,
     'first_air_date.lte': `${endYear}-12-31`,
-    sort_by:              args.sortBy === 'votes' ? 'vote_count.desc' : 'vote_average.desc',
-    'vote_count.gte':     String(args.voteCountGte ?? 200),
+    sort_by:              'vote_average.desc',
+    'vote_count.gte':     String(args.voteCountGte),
     include_adult:        'false',
     language:             'en-US',
     page:                 String(page),
   });
 
   return tmdbFetch(`/discover/tv?${params.toString()}`);
+}
+
+// The best rated movies or series of every year.
+export async function discoverAllTime({ mediaType, voteCountGte, page }: {
+  mediaType:    'movie' | 'tv';
+  voteCountGte: number;
+  page:         number;
+}): Promise<TmdbList<TmdbListItem>> {
+  const params = new URLSearchParams({
+    sort_by:          'vote_average.desc',
+    'vote_count.gte': String(voteCountGte),
+    include_adult:    'false',
+    language:         'en-US',
+    page:             String(page),
+  });
+
+  return tmdbFetch(`/discover/${mediaType}?${params.toString()}`);
 }
 
 // `includeAdult`: also people whom TMDb flags as adult. Without it such a person is

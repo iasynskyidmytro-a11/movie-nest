@@ -188,19 +188,19 @@ describe('GET /api/series/top-by-decade', () => {
     });
   });
 
-  it('honors limit=100', async () => {
+  it.each([30, 100])('honors limit=%i', async (limit) => {
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce([makeEntry(1, 1)]);
 
-    const res = await getByDecade(req(`${BASE_DECADE}?decade=2010&limit=100`));
+    const res = await getByDecade(req(`${BASE_DECADE}?decade=2010&limit=${limit}`));
 
     expect(res.status).toBe(200);
     expect(getTopMoviesByYear).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: 100 }),
+      expect.objectContaining({ limit }),
     );
   });
 
-  it('rejects unsupported decade (2030) with 400', async () => {
-    const res = await getByDecade(req(`${BASE_DECADE}?decade=2030`));
+  it.each([1950, 2030])('rejects unsupported decade (%i) with 400', async (decade) => {
+    const res = await getByDecade(req(`${BASE_DECADE}?decade=${decade}`));
 
     expect(res.status).toBe(400);
     const body = await res.json();
@@ -241,14 +241,14 @@ describe('GET /api/series/top-by-decade', () => {
   it('returns 404 when snapshot is missing for the decade (no TMDB fallback)', async () => {
     vi.mocked(getTopMoviesByYear).mockResolvedValueOnce(null);
 
-    // Use a valid decade (1950s = oldest supported) so the test exercises
+    // Use a valid decade (1960s = oldest supported) so the test exercises
     // the snapshot-miss branch rather than the param-validation 400 branch.
-    const res = await getByDecade(req(`${BASE_DECADE}?decade=1950`));
+    const res = await getByDecade(req(`${BASE_DECADE}?decade=1960`));
 
     expect(res.status).toBe(404);
     const body = await res.json();
     expect(body.error).toContain('No TV snapshot available');
-    expect(body.error).toContain('1950s');
+    expect(body.error).toContain('1960s');
     // Library status not queried when nothing to decorate.
     expect(getLibraryStatusByTmdbIds).not.toHaveBeenCalled();
   });

@@ -37,6 +37,8 @@ import { POSTER_COLUMN, POSTER_COLUMN_FIXED, POSTER_SIZES, POSTER_SIZES_FIXED, p
 import { useBackdropFrames, FrameSwitcher, FramesCard, FramesGallery } from "@/components/backdrop-frames";
 import { splitPeopleNames } from "@/lib/people-names";
 import { stripCollectionSuffix } from "@/lib/franchise-name";
+import { isDecade } from "@/lib/decade";
+import { FIRST_MOVIE_YEAR } from "@/lib/ranking-rules";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -318,17 +320,15 @@ export function MediaDetails({
   const displayType   = item?.mediaType === 'tv' ? 'series' : item?.mediaType === 'movie' ? 'movie' : item?.type ?? null;
   // Decade lookup for the TV "Top 10 of {decade}s" affordance. Snaps the
   // first 4-digit year in displayYear (handles "2015", "2015 - 2020", and
-  // "1990 - Ongoing" alike) down to the decade start, then guards against
-  // values outside the SUPPORTED_DECADES range (1950..2020), which the
-  // /api/series/top-by-decade endpoint refuses with a 400.
+  // "1990 - Ongoing" alike) down to the decade start; a decade without a
+  // top is refused by /api/series/top-by-decade with a 400.
   const tvDecade = (() => {
     if (displayType !== 'series' || !displayYear) return null;
     const m = displayYear.match(/(\d{4})/);
     if (!m) return null;
     const y = parseInt(m[1], 10);
     const decade = Math.floor(y / 10) * 10;
-    if (decade < 1950 || decade > 2020) return null;
-    return decade;
+    return isDecade(decade) ? decade : null;
   })();
 
   useEffect(() => {
@@ -583,7 +583,8 @@ export function MediaDetails({
     ? stripCollectionSuffix(collection.name)
     : null;
   const recommendationsId = item.tmdbId;
-  const showMovieTop = !compact && displayType === 'movie' && isValid(displayYear) && /^\d{4}$/.test(displayYear!);
+  const showMovieTop = !compact && displayType === 'movie' && isValid(displayYear) && /^\d{4}$/.test(displayYear!)
+    && Number(displayYear) >= FIRST_MOVIE_YEAR.rating;
   const showTvTop    = !compact && displayType === 'series' && isValid(displayYear) && tvDecade !== null;
   const hasImdbLink = typeof item.imdbId === 'string' && /^tt\d+$/.test(item.imdbId);
   const hasLinks = hasTrailer || hasImdbLink || showMovieTop || showTvTop || Boolean(franchiseName) || typeof recommendationsId === 'number';

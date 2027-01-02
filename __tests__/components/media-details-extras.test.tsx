@@ -303,3 +303,19 @@ describe('the frames of the open title', () => {
     expect(framesCard()).toBe('Open the frames (5)');
   });
 });
+
+describe('the chip of the top', () => {
+  it.each([
+    ['a film of the first year of Top Rated', 'movie', '1950', 'Top 10 of 1950'],
+    ['a film before it',                      'movie', '1949', null],
+    ['a series of the 1960s',                 'tv',    '1969', 'Top 10 of 1960s'],
+    ['a series of the 1950s',                 'tv',    '1959', null],
+  ])('%s', async (_, mediaType, year, label) => {
+    const [id] = titles(1);
+    render(<MediaDetails item={{ ...film(id), mediaType, year } as unknown as MovieFromSearch} />);
+    await pass(1);
+
+    // Drawn twice, for a wide pane and for a narrow one; the CSS shows one of them.
+    expect(screen.queryAllByRole('button', { name: /^Show top 10/ })[0]?.textContent ?? null).toBe(label);
+  });
+});

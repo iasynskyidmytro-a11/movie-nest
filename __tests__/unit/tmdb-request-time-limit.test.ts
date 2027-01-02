@@ -234,8 +234,8 @@ describe.each([
 // signal: such a request would have no limit and no place in the queue.
 it.each([
   ['the images of a title',         () => fetchMediaImages(1, 'movie')],
-  ['the top movies of a year',      () => discoverMoviesByYear({ year: 1999, sort: 'rating' })],
-  ['the top series of a decade',    () => discoverTVByDecade({ decade: 1990 })],
+  ['the top movies of a year',      () => discoverMoviesByYear({ year: 1999, sort: 'rating', voteCountGte: 100 })],
+  ['the top series of a decade',    () => discoverTVByDecade({ decade: 1990, voteCountGte: 1000 })],
 ])("%s: asked for outside Next's cache, with the signal", async (_what, ask) => {
   tmdbAnswers(good);
   await ask();

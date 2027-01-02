@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { discoverTVByDecade } from '@/lib/tmdb';
+import { discoverAllTime, discoverTVByDecade } from '@/lib/tmdb';
 
 // We intercept the global fetch to inspect the URL discoverTVByDecade builds.
 // `tmdbFetch` is private inside lib/tmdb.ts, so the only safe way to assert
@@ -30,54 +30,60 @@ function lastCallUrl(): URL {
 
 describe('discoverTVByDecade', () => {
   it('hits TMDB /discover/tv', async () => {
-    await discoverTVByDecade({ decade: 1980 });
+    await discoverTVByDecade({ decade: 1980, voteCountGte: 200 });
     const url = lastCallUrl();
     expect(url.host).toBe('api.themoviedb.org');
     expect(url.pathname).toBe('/3/discover/tv');
   });
 
   it('builds inclusive date range for the decade', async () => {
-    await discoverTVByDecade({ decade: 1980 });
+    await discoverTVByDecade({ decade: 1980, voteCountGte: 200 });
     const params = lastCallUrl().searchParams;
     expect(params.get('first_air_date.gte')).toBe('1980-01-01');
     expect(params.get('first_air_date.lte')).toBe('1989-12-31');
   });
 
   it('sorts by rating descending', async () => {
-    await discoverTVByDecade({ decade: 2010 });
+    await discoverTVByDecade({ decade: 2010, voteCountGte: 200 });
     expect(lastCallUrl().searchParams.get('sort_by')).toBe('vote_average.desc');
   });
 
-  it('defaults vote_count.gte to 200 (TMDB-recommended TV threshold)', async () => {
-    await discoverTVByDecade({ decade: 1990 });
-    expect(lastCallUrl().searchParams.get('vote_count.gte')).toBe('200');
-  });
-
-  it('honors explicit voteCountGte override', async () => {
+  it('asks for the vote floor it is given', async () => {
     await discoverTVByDecade({ decade: 1990, voteCountGte: 500 });
     expect(lastCallUrl().searchParams.get('vote_count.gte')).toBe('500');
   });
 
   it('defaults to page 1 and accepts higher page numbers', async () => {
-    await discoverTVByDecade({ decade: 2000 });
+    await discoverTVByDecade({ decade: 2000, voteCountGte: 200 });
     expect(lastCallUrl().searchParams.get('page')).toBe('1');
 
-    await discoverTVByDecade({ decade: 2000, page: 5 });
+    await discoverTVByDecade({ decade: 2000, voteCountGte: 200, page: 5 });
     expect(lastCallUrl().searchParams.get('page')).toBe('5');
   });
 
   it('clamps invalid page to 1', async () => {
-    await discoverTVByDecade({ decade: 2000, page: 0 });
+    await discoverTVByDecade({ decade: 2000, voteCountGte: 200, page: 0 });
     expect(lastCallUrl().searchParams.get('page')).toBe('1');
 
-    await discoverTVByDecade({ decade: 2000, page: -3 });
+    await discoverTVByDecade({ decade: 2000, voteCountGte: 200, page: -3 });
     expect(lastCallUrl().searchParams.get('page')).toBe('1');
   });
 
   it('forwards the bearer token in Authorization header', async () => {
-    await discoverTVByDecade({ decade: 2000 });
+    await discoverTVByDecade({ decade: 2000, voteCountGte: 200 });
     const init = fetchSpy.mock.calls.at(-1)![1] as RequestInit;
     const headers = init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer test-token');
+  });
+});
+
+describe('discoverAllTime', () => {
+  it.each(['movie', 'tv'] as const)('asks for the best rated of every year above the floor: %s', async (mediaType) => {
+    await discoverAllTime({ mediaType, voteCountGte: 1000, page: 3 });
+    const { pathname, searchParams } = lastCallUrl();
+    expect(pathname).toBe(`/3/discover/${mediaType}`);
+    expect(Object.fromEntries(searchParams)).toEqual({
+      sort_by: 'vote_average.desc', 'vote_count.gte': '1000', include_adult: 'false', language: 'en-US', page: '3',
+    });
   });
 });

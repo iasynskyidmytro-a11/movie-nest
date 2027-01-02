@@ -34,22 +34,16 @@ import { TopMoviesMosaic } from '@/components/top-movies/top-movies-mosaic';
 import { MediaTypeToggle } from '@/components/top-movies/media-type-toggle';
 import { DecadePicker } from '@/components/top-movies/decade-picker';
 import { isDecade, type Decade } from '@/lib/decade';
+import { ALL_TIME_TOP_SIZE, FIRST_MOVIE_YEAR, PERIOD_TOP_SIZE } from '@/lib/ranking-rules';
 import type { MediaTypeKey } from '@/lib/media-item-service';
 import { useDeepDive } from '@/contexts/deep-dive-context';
 import { useMediaStatusStore } from '@/contexts/media-status-context';
 
-const MIN_YEAR = 1920;
 const DEFAULT_DECADE: Decade = 2020;
 // sessionStorage key — schema evolves additively; legacy reads tolerated.
-// Today's shape: {mediaType, mode, year, decade, sort, size}.
+// Today's shape: {mediaType, mode, year, decade, sort, size}, `year` only when
+// one was chosen.
 const STORAGE_KEY = 'topMovies:state';
-
-function clampYear(value: number, max: number): number {
-  if (!Number.isFinite(value)) return max;
-  if (value < MIN_YEAR) return MIN_YEAR;
-  if (value > max) return max;
-  return value;
-}
 
 // ─── (mediaType, mode, sort) compatibility ────────────────────────────────────
 // Movies: mode ∈ {all-time, year}; sort ∈ {rating, revenue}
@@ -70,6 +64,59 @@ function normalizeSort(mediaType: MediaTypeKey, sort: string | null): SortKey {
   return sort === 'rating' ? 'rating' : 'revenue';
 }
 
+function normalizeYear(raw: string | null, sort: SortKey): number | null {
+  const year = parseInt(raw ?? '', 10);
+  if (!Number.isFinite(year)) return null;
+  return Math.min(Math.max(year, FIRST_MOVIE_YEAR[sort]), new Date().getFullYear());
+}
+
+// The length of a whole top differs, so any size but 10 means the whole one: a
+// link with `size=100` opens the Top 30 of a year.
+function wholeTop(mode: ModeKey, sort: SortKey): SizeKey {
+  return mode === 'all-time' ? ALL_TIME_TOP_SIZE : PERIOD_TOP_SIZE[sort];
+}
+
+function normalizeSize(raw: string | null, mode: ModeKey, sort: SortKey): SizeKey {
+  return raw === '30' || raw === '100' ? wholeTop(mode, sort) : 10;
+}
+
+type TopState = {
+  mediaType: MediaTypeKey;
+  mode:      ModeKey;
+  year:      number | null;   // null - none is chosen: the server opens the latest filled one
+  decade:    Decade;
+  sort:      SortKey;
+  size:      SizeKey;
+};
+const STATE_KEYS = ['mediaType', 'mode', 'year', 'decade', 'sort', 'size'] as const satisfies readonly (keyof TopState)[];
+
+// The valid state that the params of the address stand for.
+function readState(params: Pick<URLSearchParams, 'get'>): TopState {
+  const mediaType: MediaTypeKey = params.get('mediaType') === 'tv' ? 'tv' : 'movie';
+  const mode   = normalizeMode(mediaType, params.get('mode'));
+  const sort   = normalizeSort(mediaType, params.get('sort'));
+  const decade = parseInt(params.get('decade') ?? '', 10);
+  return {
+    mediaType,
+    mode,
+    sort,
+    year:   normalizeYear(params.get('year'), sort),
+    decade: isDecade(decade) ? decade : DEFAULT_DECADE,
+    size:   normalizeSize(params.get('size'), mode, sort),
+  };
+}
+
+// Rewrites the params that are there to the values they stand for, so that no
+// invalid combination reaches the address.
+function normalizeParams(params: URLSearchParams): void {
+  const state = readState(params);
+  for (const key of STATE_KEYS) {
+    const value = state[key];
+    if (value == null) params.delete(key);
+    else if (params.has(key)) params.set(key, String(value));
+  }
+}
+
 // The server page wrapper enforces auth; a session that expires mid-visit shows
 // as a 401, for which ErrorView offers the sign-in.
 // <Suspense> is needed because useSearchParams() opts the route out of
@@ -88,90 +135,44 @@ function TopMoviesExplorerContent() {
   const currentYear = new Date().getFullYear();
 
   // ─── URL state (source of truth) ────────────────────────────────────────
-  const mediaType: MediaTypeKey =
-    searchParams.get('mediaType') === 'tv' ? 'tv' : 'movie';
+  const { mediaType, mode, year: chosenYear, decade, sort, size } = readState(searchParams);
 
-  const mode: ModeKey = normalizeMode(mediaType, searchParams.get('mode'));
-
-  const yearParam = parseInt(searchParams.get('year') ?? '', 10);
-  const year = clampYear(yearParam, currentYear);
-
-  const decadeParam = parseInt(searchParams.get('decade') ?? '', 10);
-  const decade: Decade = isDecade(decadeParam) ? decadeParam : DEFAULT_DECADE;
-
-  const sort: SortKey = normalizeSort(mediaType, searchParams.get('sort'));
-
-  const sizeParam = searchParams.get('size');
-  const size: SizeKey = sizeParam === '100' ? 100 : 10;
-
-  // Writes some params and replaces the URL. On a mediaType flip, mode and
-  // sort are coerced so invalid combinations (tv+year, tv+revenue) never
-  // reach the URL.
-  function setQueryParams(
-    next: Partial<{
-      mediaType: MediaTypeKey;
-      mode:      ModeKey;
-      year:      number;
-      decade:    Decade;
-      sort:      SortKey;
-      size:      SizeKey;
-    }>,
-  ) {
+  // Writes some params and replaces the URL. What the change makes invalid is
+  // put right with it: tv+revenue, a year before the first one of Top Rated, the
+  // size of another top.
+  function setQueryParams(next: Partial<TopState>) {
     const params = new URLSearchParams(searchParams.toString());
-    const nextMediaType = next.mediaType ?? mediaType;
-
-    if (next.mediaType != null) {
-      params.set('mediaType', next.mediaType);
-
-      // Cross-mediaType coercion. Translate the user's "I want a time
-      // bucket" intent across the schism: year ↔ decade. Users who were on
-      // 'all-time' stay there.
-      if (next.mediaType === 'tv' && mode === 'year') {
-        params.set('mode', 'decade');
-      } else if (next.mediaType === 'movie' && mode === 'decade') {
-        params.set('mode', 'year');
-      }
-
-      // TV is rating-only — drop any lingering 'revenue' selection so the
-      // hook and server stay in sync.
-      if (next.mediaType === 'tv' && sort === 'revenue') {
-        params.set('sort', 'rating');
-      }
+    for (const key of STATE_KEYS) {
+      if (next[key] != null) params.set(key, String(next[key]));
     }
 
-    if (next.mode != null) {
-      params.set('mode', next.mode);
+    // Cross-mediaType coercion. Translate the user's "I want a time
+    // bucket" intent across the schism: year ↔ decade. Users who were on
+    // 'all-time' stay there.
+    if (next.mediaType === 'tv' && mode === 'year') {
+      params.set('mode', 'decade');
+    } else if (next.mediaType === 'movie' && mode === 'decade') {
+      params.set('mode', 'year');
     }
-    if (next.year != null) {
-      params.set('year', String(clampYear(next.year, currentYear)));
-    }
-    if (next.decade != null) {
-      params.set('decade', String(next.decade));
-    }
-    if (next.sort != null) {
-      // Defensive: refuse 'revenue' for tv even if a caller forgets.
-      const safeSort: SortKey =
-        nextMediaType === 'tv' ? 'rating' : next.sort;
-      params.set('sort', safeSort);
-    }
-    if (next.size != null) {
-      params.set('size', String(next.size));
-    }
+    normalizeParams(params);
 
     // replace, not push — we don't want every toggle tweak in browser history.
     router.replace(`/top-movies?${params.toString()}`);
   }
 
-  const { items, loading, error, retry } = useTopMovies({
+  const { items, listYear, loading, error, retry } = useTopMovies({
     mediaType,
     mode,
-    year:   String(year),
+    year: chosenYear,
     decade,
     sort,
     size,
   });
+  // Unknown until the first list is there. When it could not be loaded, the picker
+  // still has to lead to the other years.
+  const year = chosenYear ?? listYear ?? (error ? currentYear : null);
 
-  // The title open in the Top 100 details pane (size=100), by composite
+  // The title open in the details pane of the list (any size but 10), by composite
   // key. Falls back to the first place when nothing was clicked yet or the
   // list no longer holds it.
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -209,54 +210,19 @@ function TopMoviesExplorerContent() {
   const [hasHydrated, setHasHydrated] = useState(false);
 
   useEffect(() => {
-    const hasAnyUrlParam =
-      searchParams.has('mediaType') ||
-      searchParams.has('mode') ||
-      searchParams.has('year') ||
-      searchParams.has('decade') ||
-      searchParams.has('sort') ||
-      searchParams.has('size');
+    const hasAnyUrlParam = STATE_KEYS.some((key) => searchParams.has(key));
 
     if (!hasAnyUrlParam) {
       try {
         const raw = sessionStorage.getItem(STORAGE_KEY);
         if (raw) {
-          const saved = JSON.parse(raw) as {
-            mediaType?: unknown;
-            mode?:      unknown;
-            year?:      unknown;
-            decade?:    unknown;
-            sort?:      unknown;
-            size?:      unknown;
-          };
+          const saved = JSON.parse(raw) as Partial<Record<keyof TopState, unknown>>;
           const params = new URLSearchParams();
-          const savedMediaType: MediaTypeKey | null =
-            saved.mediaType === 'tv' || saved.mediaType === 'movie'
-              ? saved.mediaType
-              : null;
-          // Mode validation runs against the saved mediaType (or current
-          // default 'movie' if saved was missing). We don't cross-validate
-          // here — the read-time normalizer handles invalid combos.
-          const savedMode =
-            saved.mode === 'all-time' || saved.mode === 'year' || saved.mode === 'decade'
-              ? saved.mode
-              : null;
-          const savedYear   = typeof saved.year === 'number' ? saved.year : null;
-          const savedDecade =
-            typeof saved.decade === 'number' && isDecade(saved.decade)
-              ? saved.decade
-              : null;
-          const savedSort =
-            saved.sort === 'rating' || saved.sort === 'revenue' ? saved.sort : null;
-          const savedSize =
-            saved.size === 10 || saved.size === 100 ? saved.size : null;
-
-          if (savedMediaType != null) params.set('mediaType', savedMediaType);
-          if (savedMode != null)      params.set('mode', savedMode);
-          if (savedYear != null)      params.set('year', String(clampYear(savedYear, currentYear)));
-          if (savedDecade != null)    params.set('decade', String(savedDecade));
-          if (savedSort != null)      params.set('sort', savedSort);
-          if (savedSize != null)      params.set('size', String(savedSize));
+          for (const key of STATE_KEYS) {
+            const value = saved[key];
+            if (typeof value === 'string' || typeof value === 'number') params.set(key, String(value));
+          }
+          normalizeParams(params);
 
           if (params.toString()) {
             router.replace(`/top-movies?${params.toString()}`);
@@ -267,8 +233,8 @@ function TopMoviesExplorerContent() {
       }
     }
     setHasHydrated(true);
-    // Run once on mount; STORAGE_KEY is module-level constant, router /
-    // searchParams identities are stable enough for this one-shot use.
+    // Run once on mount; router and searchParams are stable enough for this
+    // one-shot use.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -279,12 +245,13 @@ function TopMoviesExplorerContent() {
     try {
       sessionStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ mediaType, mode, year, decade, sort, size }),
+        // A year nobody chose is left out: the default moves on with the tops.
+        JSON.stringify({ mediaType, mode, year: chosenYear ?? undefined, decade, sort, size }),
       );
     } catch {
       // ignore quota errors
     }
-  }, [hasHydrated, mediaType, mode, year, decade, sort, size]);
+  }, [hasHydrated, mediaType, mode, chosenYear, decade, sort, size]);
 
   const isMovie = mediaType === 'movie';
   const showYearPicker   = isMovie && mode === 'year';
@@ -293,9 +260,9 @@ function TopMoviesExplorerContent() {
   return (
     <div className="h-full flex flex-col overflow-y-auto [scrollbar-gutter:stable]">
       {/* Full page width: the Top 10 mosaic fills it (TopMoviesMosaic). The
-          Top 10 may be higher than the window, and the page scrolls; the Top
-          100 is as high as the room there is (min-h-0), its panes scroll. */}
-      <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 100 ? 'min-h-0' : ''}`}>
+          Top 10 may be higher than the window, and the page scrolls; the list
+          is as high as the room there is (min-h-0), its panes scroll. */}
+      <Container className={`px-4 sm:px-6 lg:px-8 pt-8 pb-4 flex flex-col flex-1 [@media(max-height:1080px)]:pt-3 ${size === 10 ? '' : 'min-h-0'}`}>
         <div className="flex flex-wrap items-center gap-3 mb-4 shrink-0 [@media(max-height:1080px)]:mb-2">
           <h1 className="sr-only">Top</h1>
           <MediaTypeToggle
@@ -316,7 +283,7 @@ function TopMoviesExplorerContent() {
           {showYearPicker && (
             <YearPicker
               year={year}
-              min={MIN_YEAR}
+              min={FIRST_MOVIE_YEAR[sort]}
               max={currentYear}
               onChange={(y) => setQueryParams({ year: y })}
             />
@@ -330,6 +297,7 @@ function TopMoviesExplorerContent() {
           <div className="ml-auto">
             <SizeToggle
               size={size}
+              whole={wholeTop(mode, sort)}
               onChange={(n) => setQueryParams({ size: n })}
             />
           </div>
@@ -340,7 +308,7 @@ function TopMoviesExplorerContent() {
             <ErrorView
               mediaType={mediaType}
               mode={mode}
-              year={year}
+              year={chosenYear}
               decade={decade}
               message={error}
               onRetry={retry}
@@ -420,9 +388,11 @@ function ModeToggle({
 
 function SizeToggle({
   size,
+  whole,
   onChange,
 }: {
   size:     SizeKey;
+  whole:    SizeKey;
   onChange: (size: SizeKey) => void;
 }) {
   return (
@@ -434,10 +404,10 @@ function SizeToggle({
         label="Top 10"
       />
       <ToggleButton
-        active={size === 100}
-        onClick={() => onChange(100)}
+        active={size === whole}
+        onClick={() => onChange(whole)}
         icon={<ListOrdered className="w-4 h-4" />}
-        label="Top 100"
+        label={`Top ${whole}`}
       />
     </div>
   );
@@ -478,17 +448,18 @@ function YearPicker({
   onChange,
   disabled = false,
 }: {
-  year:      number;
+  year:      number | null;
   min:       number;
   max:       number;
   onChange:  (year: number) => void;
   disabled?: boolean;
 }) {
-  const [draft, setDraft] = useState(String(year));
+  const text = year == null ? '' : String(year);
+  const [draft, setDraft] = useState(text);
 
   useEffect(() => {
-    setDraft(String(year));
-  }, [year]);
+    setDraft(text);
+  }, [text]);
 
   function commit() {
     if (disabled) return;
@@ -496,14 +467,15 @@ function YearPicker({
     if (Number.isFinite(n)) {
       const clamped = n < min ? min : n > max ? max : n;
       setDraft(String(clamped));
-      onChange(clamped);
+      // Leaving the field is no choice: a year that opened by itself would be remembered.
+      if (clamped !== year) onChange(clamped);
     } else {
-      setDraft(String(year));
+      setDraft(text);
     }
   }
 
-  const canPrev = !disabled && year > min;
-  const canNext = !disabled && year < max;
+  const canPrev = !disabled && year != null && year > min;
+  const canNext = !disabled && year != null && year < max;
 
   return (
     <div
@@ -515,7 +487,7 @@ function YearPicker({
     >
       <button
         type="button"
-        onClick={() => onChange(year - 1)}
+        onClick={() => canPrev && onChange(year - 1)}
         disabled={!canPrev}
         title={disabled ? 'Switch to "Year" mode to enable' : 'Previous year'}
         aria-label="Previous year"
@@ -538,7 +510,7 @@ function YearPicker({
       />
       <button
         type="button"
-        onClick={() => onChange(year + 1)}
+        onClick={() => canNext && onChange(year + 1)}
         disabled={!canNext}
         title={disabled ? 'Switch to "Year" mode to enable' : 'Next year'}
         aria-label="Next year"
@@ -568,7 +540,7 @@ function ErrorView({
 }: {
   mediaType: MediaTypeKey;
   mode:      ModeKey;
-  year:      number;
+  year:      number | null;
   decade:    Decade;
   message:   string;
   onRetry:   () => void;
@@ -598,7 +570,7 @@ function EmptyView({
 }: {
   mediaType: MediaTypeKey;
   mode:      ModeKey;
-  year:      number;
+  year:      number | null;
   decade:    Decade;
 }) {
   return (
@@ -613,12 +585,12 @@ function EmptyView({
 function failureLabel(
   mediaType: MediaTypeKey,
   mode:      ModeKey,
-  year:      number,
+  year:      number | null,
   decade:    Decade,
 ): string {
   if (mediaType === 'movie') {
     return mode === 'year'
-      ? `Failed to load top movies for ${year}.`
+      ? `Failed to load top movies${year == null ? '' : ` for ${year}`}.`
       : 'Failed to load all-time top movies.';
   }
   return mode === 'decade'
@@ -629,12 +601,12 @@ function failureLabel(
 function emptyLabel(
   mediaType: MediaTypeKey,
   mode:      ModeKey,
-  year:      number,
+  year:      number | null,
   decade:    Decade,
 ): string {
   if (mediaType === 'movie') {
     return mode === 'year'
-      ? `No movies found for ${year}.`
+      ? `No movies found${year == null ? '' : ` for ${year}`}.`
       : 'No ranking data available.';
   }
   return mode === 'decade'

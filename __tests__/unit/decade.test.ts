@@ -5,9 +5,9 @@ import {
 } from '@/lib/decade';
 
 describe('SUPPORTED_DECADES', () => {
-  it('covers 1950s through 2020s in order (1940s excluded — no TMDB data)', () => {
+  it('covers the 1960s through the 2020s in order', () => {
     expect(SUPPORTED_DECADES).toEqual([
-      1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020,
+      1960, 1970, 1980, 1990, 2000, 2010, 2020,
     ]);
   });
 });
@@ -23,7 +23,7 @@ describe('isDecade', () => {
     expect(isDecade(1985)).toBe(false);
     expect(isDecade(2024)).toBe(false);
     expect(isDecade(1900)).toBe(false); // outside supported range
-    expect(isDecade(1940)).toBe(false); // explicitly dropped — no TMDB data
+    expect(isDecade(1950)).toBe(false); // too few series with enough votes
     expect(isDecade(2030)).toBe(false); // future, not yet supported
   });
 
