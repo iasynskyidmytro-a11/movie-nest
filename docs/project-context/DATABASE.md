@@ -125,7 +125,7 @@ these owners:
 
 | Entity | Owner |
 |---|---|
-| `MediaItem` | `lib/media-item-service.ts` (`getOrCreateMediaItem`, `enrichExistingMediaItem`, `refreshMediaItem` and the lazy cache loaders listed under "Shared catalog mutation rules") |
+| `MediaItem` | `lib/media-item-service.ts` (`getOrCreateMediaItem`, `enrichExistingMediaItem`, `refreshMediaItem`, `storeListedRating` and the lazy cache loaders listed under "Shared catalog mutation rules") |
 | `Person` / `PersonCredit` | `lib/person-cache.ts` (`refreshPersonCache`) and `lib/media-item-service.ts → syncPeopleCreditsForMediaItem`. Beside them `getOrCreateMediaItem` sets the mark `adult` on stored works, and `POST /api/people/import` writes `Person` ("Shared catalog mutation rules") |
 | `TopMovieRanking` | `lib/ranking-service.ts → buildYearSnapshot` (offline backfill / refresh scripts only - runtime endpoints read but never write) |
 | `MovieCollection` | `lib/movie-collection-service.ts → persistMovieCollection`, reached only through `getCollectionWithRefresh`; `expireCollection` in the same file moves the date that the TTL counts from, and nothing else. `hiddenReason` is set by hand in SQL; no code writes it |
@@ -219,6 +219,9 @@ title, and the mark `adult` ("Adult content"):
   The videos, the posters, the two main images, the votes and the mark
   `adult` may be unreadable without failing the refresh: what is stored of
   them stays, with the date that covers it ("Cache TTL policy").
+- `storeListedRating` - overwrites `tmdbRating` and `tmdbVoteCount`, always
+  both, with the numbers of a TMDb list; called by the ranking scripts alone
+  ("`TopMovieRanking`"). Touches nothing else and never moves `tmdbSyncedAt`.
 - `getPostersForMediaItem` / `getBackdropsForMediaItem` - write
   `postersJson` / `backdropsJson` and their `...SyncedAt` on a cache miss
   or a read past the TTL, and the list alone when they add fingerprints
@@ -307,11 +310,13 @@ gets the mark later is hidden, not deleted. The filter is always on; there is
 no setting for it. The rule is written in `lib/adult-content.ts`, and most reads of
 titles, people or parts of a franchise take their condition from there. Some write
 the same condition themselves, and a change of the rule has to reach them too: the
-local search (`lib/media-search.ts`), the top people (`lib/people-leaderboard.ts`,
-both queries), the filmography on the page of a person
-(`app/api/people/[id]/route.ts`), the marks of a library and its three bulk changes
-(`app/api/movies/route.ts`, `move/bulk`, `watchlist` and `watchlist/sync` beside it)
-and the checks of a single title (`getOrCreateMediaItem`, `isTitleHidden`).
+local search (`lib/media-search.ts`), the tops (`lib/ranking-service.ts`: the vote
+levels of the years, the places for the people leaderboard, the year that opens by
+itself), the top people (`lib/people-leaderboard.ts`, both queries), the filmography
+on the page of a person (`app/api/people/[id]/route.ts`), the marks of a library and
+its three bulk changes (`app/api/movies/route.ts`, `move/bulk`, `watchlist` and
+`watchlist/sync` beside it) and the checks of a single title (`getOrCreateMediaItem`,
+`isTitleHidden`).
 
 | Column | Says |
 |---|---|
@@ -606,27 +611,52 @@ release year AND the 1990s TV decade - so every read query names
 - **Lifecycle.** Rebuilt only offline (`buildYearSnapshot`): one
   `(year, sort, mediaType)` is replaced by `DELETE` + `INSERT` in a
   transaction. The delete names `mediaType`, so a TV rebuild never wipes
-  a movie snapshot of the same number. A rebuild that fails writes
-  nothing and the previous snapshot stays. The candidates come from TMDb
-  `/discover`: a revenue top keeps TMDb's order, a rating top is ordered
-  by a weighted rating (`rankByWeightedRating`).
+  a movie snapshot of the same number. The candidates come from TMDb
+  `/discover`. Who enters a rating top: `FEATURES.md` § 7.
+- **Only a whole top replaces the previous one**, by rating and by revenue
+  alike. A page that failed or cannot be read, and a title that could not be
+  loaded, stop the rebuild before it writes a row: a top without them would
+  look complete. A title that TMDb marks as adult or no longer has is an
+  answer, not a failure, and is left out. By rating the next of up to 100
+  candidates takes its place, so the top has fewer than 30 only when fewer can
+  be shown. By revenue there are 100 candidates for 100 places: each one left
+  out, also for a missing revenue, makes the top one place shorter.
+- **`rank` is the place of a revenue top only.** In a rating top the rows
+  say which titles were chosen for it; their order is worked out at every read
+  from `tmdbRating` and `tmdbVoteCount` of `MediaItem`, which a refresh of the
+  catalogue changes after the snapshot was built. The stored `rank` is the order
+  at the time of the build. `TOP_PLACES` (`lib/ranking-service.ts`) gives the
+  places of every top in SQL.
+- **A build of a rating top writes `MediaItem` too**: the rating and the
+  votes of its members from TMDb's list, in the same transaction
+  (`storeListedRating`). `tmdbSyncedAt` does not move, because the rest of
+  the title was not read.
 - **Rows without a `MediaItem`** are unreachable through the read path;
   the builder ingests every candidate before it inserts.
-- **Supported range.** Movies: the page offers years from `MIN_YEAR`
-  (1920, declared in both `components/top-movies/top-movies-explorer.tsx`
-  and `app/api/movies/top-by-year/route.ts`). Series: the decades of
-  `SUPPORTED_DECADES` (`lib/decade.ts`), 1950s to 2020s - the 1940s are
-  left out because TMDb has no series of that time above the vote floor.
+- **Supported range.** Movies: from `FIRST_MOVIE_YEAR`
+  (`lib/ranking-rules.ts`) - 1950 by rating, 1920 by revenue. Series: the
+  decades of `SUPPORTED_DECADES` (`lib/decade.ts`), 1960s to 2020s. The
+  builder refuses a rating top outside this range. An earlier period has too
+  few titles with enough votes for a top of its own.
+- **Sizes.** `PERIOD_TOP_SIZE`: up to 30 rows by rating, up to 100 by revenue.
 - **Refresh policy, movies.** Historical years (up to the year before
   last) are frozen and rebuilt only on demand: `npx tsx
-  scripts/backfill-top-movie-rankings.ts --start=YYYY --end=YYYY
-  --rebuild`. The current year is meant to be refreshed monthly
+  scripts/backfill-top-movie-rankings.ts --sort=rating --start=YYYY
+  --end=YYYY --rebuild`, with `--sort=revenue` for Top Grossing; without
+  `--sort` both are rebuilt. The current year is meant to be refreshed monthly
   (`npm run refresh:rankings`, recommended cron `0 3 1 * *`), the
   previous year once on January 1 (`--include-previous-year`,
   recommended cron `0 4 1 1 *`).
+- **The titles of the all-time tops by rating.** Those tops are read from
+  `MediaItem`, and the tops by year and by decade do not bring every title
+  there: a film from before 1950 has no top by rating at all. So the scripts
+  below also load the 200 best rated titles above the all-time floor
+  (`loadAllTimeTitles`): `backfill-top-movie-rankings.ts` in a run without
+  `--start`, `--end` and `--sort=revenue`, `backfill-tv-rankings.ts` in a run
+  without `--decade`, both with `--all-time` for that part alone.
 - **Refresh policy, series.** `npm run backfill:tv-rankings` rebuilds
-  every decade (`--decade=YYYY` for one) and can be repeated safely.
-  There is no schedule for it.
+  every decade (`--decade=YYYY` for one). It can be repeated safely. There is
+  no schedule for it.
 - **None of this is scheduled yet**: the scripts are run by hand.
 
 ### `TmdbSearchCache`

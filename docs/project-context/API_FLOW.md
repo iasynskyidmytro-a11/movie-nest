@@ -383,9 +383,16 @@ account (`lib/tmdb-request-limit.ts`):
   duplicates are removed by `(mediaType, tmdbId)`. When TMDb fails, the local
   hits are answered with `incomplete: true`; without one the search is a `502`,
   since an empty list would say that no such title exists.
-- **Rankings** take `limit` from a closed list (10 or 100 by year and by
-  decade; 10, 100 or 500 all-time); anything else is `400`. TMDb is never
-  asked. By year: a missing snapshot is an empty list. By decade: it is
+- **Rankings** take `limit` from a closed list (10, 30 or 100 by year and by
+  decade; 10, 100 or 500 all-time); anything else is `400`, and so is a period
+  without a top: a year before 1950 by rating or before 1920 by revenue, a
+  decade before the 1960s. A list is as long as its top, so 100 places by
+  rating in a year bring 30 at most. TMDb is never asked. By year
+  (`GET /api/movies/top-by-year`): without `year` the answer is the top of the
+  latest filled year (`FEATURES.md` § 7, "The year that opens by itself"), and
+  its `year` says which one that is; a `year` that is sent and is empty, no
+  four-digit number or out of range is `400`, never that default. A missing
+  snapshot is an empty list. By decade: it is
   `404`. All-time: an empty catalog is an empty list, not an error.
 - **A person** (`GET /api/people/[id]`): a row whose details were never
   fetched is refreshed before the answer; an aged one is served and

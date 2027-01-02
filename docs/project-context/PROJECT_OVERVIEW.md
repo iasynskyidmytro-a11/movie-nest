@@ -87,10 +87,11 @@ The Top pages do not depend on TMDb to answer a request.
 
 - **By year (movies) and by decade (series)** are materialized: an
   offline script collects the candidates from TMDb `/discover`, ingests
-  them through the catalog services and stores the order in
+  them through the catalog services and stores the titles of the top in
   `TopMovieRanking`. A request reads the snapshot, joins `MediaItem`
-  for the display fields and adds the caller's library status. The order
-  is the same on every request until the next rebuild.
+  for the display fields and adds the caller's library status. The titles
+  stay the same until the next rebuild; the order of a top by rating
+  follows the ratings in `MediaItem`.
 - **A missing snapshot.** The per-year route answers an empty list and
   logs it. The per-decade route answers `404`: there a missing snapshot
   is a gap in the backfill.

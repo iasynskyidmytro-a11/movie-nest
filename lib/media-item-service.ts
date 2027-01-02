@@ -440,6 +440,23 @@ export async function enrichExistingMediaItem(
   return 'updated';
 }
 
+/**
+ * Stores the rating and the votes that a list of TMDb has just told, for the
+ * builder of the tops: a rating top is shown in the order of these two numbers
+ * (lib/ranking-service.ts). Never moves tmdbSyncedAt, as above. Writes nothing
+ * when the title is not in the catalogue.
+ */
+export function storeListedRating(
+  tmdbId: number,
+  mediaType: MediaTypeKey,
+  { rating, votes }: { rating: number; votes: number },
+) {
+  return prisma.mediaItem.updateMany({
+    where: { tmdbId, mediaType },
+    data:  { tmdbRating: rating, tmdbVoteCount: votes },
+  });
+}
+
 // ─── When TMDb does not answer ────────────────────────────────────────────────
 // The rule of the four extras of a title below, once their time limit has passed.
 // A 404 is an answer: there is nothing. Any other failure - no connection, no

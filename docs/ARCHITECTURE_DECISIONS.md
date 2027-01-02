@@ -226,7 +226,7 @@ are computed from `MediaItem` on request.
 
 - A request does not wait for TMDb, and a TMDb outage does not take the
   Top page down.
-- The order of a top is the same on every request until the next
+- The titles of a top are the same on every request until the next
   rebuild; TMDb's own lists shift from day to day.
 - The TMDb requests of a rebuild happen in a window we choose.
 - An all-time top is one global order with nothing to key a snapshot
@@ -240,9 +240,42 @@ are computed from `MediaItem` on request.
   and logged: a new or a future year has none until it is built. A decade
   without a snapshot is `404` - a gap in the backfill, not something to
   cover up.
-- The table stores places only; the display fields come from a join
+- The table stores the titles of a top and their places; the display fields come from a join
   with `MediaItem` on `(tmdbId, mediaType)`, a soft reference with no
   foreign key. The builder ingests every title before it writes a place.
+
+## A rating top goes by TMDb's rating as it stands
+
+**Decision.** The tops by rating are sorted by TMDb's rating, then by the votes.
+A vote floor decides who enters. Nothing else changes a place: no weighting by
+votes, no comparison with the era of a film, no waiting time for a new one. The
+rule with its numbers: `FEATURES.md` § 7.
+
+**Why.**
+
+- **A list has to explain itself.** Under a weighted score a title with 9.0
+  stands below one with 8.1, next to both numbers, and no name of the list
+  cures that. The score shown as a number of its own gives a second rating to
+  explain, and one title has another score in every list.
+- **The floor does most of what the weighting was for.** A weighting guards
+  against a high rating from a few enthusiastic votes. A floor that follows the
+  year keeps such a title out of the years that have many well-known ones, in a
+  way that one sentence can tell.
+
+**Implications.**
+
+- A new film with enough votes may enter high and sink as its rating settles.
+  That is accepted.
+- **The floor of a year or a decade is checked when its top is built, the order is
+  worked out at every read.** A refresh of the catalogue changes a rating and the
+  votes after a snapshot was built, and a stored order would disagree with the
+  numbers beside it. The floor only chooses the members. A check of it at every read
+  would repeat the rule in each query and read the votes of all the years for one
+  list. The price is that a title whose votes have fallen since stays until the next
+  rebuild, and that after a change of the rule the old members stay until then.
+- **The same order exists twice**: in `RATING_ORDER` for the lists and in the SQL of
+  `TOP_PLACES` for the people leaderboard. They change together;
+  `rankings-postgres.test.ts` holds them to each other.
 
 ## Series tops reuse `TopMovieRanking`, by decade
 
@@ -256,8 +289,8 @@ apart by `mediaType`, and are grouped by **decade**: for a series row
   reader.
 - A long-running series belongs to one premiere year only, so tops by
   year would show it once and leave the following years without it.
-  Decades are how series are thought of ("80s sitcoms"), and eight
-  decades are easier to move through than ninety years.
+  Decades are how series are thought of ("80s sitcoms"), and a few
+  decades are easier to move through than sixty years.
 - One TMDb query covers a decade.
 
 **Implications.**

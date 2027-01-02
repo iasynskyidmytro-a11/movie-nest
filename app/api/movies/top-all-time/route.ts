@@ -18,8 +18,8 @@ import { noStore } from '@/lib/no-store';
 // /api/movies/top-by-year without the envelope's `year`; each item still
 // carries its own release year.
 
-// The sizes of /api/movies/top-by-year (Top 10 grid, Top 100 list) plus 500,
-// which the UI does not ask for. A continuous range would invite cache-key
+// Top 10 (the grid), Top 100 (the list) and 500, which the UI does not ask for.
+// A continuous range would invite cache-key
 // fragmentation and accidental large reads.
 const ALLOWED_LIMITS = new Set<number>([10, 100, 500]);
 const DEFAULT_LIMIT  = 100;

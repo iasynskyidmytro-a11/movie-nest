@@ -1,29 +1,34 @@
-// Builds TopMovieRanking snapshots for the TV decades (1950s-2020s); each
+// Builds TopMovieRanking snapshots for the TV decades (lib/decade.ts); each
 // snapshot is built atomically by buildYearSnapshot (lib/ranking-service.ts).
 // The table also stores TV rows (see the schema). For TV, `year` holds the
 // decade start (1980 = "1980s") and the only sort is rating: TMDB has no
-// revenue for series. Never touches UserMedia. The first run also ingests up to
-// ~800 TV titles into MediaItem (~2 TMDB calls per new title), so it is slow.
+// revenue for series. Never touches UserMedia.
+//
+// Then it loads the series of the all-time top that the catalogue does not hold
+// (loadAllTimeTitles): that top has no snapshot, it is read from MediaItem.
+// ~2 TMDB calls per new title.
 //
 // Usage:
 //   npx tsx scripts/backfill-tv-rankings.ts \
-//     [--decade=1990] [--resume] [--rebuild] [--dry-run]
-// --decade: one decade only; --resume: skip decades that already have a
-// snapshot; --rebuild: rebuild them anyway.
+//     [--decade=1990 | --all-time] [--resume] [--rebuild] [--dry-run]
+// --decade: one decade only; --all-time: only the series of the all-time top;
+// --resume: skip decades that already have a snapshot; --rebuild: rebuild them
+// anyway.
 
 import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import { buildYearSnapshot } from '../lib/ranking-service';
+import { buildYearSnapshot, loadAllTimeTitles } from '../lib/ranking-service';
 import { SUPPORTED_DECADES, isDecade, type Decade } from '../lib/decade';
 import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
 
 interface CliArgs {
-  decades: readonly Decade[]; // resolved selection (single or all)
+  decades: readonly Decade[]; // resolved selection (none, single or all)
+  allTime: boolean;
   resume:  boolean;
   rebuild: boolean;
   dryRun:  boolean;
@@ -32,16 +37,18 @@ interface CliArgs {
 function parseArgs(argv: string[]): CliArgs {
   const out: CliArgs = {
     decades: SUPPORTED_DECADES,
+    allTime: true,
     resume:  false,
     rebuild: false,
     dryRun:  false,
   };
 
+  let parts = 0;
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
       console.log(
         'Usage: npx tsx scripts/backfill-tv-rankings.ts ' +
-        '[--decade=1990] [--resume] [--rebuild] [--dry-run]\n\n' +
+        '[--decade=1990 | --all-time] [--resume] [--rebuild] [--dry-run]\n\n' +
         'Supported decades: ' + SUPPORTED_DECADES.join(', '),
       );
       process.exit(0);
@@ -54,6 +61,12 @@ function parseArgs(argv: string[]): CliArgs {
         );
       }
       out.decades = [v];
+      out.allTime = false;
+      parts++;
+    } else if (arg === '--all-time') {
+      out.decades = [];
+      out.allTime = true;
+      parts++;
     } else if (arg === '--resume') {
       out.resume = true;
     } else if (arg === '--rebuild') {
@@ -65,6 +78,9 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
+  if (parts > 1) {
+    throw new Error('Only one of --decade and --all-time, once');
+  }
   return out;
 }
 
@@ -95,10 +111,11 @@ interface Stats {
   skipped:   number; // resume-skipped (snapshot already existed)
   empty:     number; // TMDB returned no rows for the decade
   failed:    number;
+  notLoaded: number; // series of the all-time top that could not be loaded
 }
 
 function emptyStats(): Stats {
-  return { attempted: 0, inserted: 0, skipped: 0, empty: 0, failed: 0 };
+  return { attempted: 0, inserted: 0, skipped: 0, empty: 0, failed: 0, notLoaded: 0 };
 }
 
 async function processDecade(
@@ -119,7 +136,7 @@ async function processDecade(
   }
 
   if (args.dryRun) {
-    console.log(`[DRY RUN] ${decade}s → would fetch up to 5 pages (~100 candidates)`);
+    console.log(`[DRY RUN] ${decade}s → would fetch up to 5 pages`);
     stats.attempted++;
     return;
   }
@@ -141,13 +158,29 @@ async function processDecade(
     } else {
       console.log(
         `  ${decade}s → candidates=${result.candidates} ` +
-        `inserted=${result.inserted} failures=${result.catalogFailures}`,
+        `inserted=${result.inserted}`,
       );
       stats.inserted += result.inserted;
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[ERROR] ${decade}s failed: ${msg}`);
+    stats.failed++;
+  }
+}
+
+async function processAllTime(args: CliArgs, stats: Stats): Promise<void> {
+  console.log('Processing the series of the all-time top');
+  if (args.dryRun) {
+    console.log('[DRY RUN] all-time → would fetch up to 10 pages and load the series that are missing');
+    return;
+  }
+  try {
+    const result = await loadAllTimeTitles('tv');
+    console.log(`  all-time → listed=${result.listed} added=${result.added} failures=${result.catalogFailures}`);
+    stats.notLoaded += result.catalogFailures;
+  } catch (err) {
+    console.error(`[ERROR] all-time failed: ${err instanceof Error ? err.message : String(err)}`);
     stats.failed++;
   }
 }
@@ -161,7 +194,7 @@ async function main() {
   console.log('BACKFILL: top tv rankings');
   console.log('='.repeat(70));
   console.log(
-    `decades=${args.decades.join(',')}  ` +
+    `decades=${args.decades.join(',') || '-'}  all-time=${args.allTime}  ` +
     `resume=${args.resume}  rebuild=${args.rebuild}  dry-run=${args.dryRun}  ` +
     `throttle=${throttleMs}ms`,
   );
@@ -181,6 +214,7 @@ async function main() {
       await sleep(throttleMs);
     }
   }
+  if (args.allTime) await processAllTime(args, stats);
 
   console.log('');
   console.log('='.repeat(70));
@@ -192,9 +226,10 @@ async function main() {
   console.log(`Empty datasets:         ${stats.empty}`);
   console.log(`Skipped (resume):       ${stats.skipped}`);
   console.log(`Failed:                 ${stats.failed}`);
+  console.log(`Titles not loaded:      ${stats.notLoaded}`);
 
   await prisma.$disconnect();
-  process.exit(stats.failed > 0 ? 1 : 0);
+  process.exit(stats.failed + stats.notLoaded > 0 ? 1 : 0);
 }
 
 runTmdbInBackground(main).catch(async (e: unknown) => {

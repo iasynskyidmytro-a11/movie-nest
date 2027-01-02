@@ -55,7 +55,7 @@ already in the library:
 - **Bulk edit** - multi-select editing of the Watchlist and bulk moves
   between Nest and Planned, with keyboard navigation.
 - **Top** - all-time, per-year (movies) and per-decade (series) rankings, as
-  a Top 10 poster grid or a Top 100 list.
+  a Top 10 poster grid or the whole list.
 - **People** - search and browse actors and directors, with a filmography
   that shows what is already in your library.
 - **Franchises** - film series with your progress through each.

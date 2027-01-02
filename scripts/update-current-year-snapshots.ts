@@ -14,6 +14,7 @@ loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
 import { buildYearSnapshot, type RankingSort } from '../lib/ranking-service';
+import { FIRST_MOVIE_YEAR } from '../lib/ranking-rules';
 import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
@@ -55,22 +56,29 @@ function parseArgs(argv: string[]): CliArgs {
   return out;
 }
 
-async function refreshYear(year: number): Promise<void> {
+// How many snapshots failed: one that fails keeps its old rows and does not hold
+// up the others.
+async function refreshYear(year: number): Promise<number> {
   console.log('Refreshing ranking snapshots:', year);
 
+  let failed = 0;
   for (const sort of SORTS) {
-    const result = await buildYearSnapshot({ year, mediaType: 'movie', sort });
-    if (result.skipped) {
-      console.log(`  ${year} ${sort} → empty dataset (no rows written)`);
-    } else {
-      console.log(
-        `  ${year} ${sort} → candidates=${result.candidates} ` +
-        `inserted=${result.inserted} failures=${result.catalogFailures}`,
-      );
+    if (sort === 'rating' && year < FIRST_MOVIE_YEAR.rating) continue;
+    try {
+      const result = await buildYearSnapshot({ year, mediaType: 'movie', sort });
+      if (result.skipped) {
+        console.log(`  ${year} ${sort} → empty dataset (no rows written)`);
+      } else {
+        console.log(`  ${year} ${sort} → candidates=${result.candidates} inserted=${result.inserted}`);
+      }
+    } catch (err) {
+      console.error(`[ERROR] ${year} ${sort} failed: ${err instanceof Error ? err.message : String(err)}`);
+      failed++;
     }
   }
 
   console.log('Finished refreshing ranking snapshots:', year);
+  return failed;
 }
 
 async function main() {
@@ -81,13 +89,14 @@ async function main() {
     years.push(args.year - 1);
   }
 
+  let failed = 0;
   for (const year of years) {
-    await refreshYear(year);
+    failed += await refreshYear(year);
   }
 
-  console.log('Snapshots refreshed for year:', args.year);
+  console.log(`Snapshots refreshed for year: ${args.year}, failed: ${failed}`);
   await prisma.$disconnect();
-  process.exit(0);
+  process.exit(failed > 0 ? 1 : 0);
 }
 
 runTmdbInBackground(main).catch(async (e: unknown) => {

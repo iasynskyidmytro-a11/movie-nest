@@ -10,12 +10,14 @@ import type {
 
 // Mode determines what selector accompanies the rankings:
 //   - 'all-time' — no selector (works for both movie + tv)
-//   - 'year'     — movies only; selector is `year` (1920..currentYear+5)
+//   - 'year'     — movies only; selector is `year` (from FIRST_MOVIE_YEAR on)
 //   - 'decade'   — tv only;     selector is `decade` (decade-start year, e.g. 1980)
 // Movie + decade and tv + year are invalid; the hook trusts the parent's
 // media-type-aware controls to send only valid pairs.
 export type ModeKey = 'year' | 'all-time' | 'decade';
-export type SizeKey = 10 | 100;
+// 10 - the poster grid; 30 or 100 - the whole top, as long as the rules let it be
+// (lib/ranking-rules.ts).
+export type SizeKey = 10 | 30 | 100;
 
 export type TopMoviesResponse = {
   // Optional envelope fields — present only on per-bucket endpoints
@@ -28,7 +30,7 @@ export type TopMoviesResponse = {
 export type UseTopMoviesArgs = {
   mediaType: MediaTypeKey;
   mode:      ModeKey;
-  year:      string;     // ignored when mode !== 'year'
+  year:      number | null;  // ignored when mode !== 'year'; null - the server opens the latest filled one
   decade:    number;     // ignored when mode !== 'decade'
   sort:      SortKey;
   size:      SizeKey;
@@ -39,6 +41,8 @@ export const UNAUTHENTICATED = 'UNAUTHENTICATED';
 
 export type UseTopMoviesResult = {
   items:     TopMovieItem[];
+  /** The year of the list, when it is the top of one. */
+  listYear:  number | null;
   loading:   boolean;
   error:     string | null;
   retry:     () => void;
@@ -58,6 +62,7 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   const { mediaType, mode, year, decade, sort, size } = args;
 
   const [items, setItems] = useState<TopMovieItem[]>([]);
+  const [listYear, setListYear] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Bumping reloadKey re-runs the fetch effect — used by retry().
@@ -66,14 +71,19 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   const cacheRef = useRef<Map<string, TopMoviesResponse>>(new Map());
 
   useEffect(() => {
+    function show(data: TopMoviesResponse) {
+      setItems(data.items ?? []);
+      setListYear(data.year == null ? null : Number(data.year));
+    }
+
     const selector =
-      mode === 'year'   ? year
+      mode === 'year'   ? String(year)
       : mode === 'decade' ? String(decade)
       : 'all';
     const cacheKey = `${mediaType}-${mode}-${selector}-${sort}-${size}`;
     const cached = cacheRef.current.get(cacheKey);
     if (cached) {
-      setItems(cached.items);
+      show(cached);
       setLoading(false);
       setError(null);
       return;
@@ -100,13 +110,14 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
       .then((data) => {
         if (cancelled) return;
         cacheRef.current.set(cacheKey, data);
-        setItems(data.items ?? []);
+        show(data);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         console.error('Top list failed:', err);
         setError(refusal ?? 'Please try again.');
         setItems([]);
+        setListYear(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -124,7 +135,7 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   // No status mirroring into the cache: per-card status comes from the
   // app-wide MediaStatusStore (useTopMovieStoreStatus). The cached DTOs'
   // status fields are only the per-card fallback.
-  return { items, loading, error, retry };
+  return { items, listYear, loading, error, retry };
 }
 
 // Branches on (mediaType, mode) to pick the right endpoint. Sort is included
@@ -136,7 +147,7 @@ function buildUrl(args: UseTopMoviesArgs): string {
 
   if (mediaType === 'movie') {
     if (mode === 'year') {
-      return `/api/movies/top-by-year?year=${encodeURIComponent(year)}&sort=${sort}&limit=${size}`;
+      return `/api/movies/top-by-year?${year == null ? '' : `year=${year}&`}sort=${sort}&limit=${size}`;
     }
     // mode === 'all-time' (decade is invalid for movies; UI prevents this)
     return `/api/movies/top-all-time?sort=${sort}&limit=${size}`;

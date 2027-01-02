@@ -384,8 +384,9 @@ the Top 100 pane and in the DeepDive window.
 - **Chips**: Trailer shows when the title has a YouTube trailer and
   plays it in a dialog on the page. IMDb shows when the title has a
   well-formed IMDb id and opens IMDb in a new tab. **Top 10 of ...**
-  opens the DeepDive window on the top of the title's year (movies) or
-  decade (series; only for the decades the tops cover). **Franchise**:
+  opens the DeepDive window on the top by rating of the title's year (movies)
+  or decade (series), and shows only where there is one: movies from 1950,
+  series of the decades the tops cover. **Franchise**:
   § 9. **More like this** opens TMDb's recommendations for the title,
   each with the user's library status.
 - **Actions of a library row**: Add to / Remove from Watchlist, Move to
@@ -481,20 +482,25 @@ links are listed.
 and the size.
 
 - **Mode**: All-Time, or **Year** for movies / **Decade** for series.
-  The year or decade picker shows only in that mode. Years start at
-  1920; decades run from the 1950s to the 2020s.
+  The year or decade picker shows only in that mode. Years start at 1950
+  by rating and at 1920 by revenue; decades run from the 1960s to the
+  2020s.
 - **Sort**: Rating or Revenue, for movies only - TMDb has no revenue for
   series, so the switch is hidden there. A `(?)` explains how the lists
   are built.
-- **Size**: Top 10 is a mosaic of ten tiles that fills the screen - the
-  higher the place, the bigger the tile; places 1-3 carry a wreath in
-  gold, silver and bronze. Top 100 looks like `/nest`: a list of all
-  hundred places on the left (no pages, no search, no bulk edit), the
-  open title's details on the right, with Planned / Nest buttons instead
-  of Watchlist / Move / Delete and without a choice of poster or
-  background. A row is tinted when its title is in Nest or Planned.
+- **Size**: Top 10, or the whole top. The whole top has up to 30 places
+  by rating in a year or a decade (Top 30), and up to 100 in every other
+  list (Top 100). They are a maximum: a top with fewer titles above its
+  vote floor is shorter and is not filled up.
+- Top 10 is a mosaic of ten tiles that fills the screen - the higher the
+  place, the bigger the tile; places 1-3 carry a wreath in gold, silver
+  and bronze. The whole top ("the Top 100" in the other sections) looks like `/nest`: a list of all its places
+  on the left (no pages, no search, no bulk edit), the open title's
+  details on the right, with Planned / Nest buttons instead of Watchlist /
+  Move / Delete and without a choice of poster or background. A row is
+  tinted when its title is in Nest or Planned.
 - A tile of the Top 10 opens the title in the DeepDive window; a row of
-  the Top 100 opens it in the pane (the first place is open until a row
+  the whole top opens it in the pane (the first place is open until a row
   is chosen; arrow keys move through the list). Until the details have
   arrived, or if they fail, the pane shows the row's own data and the
   next open tries again.
@@ -507,41 +513,51 @@ Rules:
   (`sessionStorage`, `topMovies:state`); a first visit shows movies,
   All-Time, by revenue, Top 10.
 - **No invalid combination reaches the address.** Switching to Series
-  turns Year into Decade and Revenue into Rating, and back.
-- **Rating tops are ordered by a weighted rating**:
-  `WR = v/(v+m)·R + m/(v+m)·C`, where R is the title's TMDb average, v
-  its votes counted up to 10,000, C the mean rating of the pool and m the
-  median votes in it. A title with few votes is pulled towards the
-  pool's mean, so a new title rated by a few hundred fans cannot lead; C
-  and m come from the pool, so one rule fits a 1950s decade and a recent
-  year. The cap keeps the tops about quality: past 10,000 votes more
-  votes give no edge. Ties: more votes first. This is the rule of the
-  tops by year and by decade and of the all-time series top.
-- **The all-time movie top weighs a film against its own era.** One bar
-  for the whole pool fails there: low enough for the classics, which
-  have a fraction of a recent film's votes on TMDb, it lets a release of
-  this year lead on its first enthusiastic votes. So a film's votes are
-  compared with the level of its release year - the votes of the 20th
-  most-voted film of that year in the catalog, taken as the median over
-  two years on each side and never lower than an earlier year's level,
-  which holds the latest years, still gathering votes, to the level of
-  settled ones. A year with too few films in it and around it for a
-  level of its own takes the level reached before it; a film released
-  before the first year with a level is weighed as one at four times its
-  level. With r = votes / level, counted up to 4, the score is
-  `C + r/(r+1)·(R - C)`: a film at its level keeps half of its distance
-  from the pool's mean, a film at four times the level keeps four
-  fifths, and more votes give no further edge. Ties: more votes first.
-- **Vote floors** are the entry bar: per year 100 votes for movies, per
-  decade 200 for series; all-time 5,000 for movies and 1,000 for series.
-  With a higher floor older years have almost nothing to rank and the
-  classics are missing.
-- **Revenue tops** keep TMDb's revenue order and have no floor, so a
-  rating top is usually shorter than the revenue top of the same year.
-- Changing the weighting of the tops by year or by decade needs the
-  rating snapshots rebuilt (`DATABASE.md`, "`TopMovieRanking`"); their
-  places also feed the people leaderboard (§ 8). The all-time tops are
-  computed on request: nothing is rebuilt for them and the leaderboard
+  turns Year into Decade and Revenue into Rating, and back. In an address
+  a year before the first one of the list opens that first year, a future
+  one the current year, whose top may still be empty, and a year that is
+  not a number the one that opens by itself. A decade without a top opens
+  the 2020s, and the size of another list the whole top.
+- **The year that opens by itself** is the latest one whose top shows at
+  least 10 films, up to the current year, because a year that has just
+  begun has almost none. It is worked out for each sort apart: a top by
+  revenue fills sooner than one by rating. Every year up to the current one
+  can be chosen by hand, and only a chosen year is remembered. The list and
+  its year come in one answer, so the picker is empty until then; when that
+  answer fails, the page stays usable and the picker starts from the current
+  year.
+- **A rating top goes by TMDb's rating as it stands**, with no correction
+  for age, popularity or the number of votes: the place follows from the
+  number shown beside the title. Equal ratings: more votes first. The
+  rating is compared in full, so of two titles shown with 8.3 the one with
+  8.34 stands higher.
+- **The vote floor is the only condition of entry**, and a new title that
+  passes it takes the place its rating gives:
+
+  | Top by rating | Votes needed |
+  |---|---|
+  | Movies, All-Time | 5,000 |
+  | Movies of a year | a tenth of the level of the year, at least 100 |
+  | Series, All-Time | 1,000 |
+  | Series of a decade | 200 up to the 1980s, 1,000 from the 1990s |
+
+  One number for every year does not work: TMDb's audience gives a film of
+  the 1950s a fraction of a recent film's votes, so it leaves the old years
+  empty or lets a film with a hundred enthusiastic votes lead a recent one.
+  The **level of a year** is the number of votes of its 20th most-voted
+  film in the catalog, as the median over two years on each side, and never
+  lower than an earlier year's: the films of the latest years are still
+  gathering votes.
+- **A top of a year or a decade checks the votes when it is built**: its
+  snapshot holds the titles that were chosen. Their order comes from the
+  catalog each time, so it always agrees with the ratings on the screen, and
+  the places behind the people leaderboard (§ 8) are the same ones. A title
+  whose votes have fallen since stays until the next rebuild. An all-time top
+  has no snapshot and checks the votes on every request.
+- **Revenue tops** keep TMDb's revenue order and have no floor.
+- A change of a floor or of the size of a top by year or by decade needs the
+  snapshots rebuilt (`DATABASE.md`, "`TopMovieRanking`"). The all-time tops
+  are computed on request: nothing is rebuilt for them, and the leaderboard
   does not read them.
 - The tops come from the local catalog alone. A year whose top is not built
   yet, a new or a future one, shows "No movies found for ...", on the page
@@ -550,8 +566,13 @@ Rules:
 ## 8. People
 
 1. `/people` opens on a leaderboard: Top Directors and Top Actors, by
-   the places their films hold in the tops (a first place gives 100
-   points, the hundredth gives 1).
+   the places their titles hold in the tops by year and by decade (a first
+   place gives 100 points, the hundredth gives 1). In a top by rating the
+   places are those that `/top-movies` shows, and a title that is hidden or
+   gone from TMDb has none. In a top by revenue they are the places of its
+   last rebuild: when a film has been hidden or removed from TMDb since,
+   `/top-movies` moves the films below it up, and here they keep their places.
+   A film removed from TMDb goes on giving its points, a hidden one gives none.
 2. Typing a name searches the people already in the catalog first -
    diacritics do not matter - and TMDb when the catalog has nobody.
 3. A person found only on TMDb is stored when selected.

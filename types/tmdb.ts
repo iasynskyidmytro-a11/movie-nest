@@ -11,11 +11,14 @@
 // (`readTrailer`); a list of images or videos that is asked for on its own, for
 // its id as well. Of the site's search for titles (`lib/media-search.ts`) and for
 // people (`lib/people-search.ts`), of the recommendations and of where to watch only
-// that the list, or the object with the regions, is there. The marks `adult` count
-// only as a boolean (`lib/adult-content.ts`). Nothing else is checked.
+// that the list, or the object with the regions, is there. Of the lists that the tops
+// are built from, the entries and the number of pages (`lib/ranking-service.ts`). The
+// marks `adult` count only as a boolean (`lib/adult-content.ts`). Nothing else is
+// checked.
 
 export interface TmdbList<T> {
-  results?: T[];
+  results?:     T[];
+  total_pages?: number;
 }
 
 // An entry of a search, trending, discover or recommendations list. A movie

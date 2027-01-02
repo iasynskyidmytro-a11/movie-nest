@@ -404,6 +404,13 @@ set**:
   deleted on TMDb. Run it when
   `lib/franchises-service.ts`, `lib/adult-content.ts`, the `MovieCollection` or the
   `UserMovieCollection` model changes;
+- `__tests__/postgres/rankings-postgres.test.ts` - the tops: the order of a
+  rating top and the same places behind the people leaderboard, also after the
+  numbers have changed, the stored places of a revenue top, the year that opens by
+  itself, the vote floor of a year that is built, and a rebuild that replaces one
+  top and no other, or nothing when a title fails. Run it when
+  `lib/ranking-service.ts`, `lib/people-leaderboard.ts`, `storeListedRating` or the
+  `TopMovieRanking` model changes;
 - `__tests__/postgres/search-postgres.test.ts` - the search in the
   catalogue: ANALYZE of `MediaItem` with an empty `search_path`, as the
   automatic one runs, accents, typing errors, an adult title. Run it when
@@ -473,8 +480,8 @@ docker rm -f movienest-test-pg
 nothing is left after `docker rm`. The run takes about two minutes -
 the registry's and the limiter's files a little under a minute each,
 because several of their tests wait out a time limit on purpose (3
-seconds for the registry, 2 for the limiter); the other nine a few
-seconds together. The files must not run at the same time: one would
+seconds for the registry, 2 for the limiter); the other eleven a
+few seconds together. The files must not run at the same time: one would
 delete test users another is still using.
 
 A route in these newer files is called with a real session:
