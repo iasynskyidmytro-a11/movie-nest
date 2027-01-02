@@ -10,7 +10,7 @@ import {
   type TopByYearResponse,
   type SortKey,
 } from '@/components/top-movies/top-movie-card';
-import { TopMoviesTabs } from '@/components/top-movies/top-movies-tabs';
+import { TopSortSelect } from '@/components/top-movies/top-sort-select';
 
 // Body of the DeepDive ranking entries (`topByYear` | `topByDecade`).
 // DeepDiveModal owns the Dialog shell and the fetch; this renders the
@@ -20,7 +20,7 @@ import { TopMoviesTabs } from '@/components/top-movies/top-movies-tabs';
 // `useTopMovieStoreStatus`, so a status event re-renders only that card.
 // Catalog data (order, titles, posters) comes from `data`.
 //
-// The sort tab (movies only) lives on the entry: a click calls
+// The chosen sort (movies only) lives on the entry: a choice calls
 // `replaceCurrent` with the new sort and cleared resolvedData, so
 // DeepDiveModal refetches and the choice survives Back.
 
@@ -44,7 +44,7 @@ export function DeepDiveRankingContent({ entry, data }: DeepDiveRankingContentPr
   const items = useMemo<TopMovieItem[]>(() => data.items ?? [], [data.items]);
 
   // Replaces the current entry in place (new sort, cleared resolvedData),
-  // so DeepDiveModal refetches; tab clicks do not belong in Back history.
+  // so DeepDiveModal refetches; such a choice does not belong in Back history.
   function handleSortChange(nextSort: SortKey) {
     if (entry.kind !== 'topByYear' || entry.sort === nextSort) return;
     replaceCurrent(function flipSort(e) {
@@ -67,7 +67,7 @@ export function DeepDiveRankingContent({ entry, data }: DeepDiveRankingContentPr
           {headerLabel}
         </h2>
         {!isTv && (
-          <TopMoviesTabs sort={sort} onChange={handleSortChange} className="mt-4" />
+          <TopSortSelect mediaType="movie" sort={sort} onChange={handleSortChange} className="mt-4" />
         )}
       </div>
 

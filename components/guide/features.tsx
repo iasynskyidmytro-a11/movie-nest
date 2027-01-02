@@ -141,14 +141,14 @@ function Top() {
                     <SectionHead
                         id="tops"
                         where="Top in the menu"
-                        lead="Explore top-rated movies and series, and the highest-grossing movies, across different release periods."
+                        lead="Explore the top-rated and most-voted movies and series, and the movies that earned the most, across different release periods."
                     />
                 }
                 visual={
                     <>
                         <div
                             role="img"
-                            aria-label="The bar of the Top page - Movies or Series, Top Rated or Top Grossing, All-Time or Year, Top 10 or Top 100 - and the first two places of the ten top grossing movies"
+                            aria-label="The bar of the Top page - Movies or Series, the ranking, All-Time or Year, Top 10 or Top 100 - and the first two places of the ten top grossing movies"
                             className={SHOT}
                         >
                             {/* Control by control, so that the bar wraps as in the app. */}
@@ -168,13 +168,16 @@ function Top() {
             >
                 <Items>
                     <Item title="What is ranked">
-                        Browse all-time rankings, movie rankings by year (from 1920), or series rankings by decade (from the 1950s).
+                        Browse all-time rankings, movie rankings by year (from 1950, Top Grossing from 1920), or series rankings by decade (from the 1960s).
                     </Item>
-                    <Item title="Top Rated and Top Grossing">
-                        Top Rated weights ratings by vote count and excludes titles with too few votes, so rankings may contain fewer than 100 titles. Top Grossing ranks movies by box office revenue.
+                    <Item title="Top Rated and Most Voted">
+                        Top Rated goes by the TMDB rating and excludes titles with too few votes. Most Voted goes by the number of votes, whatever the rating is.
                     </Item>
-                    <Item title="Top 10 and Top 100">
-                        Top 10 displays a poster wall. Top 100 displays a list alongside title details. Titles already in your library are marked.
+                    <Item title="Top Grossing, Top Profit and Top ROI">
+                        For movies only. They go by box office revenue, by revenue minus budget, and by that difference as a percentage of the budget. Marketing and the share of the cinemas are not counted, so this is not the profit of the studio.
+                    </Item>
+                    <Item title="Top 10 and the full list">
+                        Top 10 displays a poster wall. The full list displays up to 100 all-time titles, or up to 30 of a year or decade, alongside title details. Titles already in your library are marked.
                     </Item>
                     <Item title="Sharing a list">Your ranking options are included in the URL. Copy the link to share the same ranking.</Item>
                 </Items>

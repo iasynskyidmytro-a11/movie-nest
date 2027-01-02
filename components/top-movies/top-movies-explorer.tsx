@@ -25,7 +25,7 @@ import {
   type TopMovieItem,
   type SortKey,
 } from '@/components/top-movies/top-movie-card';
-import { TopMoviesTabs } from '@/components/top-movies/top-movies-tabs';
+import { TopSortSelect } from '@/components/top-movies/top-sort-select';
 import { TOP_PANE_HEIGHT, TopMoviesList, topItemKey } from '@/components/top-movies/top-movies-list';
 import { TopMovieDetailsPane } from '@/components/top-movies/top-movie-details-pane';
 import { LIST_COLUMNS } from '@/lib/list-styles';
@@ -34,7 +34,7 @@ import { TopMoviesMosaic } from '@/components/top-movies/top-movies-mosaic';
 import { MediaTypeToggle } from '@/components/top-movies/media-type-toggle';
 import { DecadePicker } from '@/components/top-movies/decade-picker';
 import { isDecade, type Decade } from '@/lib/decade';
-import { ALL_TIME_TOP_SIZE, FIRST_MOVIE_YEAR, PERIOD_TOP_SIZE } from '@/lib/ranking-rules';
+import { ALL_TIME_TOP_SIZE, FIRST_MOVIE_YEAR, isSortOf, PERIOD_TOP_SIZE } from '@/lib/ranking-rules';
 import type { MediaTypeKey } from '@/lib/media-item-service';
 import { useDeepDive } from '@/contexts/deep-dive-context';
 import { useMediaStatusStore } from '@/contexts/media-status-context';
@@ -46,8 +46,8 @@ const DEFAULT_DECADE: Decade = 2020;
 const STORAGE_KEY = 'topMovies:state';
 
 // ─── (mediaType, mode, sort) compatibility ────────────────────────────────────
-// Movies: mode ∈ {all-time, year}; sort ∈ {rating, revenue}
-// TV:     mode ∈ {all-time, decade}; sort='rating' only
+// Movies: mode ∈ {all-time, year}; TV: mode ∈ {all-time, decade}; the sorts of
+// both: SORTS_OF (lib/ranking-rules.ts).
 // URL / sessionStorage params are normalized on read, so a stale link like
 // `?mediaType=tv&mode=year&sort=revenue` lands on a valid state.
 function normalizeMode(mediaType: MediaTypeKey, mode: string | null): ModeKey {
@@ -59,9 +59,8 @@ function normalizeMode(mediaType: MediaTypeKey, mode: string | null): ModeKey {
 }
 
 function normalizeSort(mediaType: MediaTypeKey, sort: string | null): SortKey {
-  if (mediaType === 'tv') return 'rating';
-  // mediaType === 'movie' — accept either valid value, default revenue.
-  return sort === 'rating' ? 'rating' : 'revenue';
+  if (isSortOf(mediaType, sort)) return sort;
+  return mediaType === 'tv' ? 'rating' : 'revenue';
 }
 
 function normalizeYear(raw: string | null, sort: SortKey): number | null {
@@ -72,12 +71,12 @@ function normalizeYear(raw: string | null, sort: SortKey): number | null {
 
 // The length of a whole top differs, so any size but 10 means the whole one: a
 // link with `size=100` opens the Top 30 of a year.
-function wholeTop(mode: ModeKey, sort: SortKey): SizeKey {
-  return mode === 'all-time' ? ALL_TIME_TOP_SIZE : PERIOD_TOP_SIZE[sort];
+function wholeTop(mode: ModeKey): SizeKey {
+  return mode === 'all-time' ? ALL_TIME_TOP_SIZE : PERIOD_TOP_SIZE;
 }
 
-function normalizeSize(raw: string | null, mode: ModeKey, sort: SortKey): SizeKey {
-  return raw === '30' || raw === '100' ? wholeTop(mode, sort) : 10;
+function normalizeSize(raw: string | null, mode: ModeKey): SizeKey {
+  return raw === '30' || raw === '100' ? wholeTop(mode) : 10;
 }
 
 type TopState = {
@@ -102,7 +101,7 @@ function readState(params: Pick<URLSearchParams, 'get'>): TopState {
     sort,
     year:   normalizeYear(params.get('year'), sort),
     decade: isDecade(decade) ? decade : DEFAULT_DECADE,
-    size:   normalizeSize(params.get('size'), mode, sort),
+    size:   normalizeSize(params.get('size'), mode),
   };
 }
 
@@ -138,8 +137,8 @@ function TopMoviesExplorerContent() {
   const { mediaType, mode, year: chosenYear, decade, sort, size } = readState(searchParams);
 
   // Writes some params and replaces the URL. What the change makes invalid is
-  // put right with it: tv+revenue, a year before the first one of Top Rated, the
-  // size of another top.
+  // put right with it: tv+revenue, a year before the first one of the chosen top,
+  // the size of another top.
   function setQueryParams(next: Partial<TopState>) {
     const params = new URLSearchParams(searchParams.toString());
     for (const key of STATE_KEYS) {
@@ -269,12 +268,11 @@ function TopMoviesExplorerContent() {
             mediaType={mediaType}
             onChange={(m) => setQueryParams({ mediaType: m })}
           />
-          {isMovie && (
-            <TopMoviesTabs
-              sort={sort}
-              onChange={(s) => setQueryParams({ sort: s })}
-            />
-          )}
+          <TopSortSelect
+            mediaType={mediaType}
+            sort={sort}
+            onChange={(s) => setQueryParams({ sort: s })}
+          />
           <ModeToggle
             mediaType={mediaType}
             mode={mode}
@@ -297,7 +295,7 @@ function TopMoviesExplorerContent() {
           <div className="ml-auto">
             <SizeToggle
               size={size}
-              whole={wholeTop(mode, sort)}
+              whole={wholeTop(mode)}
               onChange={(n) => setQueryParams({ size: n })}
             />
           </div>

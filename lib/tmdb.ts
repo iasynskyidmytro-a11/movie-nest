@@ -409,6 +409,8 @@ export async function discoverMoviesByYear(args: {
     params.set('vote_count.gte', String(args.voteCountGte));
   } else {
     params.set('sort_by', 'revenue.desc');
+    // Films that are still to come have invented revenues and would take places of the list.
+    params.set('primary_release_date.lte', new Date().toISOString().slice(0, 10));
   }
 
   return tmdbFetch(`/discover/movie?${params.toString()}`);
@@ -442,19 +444,28 @@ export async function discoverTVByDecade(args: {
   return tmdbFetch(`/discover/tv?${params.toString()}`);
 }
 
-// The best rated movies or series of every year.
-export async function discoverAllTime({ mediaType, voteCountGte, page }: {
+// The most voted or the highest grossing titles of a release year (movies), of the
+// decade that starts with `year` (series) or, without a year, of all time.
+export async function discoverTitles({ mediaType, by, year, voteCountGte, page }: {
   mediaType:    'movie' | 'tv';
+  by:           'votes' | 'revenue';
+  year:         number | null;
   voteCountGte: number;
   page:         number;
 }): Promise<TmdbList<TmdbListItem>> {
   const params = new URLSearchParams({
-    sort_by:          'vote_average.desc',
+    sort_by:          by === 'votes' ? 'vote_count.desc' : 'revenue.desc',
     'vote_count.gte': String(voteCountGte),
     include_adult:    'false',
     language:         'en-US',
     page:             String(page),
   });
+  if (year != null && mediaType === 'movie') {
+    params.set('primary_release_year', String(year));
+  } else if (year != null) {
+    params.set('first_air_date.gte', `${year}-01-01`);
+    params.set('first_air_date.lte', `${year + 9}-12-31`);
+  }
 
   return tmdbFetch(`/discover/${mediaType}?${params.toString()}`);
 }

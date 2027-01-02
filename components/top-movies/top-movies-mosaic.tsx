@@ -5,7 +5,7 @@ import { ArrowRight, Bookmark, Film, Heart, Info, Loader2, Star } from 'lucide-r
 import { performLibraryAction } from '@/lib/library-actions';
 import { buildPosterUrl } from '@/lib/tmdb-image';
 import { LibraryBadge } from '@/components/ui/library-badge';
-import { formatRevenue } from './format-revenue';
+import { formatRankedBy } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
@@ -205,7 +205,7 @@ function MosaicTile({
     ? buildPosterUrl(item.backdropPath, size === 'hero' ? 'w1280' : 'w780')
     : undefined;
   const rating = item.voteAverage != null ? item.voteAverage.toFixed(1) : null;
-  const revenue = formatRevenue(item.revenue);
+  const rankedBy = formatRankedBy(sort, item);
   const votes = item.voteCount != null && item.voteCount > 0 ? votesFormat.format(item.voteCount) : null;
 
   const btn =
@@ -270,8 +270,8 @@ function MosaicTile({
           </h3>
           <p className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-white/85 ${size === 'hero' ? 'text-sm lg:text-base' : 'text-xs lg:text-sm'}`}>
             {item.year && <span className="tabular-nums">{item.year}</span>}
-            {sort === 'revenue' && revenue && (
-              <span className="font-bold tabular-nums text-emerald-300">{revenue}</span>
+            {rankedBy && (
+              <span className={`font-bold tabular-nums ${sort === 'votes' ? 'text-white' : 'text-emerald-300'}`}>{rankedBy}</span>
             )}
             {rating && (
               <span className="inline-flex items-center gap-0.5 font-bold tabular-nums text-indigo-300 dark:text-amber-300">

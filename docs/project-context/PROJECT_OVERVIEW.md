@@ -85,7 +85,8 @@ routes enforce the same origin (`lib/request-security.ts`,
 
 The Top pages do not depend on TMDb to answer a request.
 
-- **By year (movies) and by decade (series)** are materialized: an
+- **Top Rated and Top Grossing by year (movies) and Top Rated by decade
+  (series)** are materialized: an
   offline script collects the candidates from TMDb `/discover`, ingests
   them through the catalog services and stores the titles of the top in
   `TopMovieRanking`. A request reads the snapshot, joins `MediaItem`
@@ -95,11 +96,13 @@ The Top pages do not depend on TMDb to answer a request.
 - **A missing snapshot.** The per-year route answers an empty list and
   logs it. The per-decade route answers `404`: there a missing snapshot
   is a gap in the backfill.
-- **All-time lists** are not snapshots: they are computed from
-  `MediaItem` on every request.
-- **Rebuilding** is done by scripts (`npm run backfill:rankings`,
-  `backfill:tv-rankings`, `refresh:rankings`). Nothing schedules them
-  yet; lifecycle and refresh policy: `DATABASE.md`, "`TopMovieRanking`".
+- **All-time lists, and every list of Most Voted, Top Profit and Top ROI**, are
+  not snapshots: they are computed from `MediaItem` on every request.
+- **Filling** is done by scripts: `npm run load:ranking-titles` brings the titles
+  that the computed lists need into the catalog, `backfill:rankings`,
+  `backfill:tv-rankings` and `refresh:rankings` build the snapshots. Nothing
+  schedules them yet; lifecycle and refresh policy: `DATABASE.md`,
+  "`TopMovieRanking`".
 
 ## Request limits and mail
 

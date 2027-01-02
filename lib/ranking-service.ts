@@ -1,12 +1,14 @@
-// Offline ranking-snapshot builder and the only writer of TopMovieRanking, and
-// the reads of every top. The builder runs from maintenance scripts, never from
-// request handlers.
+// Offline ranking-snapshot builder and the only writer of TopMovieRanking, the
+// loader of the titles that the tops need, and the reads of every top. The builder
+// and the loader run from maintenance scripts, never from request handlers.
 //
 // Pipeline per (year, sort):
 //   1. fetch up to 5 TMDB discover pages (100 candidates): revenue in TMDB's
 //      order, rating by `byRating` above the vote floor of the period
-//   2. ensure each candidate's MediaItem exists / is enriched, until the top
-//      is full
+//   2. ensure each candidate's MediaItem exists / is up to date, until the top is
+//      full. A list of TMDB names candidates and no more: what the top asks for is
+//      checked for each of them, a member of the previous snapshot or not, before
+//      its title is stored and before the top is
 //   3. in one transaction: the fresh rating and votes of the members of a
 //      rating top, DELETE + INSERT into TopMovieRanking
 // A page or a title that could not be read stops it before 3: a top without them
@@ -20,35 +22,44 @@ import { AdultTitleError, isMarkedAdult, VISIBLE_TITLE } from '@/lib/adult-conte
 import { logError } from '@/lib/log-error';
 import { prisma } from '@/lib/prisma';
 import { isDecade } from '@/lib/decade';
-import { ALL_TIME_TOP_SIZE, DEFAULT_YEAR_MIN_TITLES, FIRST_MOVIE_YEAR, PERIOD_TOP_SIZE } from '@/lib/ranking-rules';
-import { discoverAllTime, discoverMoviesByYear, discoverTVByDecade, TmdbHttpError } from '@/lib/tmdb';
-import { hasVotes, readList, UnreadableTmdbAnswerError } from '@/lib/tmdb-answer';
+import {
+  ALL_TIME_TOP_SIZE,
+  DEFAULT_YEAR_MIN_TITLES,
+  FIRST_MOVIE_YEAR,
+  isSortOf,
+  PERIOD_TOP_SIZE,
+  SORTS_OF,
+  STORED_TOP_SIZE,
+  type RankingSort,
+  type StoredSort,
+} from '@/lib/ranking-rules';
+import { discoverMoviesByYear, discoverTitles, discoverTVByDecade, getMovieDetails, TmdbHttpError } from '@/lib/tmdb';
+import { assertAnswerIsFor, hasVotes, readList, UnreadableTmdbAnswerError } from '@/lib/tmdb-answer';
 import {
   getOrCreateMediaItem,
   enrichExistingMediaItem,
+  refreshMediaItem,
   storeListedRating,
   type LibraryStatus,
   type MediaTypeKey,
 } from '@/lib/media-item-service';
-import type { TmdbList, TmdbListItem } from '@/types/tmdb';
+import type { TmdbList, TmdbListItem, TmdbMovieDetails } from '@/types/tmdb';
 
-export type RankingSort = 'rating' | 'revenue';
-
-// TV supports 'rating' only - TMDB has no revenue data for series. Checked at
-// every public entry point, so a bad combination throws instead of returning
-// a confusing empty result.
+// Checked at every public entry point, so a bad combination throws instead of
+// returning a confusing empty result.
 function assertSortCompatibleWithMediaType(
   mediaType: MediaTypeKey,
   sort:      RankingSort,
 ): void {
-  if (mediaType === 'tv' && sort !== 'rating') {
+  if (!isSortOf(mediaType, sort)) {
     throw new Error(
-      `Invalid (mediaType, sort) - got tv/${sort}, only 'rating' is supported for TV`,
+      `Invalid (mediaType, sort) - got ${mediaType}/${sort}, only ${SORTS_OF[mediaType].join(', ')} are supported`,
     );
   }
 }
 
-const MAX_PAGES = 5;   // 5 × 20 = 100 candidates
+const PAGE_SIZE = 20;
+const MAX_PAGES = 5;   // 100 candidates
 
 // ─── The order of a rating top ────────────────────────────────────────────────
 // TMDB's rating as it stands, then the votes, then the id. No weighting: the
@@ -74,6 +85,8 @@ interface Candidate {
   /** What TMDB's list says now. */
   rating: number;
   votes:  number;
+  /** The release or the first air date, '' without one. */
+  date:   string;
 }
 
 function byRating(a: Candidate, b: Candidate): number {
@@ -219,25 +232,24 @@ function isReadableRating(entry: TmdbListItem | null | undefined): entry is Tmdb
   return entry != null && isReadableTitle(entry) && (isMarkedAdult(entry) || hasVotes(entry));
 }
 
-// A list of TMDB, `maxPages` long at most, without its adult titles. It is the
-// whole list or an error: a page that failed, an entry that cannot be read or a
-// page that is empty before the last one would otherwise pass for a shorter list.
-// lib/tmdb.ts has already retried a failed page, and another round here would
-// multiply its time limit.
+// A list of TMDB, page by page, without its adult titles. Every page is whole or an
+// error: a page that failed, an entry that cannot be read or a page that is empty
+// before the last one would otherwise pass for a shorter list. lib/tmdb.ts has
+// already retried a failed page, and another round here would multiply its time
+// limit.
 //
 // The end is the page that TMDB calls the last one, not the first short page: a
 // short one may have more behind it.
-async function readDiscoverList(
+async function* readDiscoverPages(
   what:       string,
-  maxPages:   number,
   isReadable: typeof isReadableTitle,
   fetchPage:  (page: number) => Promise<TmdbList<TmdbListItem>>,
-): Promise<Candidate[]> {
+): AsyncGenerator<Candidate[]> {
   // By id: TMDB occasionally returns the same title on adjacent pages, and the
   // unique constraint on (year, sort, tmdbId, mediaType) would reject the whole
   // createMany batch.
-  const found = new Map<number, Candidate>();
-  for (let page = 1; page <= maxPages; page++) {
+  const seen = new Set<number>();
+  for (let page = 1; ; page++) {
     const answer   = await fetchPage(page);
     const results  = readList(`page ${page} of ${what}`, answer?.results, isReadable);
     const lastPage = answer.total_pages;
@@ -245,13 +257,25 @@ async function readDiscoverList(
     if (typeof lastPage !== 'number' || (results.length === 0 && lastPage >= Math.max(page, 2))) {
       throw new UnreadableTmdbAnswerError(`TMDb answer is incomplete: page ${page} of ${what}`);
     }
+    const found: Candidate[] = [];
     for (const r of results) {
-      if (isMarkedAdult(r) || found.has(r.id)) continue;
-      found.set(r.id, { tmdbId: r.id, rating: r.vote_average ?? 0, votes: r.vote_count ?? 0 });
+      if (isMarkedAdult(r) || seen.has(r.id)) continue;
+      seen.add(r.id);
+      found.push({ tmdbId: r.id, rating: r.vote_average ?? 0, votes: r.vote_count ?? 0, date: r.release_date ?? r.first_air_date ?? '' });
     }
-    if (page >= lastPage) break;
+    yield found;
+    if (page >= lastPage) return;
   }
-  return [...found.values()];
+}
+
+async function readCandidates(...args: Parameters<typeof readDiscoverPages>): Promise<Candidate[]> {
+  const found: Candidate[] = [];
+  let pages = 0;
+  for await (const page of readDiscoverPages(...args)) {
+    found.push(...page);
+    if (++pages === MAX_PAGES) break;
+  }
+  return found;
 }
 
 // `year` is the release year for movies; for tv it is the decade start
@@ -259,42 +283,77 @@ async function readDiscoverList(
 async function collectCandidates(
   year:      number,
   mediaType: MediaTypeKey,
-  sort:      RankingSort,
+  sort:      StoredSort,
 ): Promise<Candidate[]> {
   const what = `${mediaType}/${year} by ${sort}`;
   if (sort === 'revenue') {
-    return readDiscoverList(what, MAX_PAGES, isReadableTitle, (page) => discoverMoviesByYear({ year, sort, page }));
+    return readCandidates(what, isReadableTitle, (page) => discoverMoviesByYear({ year, sort, page }));
   }
   const voteFloor = mediaType === 'tv' ? decadeVoteFloor(year) : yearVoteFloor(year, await readMovieEraVoteLevels());
-  const listed = await readDiscoverList(what, MAX_PAGES, isReadableRating, (page) =>
+  const listed = await readCandidates(what, isReadableRating, (page) =>
     mediaType === 'tv'
       ? discoverTVByDecade({ decade: year, page, voteCountGte: voteFloor })
       : discoverMoviesByYear({ year, sort, page, voteCountGte: voteFloor }),
   );
-  return listed.filter((c) => c.votes >= voteFloor).sort(byRating);
+  const period = mediaType === 'tv' ? String(year).slice(0, 3) : `${year}-`;
+  return listed.filter((c) => c.votes >= voteFloor && c.date.startsWith(period)).sort(byRating);
 }
+
+// ─── What Top Grossing asks for ───────────────────────────────────────────────
+// A released film with a revenue, of the year or of all time. TMDB fills the list of a
+// year that has few of them with films without one. With no vote floor, the release date
+// is what keeps out invented records. Asked of TMDB's details before a film is stored;
+// of the catalogue before the top of a year is, and at every read of the all-time one.
+
+type GrossingPeriod = number | 'all time';
+
+function utcToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isGrossingFilm(period: GrossingPeriod, { revenue, release_date }: TmdbMovieDetails): boolean {
+  if (!revenue || revenue < 0 || !release_date || release_date > utcToday()) return false;
+  return period === 'all time' || release_date.startsWith(`${period}-`);
+}
+
+const grossingFilms = (year: number) => ({
+  revenue:     { gt: 0 },
+  releaseDate: { startsWith: `${year}-`, lte: utcToday() },
+}) satisfies Prisma.MediaItemWhereInput;
 
 // ─── MediaItem ensure pass ────────────────────────────────────────────────────
 // There is no foreign key (TopMovieRanking is a soft reference), but the read
 // path joins on (tmdbId, mediaType), so a missing MediaItem would show as a
 // hole. enrichExistingMediaItem fills empty fields and overwrites no populated
 // one except the mark `adult`.
+//
+// `grossingIn`: the period whose Top Grossing the film is for. Then a film that is not
+// one for it is not stored, and one that the catalogue holds is refreshed: a revenue
+// that TMDB has taken back would keep its place otherwise.
 //   - 'unavailable': TMDB has answered and there is no such title for us, because
-//     it is marked as adult or no longer exists (404). No failure: asking again
-//     gives the same;
+//     it is marked as adult, no longer exists (404) or is not for that top. No
+//     failure: asking again gives the same;
 //   - 'failed': not known.
 async function ensureCatalogRow(
-  tmdbId:    number,
-  mediaType: MediaTypeKey,
+  tmdbId:      number,
+  mediaType:   MediaTypeKey,
+  grossingIn?: GrossingPeriod,
 ): Promise<'ok' | 'unavailable' | 'failed'> {
   try {
     const existing = await prisma.mediaItem.findUnique({
       where: { tmdbId_mediaType: { tmdbId, mediaType } },
-      select: { id: true },
+      select: { tmdbSyncedAt: true },
     });
-    if (existing) {
+    if (existing && grossingIn != null) {
+      if (!isSyncedToday(existing)) await refreshMediaItem(tmdbId, mediaType);
+    } else if (existing) {
       await enrichExistingMediaItem(tmdbId, mediaType);
     } else {
+      if (grossingIn != null) {
+        const details = await getMovieDetails(tmdbId);
+        assertAnswerIsFor(mediaType, tmdbId, details);
+        if (!isGrossingFilm(grossingIn, details)) return 'unavailable';
+      }
       await getOrCreateMediaItem(tmdbId, mediaType);
     }
     return 'ok';
@@ -310,10 +369,10 @@ async function ensureCatalogRow(
 export interface BuildYearSnapshotResult {
   year:       number;
   mediaType:  MediaTypeKey;
-  sort:       RankingSort;
+  sort:       StoredSort;
   candidates: number;
   inserted:   number;
-  skipped:    boolean; // true when there was nothing to store and nothing was written
+  skipped:    boolean; // true when TMDB listed nothing and nothing was written
 }
 
 /** Throws for a period that has no rating top, so that no run brings back one that no page shows. */
@@ -329,16 +388,17 @@ function assertHasRatingTop(year: number, mediaType: MediaTypeKey): void {
  *
  *   - a page or a title that could not be read → throws, no ranking rows written
  *     (the existing snapshot stays)
- *   - empty TMDB response, or none of its titles can be shown → the same without
- *     an error
- *   - fewer titles than the top has places → inserts what was found
+ *   - empty TMDB response → the same without an error
+ *   - a title that does not meet what the top asks for (any more) → has no place;
+ *     its MediaItem stays
+ *   - fewer titles than the top has places, or none → inserts what was found
  *   - duplicate tmdbIds in TMDB response → deduplicated before insert
  *   - existing snapshot for (year, mediaType, sort) → atomically replaced
  */
 export async function buildYearSnapshot(args: {
   year:      number;
   mediaType: MediaTypeKey;
-  sort:      RankingSort;
+  sort:      StoredSort;
 }): Promise<BuildYearSnapshotResult> {
   const { year, mediaType, sort } = args;
   assertSortCompatibleWithMediaType(mediaType, sort);
@@ -346,18 +406,18 @@ export async function buildYearSnapshot(args: {
 
   const candidates = await collectCandidates(year, mediaType, sort);
 
-  const size = PERIOD_TOP_SIZE[sort];
+  const size = STORED_TOP_SIZE[sort];
   const members: Candidate[] = [];
   // A candidate that cannot be shown gives its place to the next one.
   for (let next = 0; next < candidates.length && members.length < size;) {
-    const batch = candidates.slice(next, next + size - members.length);
+    const batch = candidates.slice(next, next + Math.min(PAGE_SIZE, size - members.length));
     next += batch.length;
 
     // Sequential, to keep the TMDB call rate predictable.
     const usable: Candidate[] = [];
     let failed = 0;
     for (const candidate of batch) {
-      const outcome = await ensureCatalogRow(candidate.tmdbId, mediaType);
+      const outcome = await ensureCatalogRow(candidate.tmdbId, mediaType, sort === 'revenue' ? year : undefined);
       if (outcome === 'ok') usable.push(candidate);
       else if (outcome === 'failed') failed++;
     }
@@ -368,29 +428,25 @@ export async function buildYearSnapshot(args: {
     // Titles that are hidden or gone stay out: they are filtered when the
     // snapshot is read. Read after the pass above, which may have changed the
     // mark. One query for the batch; the order is kept.
-    //
-    // Revenue snapshots also drop titles with NULL/zero revenue: TMDB's
-    // sort_by=revenue.desc pads sparse early years with NULL-revenue rows, and a
-    // "Top Grossing" list of films without box-office data misleads.
     const shown = await prisma.mediaItem.findMany({
       where:  {
         tmdbId: { in: usable.map((c) => c.tmdbId) },
         mediaType,
         tmdbDeletedAt: null,
         ...VISIBLE_TITLE,
-        // `gt: 0` covers both NULL (excluded by SQL three-valued logic on
-        // strict comparison) and explicit 0, in a single predicate.
-        ...(sort === 'revenue' && { revenue: { gt: 0 } }),
+        ...(sort === 'revenue' && grossingFilms(year)),
       },
       select: { tmdbId: true },
     });
     const shownIds = new Set(shown.map((m) => m.tmdbId));
     members.push(...usable.filter((c) => shownIds.has(c.tmdbId)));
+    // The list goes by revenue: behind a whole batch without one there is none.
+    if (sort === 'revenue' && shownIds.size === 0) break;
   }
 
-  // No-op: don't wipe a previously-good snapshot just because this run came up
-  // empty (could be sparse window OR upstream outage; we can't distinguish).
-  if (members.length === 0) {
+  // An empty list does not wipe a snapshot: an outage can look like it. A list of
+  // titles that are all not for this top is an answer, and the top is empty then.
+  if (candidates.length === 0) {
     return { year, mediaType, sort, candidates: candidates.length, inserted: 0, skipped: true };
   }
 
@@ -437,6 +493,7 @@ const RANKING_MEDIA_SELECT = {
   tmdbRating:    true,
   tmdbVoteCount: true,
   overview:      true,
+  budget:        true,
   revenue:       true,
 } as const;
 
@@ -449,6 +506,7 @@ export interface RankingMediaItem {
   tmdbRating:    number | null;
   tmdbVoteCount: number | null;
   overview:      string | null;
+  budget:        bigint | null;
   revenue:       bigint | null;
 }
 
@@ -463,11 +521,76 @@ function numbered(mediaItems: readonly RankingMediaItem[]): RankingSnapshotEntry
   return mediaItems.map((m, idx) => ({ tmdbId: m.tmdbId, rank: idx + 1, mediaItem: m }));
 }
 
+// ─── The tops without a snapshot ──────────────────────────────────────────────
+// Who is in them and in what order follows from the numbers of the catalogue at
+// every read, so they need no rebuild. What they do need is that the catalogue holds
+// the titles: `loadRankingTitles`.
+//
+// A film without a budget or a revenue on TMDB has no place by profit and by ROI.
+
+type CatalogSort = Exclude<RankingSort, StoredSort>;
+
+const CATALOG_TOPS: Record<CatalogSort, { eligible: Prisma.Sql; order: Prisma.Sql }> = {
+  votes: {
+    eligible: Prisma.sql`TRUE`,
+    order:    Prisma.sql`"tmdbVoteCount" DESC, "tmdbRating" DESC NULLS LAST`,
+  },
+  profit: {
+    eligible: Prisma.sql`budget >= 100000 AND revenue > budget`,
+    order:    Prisma.sql`revenue - budget DESC`,
+  },
+  // A ratio multiplies an error of the budget, and the smallest budgets on TMDB are
+  // often in a wrong unit.
+  roi: {
+    eligible: Prisma.sql`budget >= 10000 AND revenue > budget`,
+    order:    Prisma.sql`(revenue - budget)::numeric / budget DESC`,
+  },
+};
+
+function isCatalogSort(sort: RankingSort): sort is CatalogSort {
+  return sort in CATALOG_TOPS;
+}
+
+// Keeps out the titles that hardly anybody has seen, among them records with an
+// invented revenue.
+const CATALOG_MIN_VOTES      = 100;
+const ROI_ALL_TIME_MIN_VOTES = 1000;
+
+/**
+ * `year`: as in TopMovieRanking - a release year or the start of a decade -, or null
+ * for all time. `among`: of these titles alone.
+ */
+async function readCatalogTop({ mediaType, sort, year, limit, among }: {
+  mediaType: MediaTypeKey;
+  sort:      CatalogSort;
+  year:      number | null;
+  limit:     number;
+  among?:    number[];
+}): Promise<RankingSnapshotEntry[]> {
+  const voteFloor = sort !== 'roi' ? CATALOG_MIN_VOTES
+    : year == null ? ROI_ALL_TIME_MIN_VOTES
+    : yearVoteFloor(year, await readMovieEraVoteLevels());
+  const period = year == null ? Prisma.empty : Prisma.sql`
+      AND substring("releaseDate" from '^[0-9]{4}')::int BETWEEN ${year} AND ${mediaType === 'tv' ? year + 9 : year}`;
+  const ofThese = among ? Prisma.sql`AND "tmdbId" = ANY(${among})` : Prisma.empty;
+  const { eligible, order } = CATALOG_TOPS[sort];
+
+  return numbered(await prisma.$queryRaw<RankingMediaItem[]>`
+    SELECT ${Prisma.raw(Object.keys(RANKING_MEDIA_SELECT).map((column) => `"${column}"`).join(', '))}
+    FROM "MediaItem"
+    WHERE "mediaType" = ${mediaType} AND NOT adult AND "tmdbDeletedAt" IS NULL
+      AND "tmdbVoteCount" >= ${voteFloor} AND ${eligible} ${period} ${ofThese}
+    ORDER BY ${order}, "tmdbId"
+    LIMIT ${limit}
+  `);
+}
+
 /**
  * The top of one year (movies) or decade (series) with its MediaItems.
  *
  *   - rating:  in RATING_ORDER, numbered 1..N
  *   - revenue: in the stored order, with the stored places
+ *   - the others: from the catalogue (`readCatalogTop`), never null
  *
  * Returns `null` when no snapshot exists, otherwise up to `limit` entries. A row
  * whose MediaItem is missing, hidden or gone from TMDB is dropped; in a revenue
@@ -481,6 +604,7 @@ export async function getTopMoviesByYear(args: {
 }): Promise<RankingSnapshotEntry[] | null> {
   const { year, mediaType, sort, limit } = args;
   assertSortCompatibleWithMediaType(mediaType, sort);
+  if (isCatalogSort(sort)) return readCatalogTop({ mediaType, sort, year, limit });
 
   const rankingRows = await prisma.topMovieRanking.findMany({
     where:   { year, sort, mediaType },
@@ -535,6 +659,14 @@ export async function getLatestFilledTop(
 ): Promise<{ year: number; entries: RankingSnapshotEntry[] | null }> {
   const currentYear = new Date().getFullYear();
 
+  if (isCatalogSort(sort)) {
+    for (let year = currentYear; year >= FIRST_MOVIE_YEAR[sort]; year--) {
+      const entries = await readCatalogTop({ mediaType: 'movie', sort, year, limit });
+      if (entries.length >= DEFAULT_YEAR_MIN_TITLES) return { year, entries };
+    }
+    return { year: currentYear, entries: [] };
+  }
+
   // The titles are counted as the page shows them, not the rows of the snapshot.
   const [latest] = await prisma.$queryRaw<{ year: number }[]>`
     SELECT t.year
@@ -562,7 +694,10 @@ export async function getLatestFilledTop(
  * position in a deterministic order (1..N).
  *
  *   - rating:  titles above the vote floor, in RATING_ORDER
- *   - revenue: movies with non-null revenue, by revenue desc, then tmdbId asc
+ *   - revenue: released movies with non-null revenue, by revenue desc, then
+ *     tmdbId asc. Without a vote floor, the release date is what keeps out
+ *     invented records: some of them have none
+ *   - the others: `readCatalogTop`
  *
  * Returns an empty array (never null) when nothing matches.
  */
@@ -574,6 +709,7 @@ export async function getTopMoviesAllTime(args: {
   const { mediaType, sort } = args;
   const limit = args.limit ?? ALL_TIME_TOP_SIZE;
   assertSortCompatibleWithMediaType(mediaType, sort);
+  if (isCatalogSort(sort)) return readCatalogTop({ mediaType, sort, year: null, limit });
 
   const visible = {
     mediaType,
@@ -591,7 +727,7 @@ export async function getTopMoviesAllTime(args: {
   }
 
   return numbered(await prisma.mediaItem.findMany({
-    where:   { ...visible, revenue: { not: null } },
+    where:   { ...visible, revenue: { not: null }, releaseDate: { gt: '', lte: utcToday() } },
     orderBy: [
       { revenue: 'desc' },
       { tmdbId:  'asc'  },
@@ -601,46 +737,122 @@ export async function getTopMoviesAllTime(args: {
   }));
 }
 
-// ─── The titles of the all-time top ───────────────────────────────────────────
-// The all-time tops are read from the catalogue, so a title that is not in it is
-// not in them. The tops of the years and the decades bring most of them there, but
-// not all: a film from before the first year of Top Rated, or a title that is not
-// among the best of its own period.
+// ─── The titles that the tops need ────────────────────────────────────────────
+// A top that is read from the catalogue - every all-time top, and those of
+// CATALOG_TOPS - lacks a title that the catalogue does not hold. A snapshot brings
+// its own members there and no others.
 
-// 10 × 20 = twice the places of the top: who leaves it has a successor in the
-// catalogue.
-const ALL_TIME_PAGES = 10;
-
-export interface AllTimeTitlesResult {
-  listed:          number;
-  added:           number;
-  catalogFailures: number;
+export interface LoadRankingTitlesResult {
+  listed: number;
+  added:  number;
+  failed: number;
 }
 
 /**
- * Brings the best rated movies or series of TMDB above the all-time vote floor
- * into the catalogue, and the rating and votes of those that are there up to date.
- * Offline only. A list that cannot be read whole throws and writes nothing. A
- * title that fails is counted and the others are stored: there is no snapshot that
- * it could spoil, and the top is no worse without it than it was.
+ * Brings into the catalogue the titles that the tops of one period can show, and the
+ * rating and the votes of those that are there up to date. `year`: a release year, the
+ * start of a decade (series), or null for all time. Offline only.
+ *
+ *   - by votes: as many as the longest top has places and, where a top has a vote
+ *     floor that the catalogue alone answers for, every title above it;
+ *   - movies by revenue, for the tops by profit: a profit is never larger than the
+ *     revenue, so the list is read until no film of a page earned more than the last
+ *     place of the top has as its profit. The first 100 films by revenue are no proof
+ *     of that. Of all time the list has no vote floor, as Top Grossing has none, so a
+ *     film that is not one for that top is not stored; the top is whole by then, because
+ *     each of the 100 films by profit earned more than its profit. Of a year its films
+ *     come with the snapshot.
+ *
+ * A second run that adds nothing shows that every listed title has a row, not that it
+ * stands in a top: a row that is marked as deleted, or has no release date or one of
+ * another period, counts as held. The films of the list by revenue are refreshed, with
+ * their budget and revenue; any other row is as its last refresh left it.
+ *
+ * A page that cannot be read throws; a title that fails is counted and the others are
+ * stored. Both are made up for by another run.
  */
-export async function loadAllTimeTitles(mediaType: MediaTypeKey): Promise<AllTimeTitlesResult> {
-  const voteCountGte = ALL_TIME_VOTE_FLOOR[mediaType];
-  const listed = (await readDiscoverList(`${mediaType} of all time`, ALL_TIME_PAGES, isReadableRating, (page) =>
-    discoverAllTime({ mediaType, voteCountGte, page }),
-  )).filter((c) => c.votes >= voteCountGte);
+export async function loadRankingTitles({ mediaType, year }: {
+  mediaType: MediaTypeKey;
+  year:      number | null;
+}): Promise<LoadRankingTitlesResult> {
+  const result: LoadRankingTitlesResult = { listed: 0, added: 0, failed: 0 };
+  const places = year == null ? ALL_TIME_TOP_SIZE : PERIOD_TOP_SIZE;
+  const pages  = (by: 'votes' | 'revenue', voteCountGte: number) => readDiscoverPages(
+    `${mediaType}/${year ?? 'all time'} by ${by}`,
+    isReadableRating,
+    (page) => discoverTitles({ mediaType, by, year, voteCountGte, page }),
+  );
 
-  const result: AllTimeTitlesResult = { listed: listed.length, added: 0, catalogFailures: 0 };
-  for (const title of listed) {
-    if ((await storeListedRating(title.tmdbId, mediaType, title)).count > 0) continue;
+  const loadAbove = year == null ? Math.min(ALL_TIME_VOTE_FLOOR[mediaType], ROI_ALL_TIME_MIN_VOTES)
+    : mediaType === 'movie' ? yearVoteFloor(year, await readMovieEraVoteLevels())
+    : Infinity;
+  for await (const titles of pages('votes', CATALOG_MIN_VOTES)) {
+    for (const title of titles) await bringIntoCatalog(title, mediaType, result);
+    const fewestVotes = Math.min(...titles.map((t) => t.votes));
+    if (result.listed > places && fewestVotes < loadAbove) break;
+  }
+  if (mediaType === 'tv') return result;
 
-    const outcome = await ensureCatalogRow(title.tmdbId, mediaType);
-    if (outcome === 'failed') result.catalogFailures++;
-    if (outcome !== 'ok') continue;
-    await storeListedRating(title.tmdbId, mediaType, title);
-    result.added++;
+  // The films of the list so far whose money is known as it is now. What the
+  // catalogue holds of the others can be out of date and ends nothing.
+  const known: number[] = [];
+  for await (const titles of pages('revenue', year == null ? 0 : CATALOG_MIN_VOTES)) {
+    const failedBefore = result.failed;
+    const ofPage: number[] = [];
+    for (const title of titles) {
+      const outcome = await bringIntoCatalog(title, mediaType, result, year == null ? 'all time' : undefined);
+      if (outcome === 'added' || (outcome === 'held' && await refreshMoney(title.tmdbId, result))) ofPage.push(title.tmdbId);
+    }
+    known.push(...ofPage);
+    // Such a page does not say how much the films below it earned.
+    if (ofPage.length === 0 || result.failed > failedBefore) continue;
+
+    const last = (await readCatalogTop({ mediaType, sort: 'profit', year, limit: places, among: known })).at(places - 1)?.mediaItem;
+    const above = await prisma.mediaItem.count({
+      where: { tmdbId: { in: ofPage }, mediaType, revenue: { gt: last ? last.revenue! - last.budget! : 0 } },
+    });
+    if (above === 0) break;
   }
   return result;
+}
+
+async function bringIntoCatalog(
+  title:       Candidate,
+  mediaType:   MediaTypeKey,
+  result:      LoadRankingTitlesResult,
+  grossingIn?: GrossingPeriod,
+): Promise<'held' | 'added' | 'unavailable' | 'failed'> {
+  result.listed++;
+  // An update that finds no row says that the title is not in the catalogue.
+  if ((await storeListedRating(title.tmdbId, mediaType, title)).count > 0) return 'held';
+
+  const outcome = await ensureCatalogRow(title.tmdbId, mediaType, grossingIn);
+  if (outcome === 'failed') result.failed++;
+  if (outcome !== 'ok') return outcome;
+  await storeListedRating(title.tmdbId, mediaType, title);
+  result.added++;
+  return 'added';
+}
+
+/** Whether the film was read in full within a day, so that a repeated run does not ask for it again. */
+function isSyncedToday({ tmdbSyncedAt }: { tmdbSyncedAt: Date | null }): boolean {
+  return tmdbSyncedAt != null && Date.now() - tmdbSyncedAt.getTime() < 24 * 60 * 60 * 1000;
+}
+
+/** A list of TMDB carries no budget and no revenue. Returns whether those of the film are known now. */
+async function refreshMoney(tmdbId: number, result: LoadRankingTitlesResult): Promise<boolean> {
+  const row = await prisma.mediaItem.findUnique({
+    where:  { tmdbId_mediaType: { tmdbId, mediaType: 'movie' } },
+    select: { tmdbSyncedAt: true },
+  });
+  if (row && isSyncedToday(row)) return true;
+  try {
+    return await refreshMediaItem(tmdbId, 'movie') === 'updated';
+  } catch (err) {
+    logError(`[ranking-service] refresh failed for movie/${tmdbId}`, err, '[ranking-service] refresh failed');
+    result.failed++;
+    return false;
+  }
 }
 
 // ─── Shared mapper: RankingSnapshotEntry → TopMovieItem ──────────────────────
@@ -658,7 +870,8 @@ export interface TopMovieItem {
   voteCount:   number | null;
   ratingRank:  number | null;
   revenueRank: number | null;
-  revenue:     number | null;
+  budget:      number | null;       // in the tops by profit and by ROI
+  revenue:     number | null;       // in these and in Top Grossing
   overview:    string | null;
   inWatchList: boolean;
   inWishList:  boolean;
@@ -678,6 +891,7 @@ export function toTopMovieItem(
     m.releaseDate && m.releaseDate.length >= 4
       ? m.releaseDate.substring(0, 4)
       : null;
+  const byReturn = sort === 'profit' || sort === 'roi';
 
   return {
     tmdbId:      entry.tmdbId,
@@ -691,9 +905,9 @@ export function toTopMovieItem(
     ratingRank:  sort === 'rating'  ? entry.rank : null,
     revenueRank: sort === 'revenue' ? entry.rank : null,
     // BigInt → Number for JSON. Real-world max gross (~$3B) is well below
-    // Number.MAX_SAFE_INTEGER (9.007e15) — no precision risk. TV always has
-    // null revenue (TV is rating-only); the ternary handles it.
-    revenue:     sort === 'revenue' && m.revenue != null ? Number(m.revenue) : null,
+    // Number.MAX_SAFE_INTEGER (9.007e15) — no precision risk.
+    budget:      byReturn && m.budget != null ? Number(m.budget) : null,
+    revenue:     (byReturn || sort === 'revenue') && m.revenue != null ? Number(m.revenue) : null,
     overview:    m.overview,
     inWatchList: status?.inWatchList ?? false,
     inWishList:  status?.inWishList  ?? false,

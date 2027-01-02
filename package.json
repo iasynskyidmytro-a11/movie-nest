@@ -28,6 +28,7 @@
     "people:validate": "tsx scripts/validate-people-coverage.ts",
     "people:refresh-credits": "tsx scripts/refresh-person-credits.ts",
     "backfill:rankings": "tsx scripts/backfill-top-movie-rankings.ts",
+    "load:ranking-titles": "tsx scripts/load-ranking-titles.ts",
     "backfill:tv-rankings": "tsx scripts/backfill-tv-rankings.ts",
     "refresh:rankings": "tsx scripts/update-current-year-snapshots.ts",
     "test": "vitest run --project fast",

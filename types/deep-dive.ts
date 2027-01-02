@@ -43,8 +43,8 @@ export type TDeepDiveEntry =
     }
   | {
       // TV ranking for a single decade (decade-start year as string,
-      // e.g. '1990'). Rating-only — the /api/series/top-by-decade
-      // endpoint does not accept a sort param.
+      // e.g. '1990'). The window shows it by rating alone, the default
+      // of /api/series/top-by-decade, so there is no `sort` here.
       kind:          'topByDecade';
       decade:        string;
       resolvedData?: TopByYearResponse;

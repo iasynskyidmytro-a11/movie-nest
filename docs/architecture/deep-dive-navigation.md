@@ -113,10 +113,10 @@ content and the identity fields, and every kind may carry
   the endpoint REQUIRES it (400 otherwise) AND so that a sort choice
   survives Back: Revenue → drill into a movie → back → still Revenue. A
   sort flip calls `replaceCurrent` to swap `entry.sort` and clear
-  `resolvedData`, so the modal re-fetches; tab clicks do not belong in
-  Back history.
-- **`topByDecade`** (`decade`) - series; the endpoint is rating-only, so
-  there is no `sort`. Its cached payload reuses the type
+  `resolvedData`, so the modal re-fetches; the choice of a ranking does not
+  belong in Back history.
+- **`topByDecade`** (`decade`) - series. The window shows them by rating
+  alone, the default of the endpoint, so there is no `sort`. Its cached payload reuses the type
   `TopByYearResponse`.
 - **`recommendations`** (`id`, `mediaType`, `title`) - `id` and
   `mediaType` identify the SOURCE title; `title` is on the entry so the
@@ -144,7 +144,7 @@ four would not be.
   (collection), `id` + `mediaType` (movie, recommendations), `year` +
   `sort` or `decade` (ranking). A fast push of `tv/123` over an
   in-flight `movie/123` fetch cannot land the wrong payload, and a
-  rating fetch that resolves after a flip to Revenue is dropped.
+  rating fetch that resolves after another ranking was chosen is dropped.
 - **The effects depend on those identity values, not on `current`**:
   `current` is a new object after every `replaceCurrent()`, so depending
   on it would re-run the effect that has just completed.

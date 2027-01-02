@@ -221,7 +221,7 @@ title, and the mark `adult` ("Adult content"):
   them stays, with the date that covers it ("Cache TTL policy").
 - `storeListedRating` - overwrites `tmdbRating` and `tmdbVoteCount`, always
   both, with the numbers of a TMDb list; called by the ranking scripts alone
-  ("`TopMovieRanking`"). Touches nothing else and never moves `tmdbSyncedAt`.
+  ("`TopMovieRanking`", "The titles that the tops need"). Touches nothing else and never moves `tmdbSyncedAt`.
 - `getPostersForMediaItem` / `getBackdropsForMediaItem` - write
   `postersJson` / `backdropsJson` and their `...SyncedAt` on a cache miss
   or a read past the TTL, and the list alone when they add fingerprints
@@ -312,7 +312,7 @@ titles, people or parts of a franchise take their condition from there. Some wri
 the same condition themselves, and a change of the rule has to reach them too: the
 local search (`lib/media-search.ts`), the tops (`lib/ranking-service.ts`: the vote
 levels of the years, the places for the people leaderboard, the year that opens by
-itself), the top people (`lib/people-leaderboard.ts`, both queries), the filmography
+itself, the tops without a snapshot), the top people (`lib/people-leaderboard.ts`, both queries), the filmography
 on the page of a person (`app/api/people/[id]/route.ts`), the marks of a library and
 its three bulk changes (`app/api/movies/route.ts`, `move/bulk`, `watchlist` and
 `watchlist/sync` beside it) and the checks of a single title (`getOrCreateMediaItem`,
@@ -604,6 +604,11 @@ runs - see "Important migrations".
 
 ### `TopMovieRanking`
 
+Two kinds are stored here, by rating and by revenue (`StoredSort`,
+`lib/ranking-rules.ts`), each by year or by decade. **No other kind may be
+written**: the people leaderboard counts every row. The other tops are read from
+`MediaItem` ("The titles that the tops need").
+
 The same `year` means different things per media type - 1990 is a movie
 release year AND the 1990s TV decade - so every read query names
 `mediaType`.
@@ -612,7 +617,15 @@ release year AND the 1990s TV decade - so every read query names
   `(year, sort, mediaType)` is replaced by `DELETE` + `INSERT` in a
   transaction. The delete names `mediaType`, so a TV rebuild never wipes
   a movie snapshot of the same number. The candidates come from TMDb
-  `/discover`. Who enters a rating top: `FEATURES.md` § 7.
+  `/discover`. Who enters a top: `FEATURES.md` § 7.
+- **Every rebuild checks its candidates anew**, a member of the previous snapshot or
+  not (`docs/ARCHITECTURE_DECISIONS.md`, "A list of TMDb names candidates for a
+  top, not its members"). By rating the votes and the release period are those of
+  TMDb's list. By revenue the list carries no revenue: a film that the catalog does not
+  hold is stored only when its details show a revenue and a release in that year up to
+  today, and one that it holds is refreshed first, unless it was synced within a day.
+  So a rebuild by revenue costs up to three requests a film. The list is left after
+  twenty films in a row of which none belongs in the top.
 - **Only a whole top replaces the previous one**, by rating and by revenue
   alike. A page that failed or cannot be read, and a title that could not be
   loaded, stop the rebuild before it writes a row: a top without them would
@@ -620,7 +633,9 @@ release year AND the 1990s TV decade - so every read query names
   answer, not a failure, and is left out. By rating the next of up to 100
   candidates takes its place, so the top has fewer than 30 only when fewer can
   be shown. By revenue there are 100 candidates for 100 places: each one left
-  out, also for a missing revenue, makes the top one place shorter.
+  out makes the top one place shorter. A top of which no candidate can be a member
+  is stored empty; an empty list of TMDb changes nothing, as an outage can look
+  like it.
 - **`rank` is the place of a revenue top only.** In a rating top the rows
   say which titles were chosen for it; their order is worked out at every read
   from `tmdbRating` and `tmdbVoteCount` of `MediaItem`, which a refresh of the
@@ -638,7 +653,9 @@ release year AND the 1990s TV decade - so every read query names
   decades of `SUPPORTED_DECADES` (`lib/decade.ts`), 1960s to 2020s. The
   builder refuses a rating top outside this range. An earlier period has too
   few titles with enough votes for a top of its own.
-- **Sizes.** `PERIOD_TOP_SIZE`: up to 30 rows by rating, up to 100 by revenue.
+- **Sizes.** `STORED_TOP_SIZE`: up to 30 rows by rating, up to 100 by revenue, of
+  which the page shows 30 (`PERIOD_TOP_SIZE`) and the people leaderboard counts
+  all.
 - **Refresh policy, movies.** Historical years (up to the year before
   last) are frozen and rebuilt only on demand: `npx tsx
   scripts/backfill-top-movie-rankings.ts --sort=rating --start=YYYY
@@ -647,17 +664,50 @@ release year AND the 1990s TV decade - so every read query names
   (`npm run refresh:rankings`, recommended cron `0 3 1 * *`), the
   previous year once on January 1 (`--include-previous-year`,
   recommended cron `0 4 1 1 *`).
-- **The titles of the all-time tops by rating.** Those tops are read from
-  `MediaItem`, and the tops by year and by decade do not bring every title
-  there: a film from before 1950 has no top by rating at all. So the scripts
-  below also load the 200 best rated titles above the all-time floor
-  (`loadAllTimeTitles`): `backfill-top-movie-rankings.ts` in a run without
-  `--start`, `--end` and `--sort=revenue`, `backfill-tv-rankings.ts` in a run
-  without `--decade`, both with `--all-time` for that part alone.
 - **Refresh policy, series.** `npm run backfill:tv-rankings` rebuilds
   every decade (`--decade=YYYY` for one). It can be repeated safely. There is
   no schedule for it.
 - **None of this is scheduled yet**: the scripts are run by hand.
+
+#### The titles that the tops need
+
+Every all-time top, and Most Voted, Top Profit and Top ROI of any period, are
+read from `MediaItem` at every request (`readCatalogTop`,
+`getTopMoviesAllTime`). They need no rebuild, but a title that the catalog does
+not hold is missing in them without a sign, and a snapshot brings only its own
+members there. `npx tsx scripts/load-ranking-titles.ts` (`loadRankingTitles`)
+loads what they need, for all time and for every year and decade, or for one
+period (`--type`, `--period`):
+
+- **By votes**, TMDb's list down to the floor that a top of the period asks for:
+  1,000 votes of all time, the floor of Top Rated in a year of movies. A decade of
+  series needs the most voted alone. This covers Top Rated of all time, Most Voted
+  and Top ROI.
+- **By revenue**, for Top Profit: a film's profit is never larger than its
+  revenue, so the list is read until no film of a page earned more than the last
+  place of the top has as its profit. Nothing below can have a place. That the
+  first 100 films by revenue are in the catalog proves nothing of the kind. Only
+  present numbers decide where the list ends: a film of it that was not synced
+  within a day is refreshed first (`refreshMediaItem`), the last place is worked out
+  among the films read so far, and a page without a film, or with one that could not
+  be loaded, ends nothing.
+- **Top Grossing** has no vote floor. Its films of a year come with the snapshot,
+  those of all time with the same list by revenue, which for all time is read
+  without a floor. So a film of that list that the catalog does not hold is stored only
+  when its details show a revenue and a release up to today. The list for a year asks for
+  the 100 votes of Top Profit.
+
+A run that ends with "Added: 0" and no failure has shown that every title of
+TMDb's lists has a row. **That alone does not prove a top whole**: a row that is
+marked as deleted, or whose release date is missing or of another period, counts
+as held, gets its rating and votes, and stands in no top of the period. Such rows
+are looked for apart and take a refresh (`refresh-media-item.ts`); after it the
+look is repeated.
+
+Order matters: first the refresh of the catalog ("Cache TTL policy"),
+because budgets and revenues of the films outside the list by revenue, such as most
+of Top ROI, come from it alone; then this script; then the snapshots, whose vote
+floors are worked out from the catalog.
 
 ### `TmdbSearchCache`
 

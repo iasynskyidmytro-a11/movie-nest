@@ -47,7 +47,7 @@ function Personalization() {
 
 const UP_DOWN = ["↑", "↓"];
 const KEYS_LEFT = [
-    { name: "Nest, Planned, Top 100", keys: [[UP_DOWN, "Open the previous or next title"]] },
+    { name: "Nest, Planned, full list of Top", keys: [[UP_DOWN, "Open the previous or next title"]] },
     {
         name: "Edit Watchlist, Move multiple",
         keys: [

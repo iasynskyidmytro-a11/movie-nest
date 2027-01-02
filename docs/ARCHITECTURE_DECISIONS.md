@@ -217,10 +217,11 @@ with an error when there are none.
 
 ## Ranking snapshots
 
-**Decision.** The tops by year (movies) and by decade (series) are
-materialized in `TopMovieRanking` and rebuilt only by offline scripts.
-Requests read the snapshot. The all-time tops are not materialized: they
-are computed from `MediaItem` on request.
+**Decision.** Top Rated and Top Grossing by year (movies) and Top Rated by
+decade (series) are materialized in `TopMovieRanking` and rebuilt only by offline
+scripts. Requests read the snapshot. Everything else is computed from `MediaItem`
+on request: the all-time tops, and Most Voted, Top Profit and Top ROI of any
+period.
 
 **Why.**
 
@@ -232,10 +233,18 @@ are computed from `MediaItem` on request.
 - An all-time top is one global order with nothing to key a snapshot
   by; materializing it would copy `MediaItem` without making it more
   stable.
+- Most Voted, Top Profit and Top ROI follow from numbers that the catalog holds
+  for each title, and one query over it takes some tens of milliseconds. TMDb can
+  sort by neither of the last two, so their snapshot could only be built from the
+  catalog itself. Stored in the same table they would also give points in the
+  people leaderboard, which counts every row.
 
 **Implications.**
 
 - Request handlers never write `TopMovieRanking`.
+- A top that is computed from `MediaItem` is complete only when the catalog holds
+  its titles. A script loads them (`DATABASE.md`, "The titles that the tops
+  need"); nothing on the page shows that one is missing.
 - No request asks TMDb for a top. A year without a snapshot is an empty list,
   and logged: a new or a future year has none until it is built. A decade
   without a snapshot is `404` - a gap in the backfill, not something to
@@ -243,6 +252,35 @@ are computed from `MediaItem` on request.
 - The table stores the titles of a top and their places; the display fields come from a join
   with `MediaItem` on `(tmdbId, mediaType)`, a soft reference with no
   foreign key. The builder ingests every title before it writes a place.
+
+## A list of TMDb names candidates for a top, not its members
+
+**Decision.** What an outside API lists for a top is a candidate. Before a title is
+put into the catalog for the sake of a top, and before the top is published, the title
+is checked against every criterion approved for that top (`FEATURES.md` § 7). Each
+rebuild checks all candidates alike, those of the previous snapshot among them. A title
+that meets the criteria no more leaves the top and stays in the catalog.
+
+**Why.**
+
+- The order of a list is not a filter. TMDb fills a list by revenue with films that
+  have none when a year has too few others, and with films that are not released
+  yet, whose revenue somebody has made up.
+- A title that is stored before it is checked stays: it takes part in every refresh of
+  the catalog, with its people, although no page needs it.
+- The data of TMDb is entered by its users and changes. What was true at the last
+  build says nothing about the next one.
+
+**Implications.**
+
+- A criterion that the list does not carry is read from the details of the title, before
+  the title is stored.
+- "No candidate belongs here" and "no answer" are two things: after the first the top is
+  empty, after the second the previous one stays.
+- This holds for everything that builds a top or loads titles for one, also when it is
+  started by a schedule: such a job calls `buildYearSnapshot` and has no way of its own.
+- Nothing is removed from the catalog by a top. A title can be in a library, in another
+  top or in a franchise.
 
 ## A rating top goes by TMDb's rating as it stands
 

@@ -3,9 +3,9 @@
 // from 1870, rating from its first year (lib/ranking-rules.ts).
 // Years before 1900 are mostly empty on TMDB; an empty answer writes nothing.
 //
-// Before them it loads the films of the all-time top that the catalogue does not
-// hold (loadAllTimeTitles): that top has no snapshot, it is read from MediaItem.
-// First, because the vote floors of the years are worked out from the catalogue.
+// It loads the films of its snapshots and no others: those of the tops that are
+// read from MediaItem come from load-ranking-titles.ts, which runs first, because
+// the vote floors of the years are worked out from the catalogue.
 //
 // Never touches UserMedia. Idempotent; --resume skips built pairs, --rebuild
 // forces all.
@@ -13,21 +13,15 @@
 // Usage:
 //   npx tsx scripts/backfill-top-movie-rankings.ts \
 //     [--start=1870] [--end=2026] [--sort=rating|revenue|all] \
-//     [--all-time] [--resume] [--rebuild] [--dry-run]
-// --all-time: only the films of the all-time top. They are left out of a run with
-// --start, --end or --sort=revenue.
+//     [--resume] [--rebuild] [--dry-run]
 
 import 'dotenv/config';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 
 import { createPrismaClient } from '../lib/create-prisma-client';
-import {
-  buildYearSnapshot,
-  loadAllTimeTitles,
-  type RankingSort,
-} from '../lib/ranking-service';
-import { FIRST_MOVIE_YEAR } from '../lib/ranking-rules';
+import { buildYearSnapshot } from '../lib/ranking-service';
+import { FIRST_MOVIE_YEAR, type StoredSort } from '../lib/ranking-rules';
 import { runTmdbInBackground } from '../lib/tmdb';
 
 const prisma = createPrismaClient({ log: ['warn', 'error'] });
@@ -36,8 +30,6 @@ interface CliArgs {
   start:    number;
   end:      number;
   sort:     'rating' | 'revenue' | 'all';
-  years:    boolean;
-  allTime:  boolean;
   resume:   boolean;
   rebuild:  boolean;
   dryRun:   boolean;
@@ -49,33 +41,25 @@ function parseArgs(argv: string[]): CliArgs {
     start:   1870,
     end:     currentYear,
     sort:    'all',
-    years:   true,
-    allTime: true,
     resume:  false,
     rebuild: false,
     dryRun:  false,
   };
 
-  let onlyAllTime = false;
-  let selected = false;
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
       console.log(
         'Usage: npx tsx scripts/backfill-top-movie-rankings.ts ' +
         '[--start=1870] [--end=' + currentYear + '] ' +
-        '[--sort=rating|revenue|all] [--all-time] [--resume] [--rebuild] [--dry-run]',
+        '[--sort=rating|revenue|all] [--resume] [--rebuild] [--dry-run]',
       );
       process.exit(0);
     } else if (arg.startsWith('--start=')) {
       const v = parseInt(arg.slice('--start='.length), 10);
       if (Number.isInteger(v)) out.start = v;
-      selected = true;
-      out.allTime = false;
     } else if (arg.startsWith('--end=')) {
       const v = parseInt(arg.slice('--end='.length), 10);
       if (Number.isInteger(v)) out.end = v;
-      selected = true;
-      out.allTime = false;
     } else if (arg.startsWith('--sort=')) {
       const v = arg.slice('--sort='.length);
       if (v === 'rating' || v === 'revenue' || v === 'all') {
@@ -83,10 +67,6 @@ function parseArgs(argv: string[]): CliArgs {
       } else {
         throw new Error(`Invalid --sort value: "${v}" (expected rating|revenue|all)`);
       }
-      selected = true;
-      if (v === 'revenue') out.allTime = false;
-    } else if (arg === '--all-time') {
-      onlyAllTime = true;
     } else if (arg === '--resume') {
       out.resume = true;
     } else if (arg === '--rebuild') {
@@ -100,10 +80,6 @@ function parseArgs(argv: string[]): CliArgs {
 
   if (out.end < out.start) {
     throw new Error(`--end (${out.end}) must be >= --start (${out.start})`);
-  }
-  if (onlyAllTime) {
-    if (selected) throw new Error('--all-time goes without --start, --end and --sort');
-    out.years = false;
   }
   return out;
 }
@@ -121,7 +97,7 @@ function getThrottleMs(): number {
 
 // Resume check: does any snapshot row already exist for (year, sort)?
 // Fast: hits the @@unique([year, sort, rank, mediaType]) index.
-async function snapshotExists(year: number, sort: RankingSort): Promise<boolean> {
+async function snapshotExists(year: number, sort: StoredSort): Promise<boolean> {
   const found = await prisma.topMovieRanking.findFirst({
     where: { year, sort },
     select: { id: true },
@@ -129,10 +105,9 @@ async function snapshotExists(year: number, sort: RankingSort): Promise<boolean>
   return found != null;
 }
 
-function snapshotsToBuild({ start, end, sort, years }: CliArgs): Array<{ year: number; sort: RankingSort }> {
-  if (!years) return [];
-  const sorts: RankingSort[] = sort === 'all' ? ['rating', 'revenue'] : [sort];
-  const out: Array<{ year: number; sort: RankingSort }> = [];
+function snapshotsToBuild({ start, end, sort }: CliArgs): Array<{ year: number; sort: StoredSort }> {
+  const sorts: StoredSort[] = sort === 'all' ? ['rating', 'revenue'] : [sort];
+  const out: Array<{ year: number; sort: StoredSort }> = [];
   for (let year = start; year <= end; year++) {
     for (const s of sorts) {
       if (s === 'rating' && year < FIRST_MOVIE_YEAR.rating) continue;
@@ -148,16 +123,15 @@ interface Stats {
   skipped:   number; // resume-skipped (snapshot already existed)
   empty:     number;
   failed:    number;
-  notLoaded: number; // films of the all-time top that could not be loaded
 }
 
 function emptyStats(): Stats {
-  return { attempted: 0, inserted: 0, skipped: 0, empty: 0, failed: 0, notLoaded: 0 };
+  return { attempted: 0, inserted: 0, skipped: 0, empty: 0, failed: 0 };
 }
 
 async function processSnapshot(
   year: number,
-  sort: RankingSort,
+  sort: StoredSort,
   args: CliArgs,
   index: number,
   total: number,
@@ -201,22 +175,6 @@ async function processSnapshot(
   }
 }
 
-async function processAllTime(args: CliArgs, stats: Stats): Promise<void> {
-  console.log('Processing the films of the all-time top');
-  if (args.dryRun) {
-    console.log('[DRY RUN] all-time → would fetch up to 10 pages and load the films that are missing');
-    return;
-  }
-  try {
-    const result = await loadAllTimeTitles('movie');
-    console.log(`  all-time → listed=${result.listed} added=${result.added} failures=${result.catalogFailures}`);
-    stats.notLoaded += result.catalogFailures;
-  } catch (err) {
-    console.error(`[ERROR] all-time failed: ${err instanceof Error ? err.message : String(err)}`);
-    stats.failed++;
-  }
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const snapshots = snapshotsToBuild(args);
@@ -227,7 +185,7 @@ async function main() {
   console.log('BACKFILL: top movie rankings');
   console.log('='.repeat(70));
   console.log(
-    `range=${args.years ? `${args.start}-${args.end}` : '-'}  sort=${args.sort}  all-time=${args.allTime}  ` +
+    `range=${args.start}-${args.end}  sort=${args.sort}  ` +
     `resume=${args.resume}  rebuild=${args.rebuild}  dry-run=${args.dryRun}  ` +
     `throttle=${throttleMs}ms`,
   );
@@ -235,7 +193,6 @@ async function main() {
   console.log('');
 
   const stats = emptyStats();
-  if (args.allTime) await processAllTime(args, stats);
   for (const [index, { year, sort }] of snapshots.entries()) {
     await processSnapshot(year, sort, args, index + 1, totalSnapshots, stats);
 
@@ -257,10 +214,9 @@ async function main() {
   console.log(`Empty datasets:         ${stats.empty}`);
   console.log(`Skipped (resume):       ${stats.skipped}`);
   console.log(`Failed:                 ${stats.failed}`);
-  console.log(`Titles not loaded:      ${stats.notLoaded}`);
 
   await prisma.$disconnect();
-  process.exit(stats.failed + stats.notLoaded > 0 ? 1 : 0);
+  process.exit(stats.failed > 0 ? 1 : 0);
 }
 
 runTmdbInBackground(main).catch(async (e: unknown) => {

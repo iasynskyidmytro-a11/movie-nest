@@ -52,12 +52,19 @@
   `--commit`; `refresh-stale-rows.ts` writes unless `--dry-run`. Read a
   script's header before a real run. In PowerShell `npm run X -- --flag`
   loses the flag: use `npx tsx scripts/X.ts --flag`. → `DEBUGGING_GUIDE.md`
-- **A top by year or by decade is a snapshot; an all-time top is a live
-  query.** Refreshing a `MediaItem` changes no row of a snapshot, but it does
+- **Top Rated and Top Grossing by year or by decade are snapshots; an all-time top
+  and every other kind is a live query**, and misses a title that the catalog does not
+  hold. A new kind never goes into `TopMovieRanking`: the people leaderboard counts
+  every row. Refreshing a `MediaItem` changes no row of a snapshot, but it does
   change a rating top, whose order is read from `MediaItem`: the stored `rank` is
   not the shown place. Code that needs the places takes them from `TOP_PLACES`,
   code that needs the titles from `getTopMoviesByYear`. → `lib/ranking-service.ts`,
   `DATABASE.md` ("`TopMovieRanking`")
+- **A list of TMDb names candidates for a top, not its members.** Every criterion of
+  the top is checked before a title is stored for it and before the top is published,
+  at each rebuild and for old members too. A title that falls out stays in the catalog.
+  → `docs/ARCHITECTURE_DECISIONS.md` ("A list of TMDb names candidates for a top, not
+  its members")
 - **A franchise is discovered only when a NEW `MediaItem` is created** -
   one newly assigned to an existing movie stays a dangling reference
   until the backfill script runs. → `lib/movie-collection-service.ts`

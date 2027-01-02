@@ -138,10 +138,7 @@ export function useTopMovies(args: UseTopMoviesArgs): UseTopMoviesResult {
   return { items, listYear, loading, error, retry };
 }
 
-// Branches on (mediaType, mode) to pick the right endpoint. Sort is included
-// only on movie URLs — TV endpoints don't accept the `sort` query param
-// (rating-only is implicit server-side).
-
+// Branches on (mediaType, mode) to pick the right endpoint.
 function buildUrl(args: UseTopMoviesArgs): string {
   const { mediaType, mode, year, decade, sort, size } = args;
 
@@ -155,8 +152,8 @@ function buildUrl(args: UseTopMoviesArgs): string {
 
   // mediaType === 'tv'
   if (mode === 'decade') {
-    return `/api/series/top-by-decade?decade=${encodeURIComponent(String(decade))}&limit=${size}`;
+    return `/api/series/top-by-decade?decade=${encodeURIComponent(String(decade))}&sort=${sort}&limit=${size}`;
   }
   // mode === 'all-time' (year is invalid for tv; UI prevents this)
-  return `/api/series/top-all-time?limit=${size}`;
+  return `/api/series/top-all-time?sort=${sort}&limit=${size}`;
 }

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Star } from 'lucide-react';
 import { LIST_PANE, LIST_ROW, LIST_ROW_OPEN, LIST_ROW_HOVER } from '@/lib/list-styles';
 import { IN_NEST_TINT_STRONG, IN_WISHLIST_TINT_STRONG } from '@/lib/library-tint';
-import { formatRevenueBillions } from './format-revenue';
+import { formatRankedBy, formatRevenueBillions } from './format-revenue';
 import { useTopMovieStoreStatus } from './use-top-movie-store-status';
 import type { SortKey, TopMovieItem } from './top-movie-card';
 
@@ -115,7 +115,7 @@ function TopMoviesListRow({
     if (open) ref.current?.scrollIntoView({ block: 'nearest' });
   }, [open]);
 
-  const revenue = formatRevenueBillions(item.revenue);
+  const rankedBy = sort === 'revenue' ? formatRevenueBillions(item.revenue) : formatRankedBy(sort, item);
 
   return (
     <li ref={ref}>
@@ -136,9 +136,11 @@ function TopMoviesListRow({
           {item.title}
           {(inNest || planned) && <span className="sr-only">{inNest ? ' (in Nest)' : ' (Planned)'}</span>}
         </span>
-        {sort === 'revenue' ? (
-          <span className="shrink-0 font-bold dark:font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
-            {revenue || '-'}
+        {sort !== 'rating' ? (
+          <span className={`shrink-0 font-bold dark:font-semibold tabular-nums ${
+            sort === 'votes' ? 'text-indigo-700 dark:text-yellow-300' : 'text-emerald-800 dark:text-emerald-400'
+          }`}>
+            {rankedBy || '-'}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 shrink-0 font-bold dark:font-semibold tabular-nums text-indigo-700 dark:text-yellow-300">
