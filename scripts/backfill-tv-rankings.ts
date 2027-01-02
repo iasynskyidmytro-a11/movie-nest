@@ -131,12 +131,8 @@ async function processDecade(
       mediaType: 'tv',
       sort:      'rating',  // TV is rating-only
     });
-    if (result.skipped) {
-      // TMDB returned zero candidates. buildYearSnapshot intentionally does
-      // not write in this case (avoids wiping a previously-good snapshot
-      // during a TMDB outage). For a sparse early decade the empty result is the
-      // legitimate truth.
-      console.log(`  ${decade}s → empty dataset`);
+    if (result.inserted === 0) {
+      console.log(`  ${decade}s → empty top`);
       stats.empty++;
     } else {
       console.log(

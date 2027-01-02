@@ -296,6 +296,13 @@ async function collectCandidates(
       : discoverMoviesByYear({ year, sort, page, voteCountGte: voteFloor }),
   );
   const period = mediaType === 'tv' ? String(year).slice(0, 3) : `${year}-`;
+  // The list was asked for with the vote floor, so an empty one can be true, and the top
+  // is empty then. It is not believed while the catalogue knows a title for this top.
+  if (listed.length === 0 && await prisma.mediaItem.count({
+    where: { mediaType, tmdbDeletedAt: null, ...VISIBLE_TITLE, tmdbVoteCount: { gte: voteFloor }, releaseDate: { startsWith: period } },
+  }) > 0) {
+    throw new UnreadableTmdbAnswerError(`TMDb lists no title for ${what}, but the catalogue holds some - the previous snapshot stays`);
+  }
   return listed.filter((c) => c.votes >= voteFloor && c.date.startsWith(period)).sort(byRating);
 }
 
@@ -311,7 +318,11 @@ function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function isGrossingFilm(period: GrossingPeriod, { revenue, release_date }: TmdbMovieDetails): boolean {
+function isGrossingFilm(period: GrossingPeriod, { id, revenue, release_date }: TmdbMovieDetails): boolean {
+  // TMDB sends 0 and '' for none. A field that is missing says nothing of the film.
+  if (revenue === undefined || release_date === undefined) {
+    throw new UnreadableTmdbAnswerError(`TMDb answer for movie ${id} does not tell the revenue or the release date`);
+  }
   if (!revenue || revenue < 0 || !release_date || release_date > utcToday()) return false;
   return period === 'all time' || release_date.startsWith(`${period}-`);
 }
@@ -372,7 +383,7 @@ export interface BuildYearSnapshotResult {
   sort:       StoredSort;
   candidates: number;
   inserted:   number;
-  skipped:    boolean; // true when TMDB listed nothing and nothing was written
+  skipped:    boolean; // true when TMDB listed nothing by revenue and nothing was written
 }
 
 /** Throws for a period that has no rating top, so that no run brings back one that no page shows. */
@@ -388,7 +399,9 @@ function assertHasRatingTop(year: number, mediaType: MediaTypeKey): void {
  *
  *   - a page or a title that could not be read → throws, no ranking rows written
  *     (the existing snapshot stays)
- *   - empty TMDB response → the same without an error
+ *   - by revenue, empty TMDB response → the same without an error
+ *   - by rating, empty TMDB response → an empty top, or an error when the catalogue
+ *     holds a title for it
  *   - a title that does not meet what the top asks for (any more) → has no place;
  *     its MediaItem stays
  *   - fewer titles than the top has places, or none → inserts what was found
@@ -444,9 +457,10 @@ export async function buildYearSnapshot(args: {
     if (sort === 'revenue' && shownIds.size === 0) break;
   }
 
-  // An empty list does not wipe a snapshot: an outage can look like it. A list of
-  // titles that are all not for this top is an answer, and the top is empty then.
-  if (candidates.length === 0) {
+  // The list by revenue is asked for without a vote floor and always names films of a
+  // year: an empty one is an outage and does not wipe a snapshot. A list of titles that
+  // are all not for this top is an answer, and the top is empty then.
+  if (sort === 'revenue' && candidates.length === 0) {
     return { year, mediaType, sort, candidates: candidates.length, inserted: 0, skipped: true };
   }
 
@@ -825,6 +839,8 @@ async function bringIntoCatalog(
   result.listed++;
   // An update that finds no row says that the title is not in the catalogue.
   if ((await storeListedRating(title.tmdbId, mediaType, title)).count > 0) return 'held';
+  // A film of Top Grossing is checked by its details. Any other title is here for its votes.
+  if (grossingIn == null && title.votes < CATALOG_MIN_VOTES) return 'unavailable';
 
   const outcome = await ensureCatalogRow(title.tmdbId, mediaType, grossingIn);
   if (outcome === 'failed') result.failed++;

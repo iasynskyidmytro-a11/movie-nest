@@ -71,7 +71,7 @@ const NOT_THERE = { status: 404, body: { error: "Not found" } };
 
 const FILM_DETAILS = {
     id: ID, adult: false, title: "Few Options", original_title: "Few Options", overview: "A man comes home after twenty-two years in prison.",
-    release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21,
+    release_date: "2011-03-25", poster_path: "/few-options.jpg", backdrop_path: null, vote_average: 5.6, vote_count: 21, budget: 0, revenue: 0,
     runtime: 93, genres: [{ id: 80, name: "Crime" }], original_language: "en", belongs_to_collection: null,
     external_ids: { imdb_id: "tt0000001" },
     credits: {

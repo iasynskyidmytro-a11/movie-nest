@@ -182,12 +182,12 @@ images (below).
 **An answer that does not tell never takes the place of what is stored.**
 It holds for the lists of images, the parts of a franchise, the main poster
 and the backdrop of a title or a franchise, the rating with its number of
-votes (`lib/tmdb-answer.ts`), the recommendations and "where to watch" of a
+votes (`lib/tmdb-answer.ts`), the budget and the revenue of a film, the recommendations and "where to watch" of a
 title, and the mark `adult` ("Adult content"):
 
 - "None" is an answer and is stored: an empty list, "where to watch" without a
-  region, `null` for one image, a rating of 0 with 0 votes, an empty date for a
-  part of a franchise.
+  region, `null` for one image, a rating of 0 with 0 votes, a budget or a revenue of 0,
+  an empty date for a part of a franchise.
 - A list that is missing, or in which a single entry cannot be read, does not
   tell - the other entries would pass for the whole list. An image needs its
   file; a part of a franchise its id, name, date (a day that exists, as
@@ -216,8 +216,8 @@ title, and the mark `adult` ("Adult content"):
 - `refreshMediaItem` - full re-fetch from TMDb, overwrites everything
   except `title`. On a TMDb 404 it sets `tmdbDeletedAt` instead of
   writing fresh fields; every successful write sets `tmdbDeletedAt: null`.
-  The videos, the posters, the two main images, the votes and the mark
-  `adult` may be unreadable without failing the refresh: what is stored of
+  The videos, the posters, the two main images, the votes, the budget, the revenue and
+  the mark `adult` may be unreadable without failing the refresh: what is stored of
   them stays, with the date that covers it ("Cache TTL policy").
 - `storeListedRating` - overwrites `tmdbRating` and `tmdbVoteCount`, always
   both, with the numbers of a TMDb list; called by the ranking scripts alone
@@ -450,8 +450,8 @@ letters such as ø and ł are found as o and l besides.
 - **`MediaItem.tmdbSyncedAt` says that the core fields and the trailer
   were read in full.** It moves only when both were read and written; an
   error, a timeout, a refused answer and a write of a part leave it - also
-  an answer that does not tell the main poster, the backdrop, the votes or
-  the mark `adult`.
+  an answer that does not tell the main poster, the backdrop, the votes, the budget or
+  the revenue of a film, or the mark `adult`.
   The list of posters does not count: it has a date of its own. It is
   `NULL` for a title created while its videos, or one of those fields,
   could not be read; `refresh-stale-rows.ts` takes such rows first.
@@ -633,9 +633,16 @@ release year AND the 1990s TV decade - so every read query names
   answer, not a failure, and is left out. By rating the next of up to 100
   candidates takes its place, so the top has fewer than 30 only when fewer can
   be shown. By revenue there are 100 candidates for 100 places: each one left
-  out makes the top one place shorter. A top of which no candidate can be a member
-  is stored empty; an empty list of TMDb changes nothing, as an outage can look
-  like it.
+  out makes the top one place shorter.
+- **A top of which no candidate can be a member is stored empty.** An empty list of TMDb
+  is another matter, as an outage can look like it. By rating it can be true, because the
+  list is asked for with the vote floor: the top is emptied, unless the catalog holds a
+  title of the period above the floor - then the rebuild ends with an error and the previous
+  top stays. By revenue there is no floor, a year always has films, and an empty list
+  changes nothing.
+- **No revenue and no answer are two things.** A revenue of 0 keeps a film out of a top by
+  revenue. Details without the field are a failure for a film that the catalog does not
+  hold, and the previous top stays; a film that it holds keeps its stored revenue.
 - **`rank` is the place of a revenue top only.** In a rating top the rows
   say which titles were chosen for it; their order is worked out at every read
   from `tmdbRating` and `tmdbVoteCount` of `MediaItem`, which a refresh of the
@@ -647,7 +654,7 @@ release year AND the 1990s TV decade - so every read query names
   (`storeListedRating`). `tmdbSyncedAt` does not move, because the rest of
   the title was not read.
 - **Rows without a `MediaItem`** are unreachable through the read path;
-  the builder ingests every candidate before it inserts.
+  the builder brings every member into the catalog before it inserts.
 - **Supported range.** Movies: from `FIRST_MOVIE_YEAR`
   (`lib/ranking-rules.ts`) - 1950 by rating, 1920 by revenue. Series: the
   decades of `SUPPORTED_DECADES` (`lib/decade.ts`), 1960s to 2020s. The
@@ -696,6 +703,10 @@ period (`--type`, `--period`):
   without a floor. So a film of that list that the catalog does not hold is stored only
   when its details show a revenue and a release up to today. The list for a year asks for
   the 100 votes of Top Profit.
+
+Of every other list a title that the catalog does not hold is stored only with 100 votes
+or more by the list itself: the filter of the request is not taken on trust. One that it
+holds gets its rating and votes in any case, so it can leave a top by them.
 
 A run that ends with "Added: 0" and no failure has shown that every title of
 TMDb's lists has a row. **That alone does not prove a top whole**: a row that is

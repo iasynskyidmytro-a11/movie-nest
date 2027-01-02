@@ -158,7 +158,8 @@ export function isTVDetails(
 // The mark `adult` of a title, its two images, its rating with the number of
 // votes, and the date that says the details were read in full. What the answer
 // does not tell is left out, and the date with it: an update then keeps what is
-// stored, and a new row is still to be synced.
+// stored, and a new row is still to be synced. The budget and the revenue of a film
+// (`enrichmentFieldsForMovie`) count for the date as well.
 function markImagesAndVotes(d: TmdbMovieDetails | TmdbTVDetails) {
   const told = {
     ...adultMark(d),
@@ -166,7 +167,8 @@ function markImagesAndVotes(d: TmdbMovieDetails | TmdbTVDetails) {
     ...(isImagePathOrNone(d.backdrop_path) && { backdropPath: d.backdrop_path }),
     ...(hasVotes(d) && { tmdbRating: d.vote_average, tmdbVoteCount: d.vote_count }),
   };
-  const inFull = 'adult' in told && 'posterPath' in told && 'backdropPath' in told && 'tmdbRating' in told;
+  const tellsMoney = !('title' in d) || (d.budget !== undefined && d.revenue !== undefined);
+  const inFull = tellsMoney && 'adult' in told && 'posterPath' in told && 'backdropPath' in told && 'tmdbRating' in told;
   return { ...told, ...(inFull && { tmdbSyncedAt: new Date() }) };
 }
 
@@ -964,7 +966,7 @@ export async function refreshMediaItem(
   } as Record<string, unknown>;
   if (!('tmdbSyncedAt' in fresh)) {
     console.warn(
-      `[refreshMediaItem] details degraded for ${mediaType}/${tmdbId} - keeping the stored poster, backdrop, votes or adult mark that they do not tell`,
+      `[refreshMediaItem] details degraded for ${mediaType}/${tmdbId} - keeping the stored poster, backdrop, votes, budget, revenue or adult mark that they do not tell`,
     );
   }
 

@@ -363,7 +363,7 @@ describe("the tops on PostgreSQL (TEST_DATABASE_URL)", () => {
         };
         listOf([1, 2, 3, 4, 5, 6, 7, 8], (id) => {
             const [revenue, release_date] = says[id - FIRST_ID];
-            return { id, title: "Film", revenue, release_date, adult: false, poster_path: null, backdrop_path: null, vote_average: 7, vote_count: 3, results: [], posters: [], backdrops: [] };
+            return { id, title: "Film", budget: 0, revenue, release_date, adult: false, poster_path: null, backdrop_path: null, vote_average: 7, vote_count: 3, results: [], posters: [], backdrops: [] };
         });
 
         expect(await buildYearSnapshot({ year: 2026, mediaType: "movie", sort: "revenue" })).toMatchObject({ candidates: 8, inserted: 2 });

@@ -279,10 +279,10 @@ describe('buildYearSnapshot', () => {
     });
   });
 
-  it('Case 3: empty TMDB response → no DB writes, returns skipped=true', async () => {
+  it('Case 3: by revenue, empty TMDB response → no DB writes, returns skipped=true', async () => {
     mockedDiscover.mockResolvedValueOnce({ total_pages: 1, results: [] });
 
-    const result = await buildYearSnapshot({ year: 1950, mediaType: 'movie', sort: 'rating' });
+    const result = await buildYearSnapshot({ year: 1950, mediaType: 'movie', sort: 'revenue' });
 
     expect(result).toMatchObject({ skipped: true, candidates: 0, inserted: 0 });
 
@@ -293,6 +293,36 @@ describe('buildYearSnapshot', () => {
     // Catalog ensure is also short-circuited.
     expect(mockedGetOrCreate).not.toHaveBeenCalled();
     expect(mockedEnrich).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['movie', 2026, 'an empty list', []],
+    ['tv',    1960, 'an empty list', []],
+    ['movie', 2026, 'a list below the vote floor', [{ id: 1, vote_average: 9, vote_count: 99, release_date: '2026-06-01' }]],
+  ] as const)('Top Rated of %s/%i: %s empties the top', async (mediaType, year, _name, results) => {
+    (mediaType === 'tv' ? mockedDiscoverTV : mockedDiscover).mockResolvedValueOnce({ total_pages: 1, results });
+
+    const result = await buildYearSnapshot({ year, mediaType, sort: 'rating' });
+
+    expect(result).toMatchObject({ inserted: 0, skipped: false });
+    expect(mockedGetOrCreate).not.toHaveBeenCalled();
+    expect(mockedDeleteMany).toHaveBeenCalledWith({ where: { year, sort: 'rating', mediaType } });
+    expect(mockedCreateMany).toHaveBeenCalledWith({ data: [] });
+  });
+
+  it.each([
+    ['movie', 2026, '2026-', 100], ['tv', 1960, '196', 200],
+  ] as const)('Top Rated of %s/%i: an empty list is not believed while the catalogue holds a title for it, and the old top stays', async (mediaType, year, period, floor) => {
+    (mediaType === 'tv' ? mockedDiscoverTV : mockedDiscover).mockResolvedValueOnce({ total_pages: 1, results: [] });
+    vi.mocked(prisma.mediaItem.count).mockResolvedValueOnce(1);
+
+    await expect(buildYearSnapshot({ year, mediaType, sort: 'rating' })).rejects.toThrow(`TMDb lists no title for ${mediaType}/${year} by rating`);
+
+    expect(prisma.mediaItem.count).toHaveBeenCalledWith({
+      where: { mediaType, tmdbDeletedAt: null, adult: false, tmdbVoteCount: { gte: floor }, releaseDate: { startsWith: period } },
+    });
+    expect(mockedTransaction).not.toHaveBeenCalled();
+    expect(mockedDeleteMany).not.toHaveBeenCalled();
   });
 
   it('Case 3b: a page that fails → thrown on after one call of the client, the old snapshot stays', async () => {
@@ -430,6 +460,20 @@ describe('buildYearSnapshot', () => {
     expect(mockedGetOrCreate.mock.calls).toEqual([[2, 'movie']]);
     expect(result).toMatchObject({ candidates: 2, inserted: 1 });
     expect(mockedCreateMany.mock.calls[0][0].data).toMatchObject([{ tmdbId: 2, rank: 1 }]);
+  });
+
+  it.each([
+    ['revenue', { release_date: '1995-06-01' }], ['release date', { revenue: 900 }],
+  ])('Top Grossing: an answer that does not tell the %s is a failure and not a film without one: the old top stays', async (_name, details) => {
+    mockedDiscover.mockResolvedValueOnce(makeDiscoverPage(2, 1));
+    mockedDetails.mockResolvedValueOnce({ id: 1, ...details });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(buildYearSnapshot({ year: 1995, mediaType: 'movie', sort: 'revenue' })).rejects.toThrow('1 of the titles of movie/1995 by revenue could not be loaded');
+
+    errSpy.mockRestore();
+    expect(mockedGetOrCreate.mock.calls).toEqual([[2, 'movie']]);
+    expect(mockedTransaction).not.toHaveBeenCalled();
   });
 
   it('Top Grossing: a film that the catalogue holds is read anew, unless it was within a day', async () => {
@@ -902,6 +946,20 @@ describe('loadRankingTitles', () => {
 
     expect(mockedGetOrCreate.mock.calls).toEqual(stored);
     expect(result).toEqual({ listed: 5, added: stored.length, failed: 0 });
+  });
+
+  it("a title below 100 votes is not put into the catalogue, whatever TMDb's filter lets through, and one that is there gets its votes", async () => {
+    const listed = (votesById: [number, number][]) => ({
+      total_pages: 1, results: votesById.map(([id, vote_count]) => ({ ...makeDiscoverPage(1, id).results[0], vote_count })),
+    });
+    mockedDiscoverTitles.mockResolvedValueOnce(listed([[1, 100], [2, 99]])).mockResolvedValueOnce(listed([[3, 100], [4, 99], [5, 99]]));
+    mockedStoreListed.mockImplementation(async (id) => ({ count: id === 5 ? 1 : 0 }));
+
+    const result = await loadRankingTitles({ mediaType: 'movie', year: 1995 });
+
+    expect(mockedGetOrCreate.mock.calls).toEqual([[1, 'movie'], [3, 'movie']]);
+    expect(mockedStoreListed).toHaveBeenCalledWith(5, 'movie', expect.objectContaining({ votes: 99 }));
+    expect(result).toEqual({ listed: 5, added: 2, failed: 0 });
   });
 
   it('a page that cannot be read is an error and no shorter list', async () => {

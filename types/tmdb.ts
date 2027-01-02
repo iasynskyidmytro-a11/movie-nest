@@ -5,8 +5,8 @@
 // it without a check; for every other one the reader says what it does
 // without it. Before a row is written, the id and the name are checked in the
 // details of a title, a franchise and a person, the id in the filmography of a
-// person, the images and the votes in the details of a title and a franchise, the
-// entries in the lists of images and of the parts of a franchise
+// person, the images and the votes in the details of a title and a franchise, that the
+// budget and the revenue are there in those of a film, the entries in the lists of images and of the parts of a franchise
 // (`lib/tmdb-answer.ts`), and the entries in the list of a title's videos
 // (`readTrailer`); a list of images or videos that is asked for on its own, for
 // its id as well. Of the site's search for titles (`lib/media-search.ts`) and for

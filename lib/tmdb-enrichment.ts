@@ -26,8 +26,8 @@ export function enrichmentFieldsForMovie(d: TmdbMovieDetails) {
     productionCompanies: d.production_companies?.length
       ? d.production_companies.map((c) => c.name).join(', ')
       : null,
-    budget:  d.budget  ? BigInt(d.budget)  : null,
-    revenue: d.revenue ? BigInt(d.revenue) : null,
+    ...(d.budget  !== undefined && { budget:  d.budget  ? BigInt(d.budget)  : null }),
+    ...(d.revenue !== undefined && { revenue: d.revenue ? BigInt(d.revenue) : null }),
   };
 }
 
